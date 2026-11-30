@@ -17,7 +17,6 @@ import OnboardingScreen, { INTRO_ONBOARDING_KEY } from './screens/OnboardingScre
 import OnboardingScreenTimeScreen from './screens/OnboardingScreenTimeScreen';
 import OnboardingCalendarScreen from './screens/OnboardingCalendarScreen';
 import DashboardScreen from './screens/DashboardScreen';
-import ProfileScreen from './screens/ProfileScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import CreateSessionScreen from './screens/CreateSessionScreen';
 import NFCScreen from './screens/NFCScreen';
@@ -50,7 +49,7 @@ import * as Notifications from 'expo-notifications';
 export type ScreenName =
   | 'Onboarding' | 'SignUp' | 'Login' | 'VerifyEmail' | 'ForgotPassword'
   | 'OnboardingScreenTime' | 'OnboardingCalendar'
-  | 'Dashboard' | 'Profile' | 'Settings' | 'ChangePassword'
+  | 'Dashboard' | 'Settings' | 'ChangePassword'
   | 'CreateSession' | 'NFCScan' | 'ActiveSession' | 'SessionComplete'
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
   | 'Subjects' | 'Course' | 'CourseChat'
@@ -567,7 +566,6 @@ export default function App() {
         {current === 'OnboardingScreenTime'    && <OnboardingScreenTimeScreen nav={nav} />}
         {current === 'OnboardingCalendar'      && <OnboardingCalendarScreen nav={nav} />}
         {current === 'Dashboard'       && <DashboardScreen nav={nav} />}
-        {current === 'Profile'         && <ProfileScreen nav={nav} />}
         {current === 'Settings'        && <SettingsScreen nav={nav} />}
         {current === 'CreateSession'   && <CreateSessionScreen nav={nav} />}
         {current === 'NFCScan'         && <NFCScreen nav={nav} />}
@@ -615,7 +613,6 @@ export default function App() {
           onClose={() => setDrawerOpen(false)}
           currentScreen={current}
           nav={nav}
-          onSignOut={requestSignOut}
         />
       )}
     </View>

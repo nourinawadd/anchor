@@ -15,7 +15,7 @@ import AddToCalendarSheet from '../components/AddToCalendarSheet';
 import { DayMarkers, MarkerLegend, MonthGrid, type DayMarks } from '../components/CalendarGrid';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
-import { toDateStr, computeStreak, normalizeBreakFields, type SessionRecord } from '../store/sessions';
+import { toDateStr, normalizeBreakFields, type SessionRecord } from '../store/sessions';
 import { apiFetch } from '../api/client';
 import { getCalendar, peekCalendar, deleteTask, type CalendarFeed, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
 import {
@@ -129,7 +129,6 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const sessionCount   = feed?.sessions.length ?? 0;
   const completedCount = feed?.sessions.filter(s => s.completed).length ?? 0;
   const plannedCount   = feed?.blocks.filter(b => b.status === 'PLANNED' && b.dateStr >= today).length ?? 0;
-  const streak = computeStreak(nav.sessions);
 
   // ── Actions ──
   const pickView = (v: CalView) => {
@@ -363,13 +362,6 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />}
       >
         <Card flat padding={0} style={styles.calCard}>
-          <View style={styles.streakRow}>
-            <View>
-              <Text style={styles.streakNum}>{streak}</Text>
-              <Text style={styles.streakLabel}>day streak</Text>
-            </View>
-            <Ionicons name="flame" size={22} color={ui.color.inkStrong} />
-          </View>
           {view === 'month' ? monthBlock : weekStrip}
           <MarkerLegend />
         </Card>
@@ -450,9 +442,6 @@ const styles = StyleSheet.create({
   body: { paddingTop: ui.space.xl, paddingBottom: 40, gap: ui.space.lg },
 
   calCard:     { paddingTop: ui.space.xxl, paddingHorizontal: ui.space.xxl, paddingBottom: ui.space.xl },
-  streakRow:   { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-  streakNum:   { ...ui.type.display, color: C.ink },
-  streakLabel: { ...ui.type.caption, color: C.textMuted, marginTop: ui.space.xs },
 
   navRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: ui.space.xl },
   navLabel: { ...ui.type.buttonSm, color: C.ink },

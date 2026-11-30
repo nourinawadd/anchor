@@ -4,14 +4,13 @@ import {
   StyleSheet, useWindowDimensions, Platform, Pressable,
 } from 'react-native';
 import { ScreenName, NavProps } from '../App';
-import { hSelection, hLight } from '../utils/haptics';
+import { hSelection } from '../utils/haptics';
 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
   currentScreen: ScreenName;
   nav: NavProps;
-  onSignOut: () => void;
 };
 
 const NAV_ITEMS: { label: string; screen: ScreenName }[] = [
@@ -24,7 +23,7 @@ const NAV_ITEMS: { label: string; screen: ScreenName }[] = [
   { label: 'Settings',          screen: 'Settings'   },
 ];
 
-export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut }: Props) {
+export default function Drawer({ isOpen, onClose, currentScreen, nav }: Props) {
   // Width tracks the live window (reacts to rotation / Split View) and is capped
   // so the panel never grows absurdly wide on a tablet.
   const { width } = useWindowDimensions();
@@ -53,7 +52,6 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
   if (!visible) return null;
 
   const name = nav.user.name;
-  const email = nav.user.email;
   const initial = name.charAt(0).toUpperCase();
 
   return (
@@ -66,10 +64,10 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
       {/* Drawer panel */}
       <Animated.View style={[styles.drawer, { width: W, transform: [{ translateX }] }]}>
 
-        {/* User info — tap to open Profile */}
+        {/* User info — tap to open Settings (account lives there) */}
         <TouchableOpacity
           style={styles.userRow}
-          onPress={() => { hSelection(); nav.navigate('Profile', { from: 'drawer' }); }}
+          onPress={() => { hSelection(); nav.navigate('Settings', { from: 'drawer' }); }}
           activeOpacity={0.7}
         >
           <View style={styles.avatar}>
@@ -77,7 +75,7 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
           </View>
           <View style={styles.userInfo}>
             <Text style={styles.userName}>{name}</Text>
-            {email ? <Text style={styles.userEmail}>{email}</Text> : null}
+            <Text style={styles.userEmail}>Account & settings</Text>
           </View>
         </TouchableOpacity>
 
@@ -101,11 +99,6 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
             );
           })}
         </View>
-
-        {/* Sign out — fixed at bottom, plain text */}
-        <TouchableOpacity style={styles.signOut} onPress={() => { hLight(); onSignOut(); }}>
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
 
       </Animated.View>
     </View>
@@ -143,9 +136,4 @@ const styles = StyleSheet.create({
   navItemActive: { backgroundColor: '#313852' },
   navLabel: { fontSize: 17, color: '#2F2F2F', fontWeight: '500' },
   navLabelActive: { color: '#fff', fontWeight: '600' },
-  signOut: {
-    paddingHorizontal: 28, paddingVertical: 18,
-    borderTopWidth: 1, borderTopColor: '#C3CAD4',
-  },
-  signOutText: { fontSize: 16, color: '#ff0000', fontWeight: '600' },
 });

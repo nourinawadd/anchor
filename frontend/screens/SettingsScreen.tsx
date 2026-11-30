@@ -73,6 +73,9 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const { user, token } = nav;
   const initial = user.name.charAt(0).toUpperCase();
+  const memberSince = user.createdAt
+    ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    : '—';
 
   // Account deletion modal: the button stays disabled until "DELETE" is typed.
   const [deleteModal, setDeleteModal] = useState(false);
@@ -154,19 +157,28 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
         <View style={s.menuBtn} />
       </View>
 
-      <Text style={s.sectionLabel}>PROFILE</Text>
-      <TouchableOpacity activeOpacity={0.7} onPress={() => nav.navigate('Profile')}>
-        <Card padding={0} style={s.card}>
+      {/* Account: who you are, member since, and (password accounts) Change Password. */}
+      <Card padding={0} style={s.card}>
         <View style={s.profileRow}>
           <View style={s.avatar}><Text style={s.avatarTxt}>{initial}</Text></View>
           <View style={s.profileInfo}>
             <Text style={s.profileName}>{user.name}</Text>
             {!!user.email && <Text style={s.profileEmail}>{user.email}</Text>}
           </View>
-          <Ionicons name="chevron-forward" size={18} color={s.rowDesc.color as string} />
         </View>
-        </Card>
-      </TouchableOpacity>
+        <View style={s.rowDivider} />
+        <View style={s.linkRow}>
+          <Text style={[s.rowLabel, s.rowInfo]}>Member since</Text>
+          <Text style={s.rowDesc}>{memberSince}</Text>
+        </View>
+        {user.hasPassword && (<>
+          <View style={s.rowDivider} />
+          <TouchableOpacity style={s.linkRow} onPress={() => nav.navigate('ChangePassword')} activeOpacity={0.75}>
+            <Text style={[s.rowLabel, s.rowInfo]}>Change Password</Text>
+            <Ionicons name="chevron-forward" size={18} color={s.rowDesc.color as string} />
+          </TouchableOpacity>
+        </>)}
+      </Card>
 
       <Text style={s.sectionLabel}>FOCUS GOALS</Text>
       <Card padding={spacing.lg} style={s.selectCard}>
@@ -322,6 +334,14 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
       </>)}
 
       <Text style={s.sectionLabel}>ACCOUNT</Text>
+      <TouchableOpacity onPress={nav.requestSignOut} activeOpacity={0.75}>
+        <Card padding={0} style={s.card}>
+        <View style={s.linkRow}>
+          <Text style={[s.rowLabel, s.rowInfo]}>Sign out</Text>
+          <Ionicons name="log-out-outline" size={18} color={s.rowDesc.color as string} />
+        </View>
+        </Card>
+      </TouchableOpacity>
       <TouchableOpacity
         onPress={() => { setConfirmText(''); setDeleteModal(true); }}
         activeOpacity={0.75}
@@ -406,6 +426,7 @@ const s = StyleSheet.create({
   profileName:  { fontSize: fontSize.lg, fontWeight: '700', color: colors.ink, marginBottom: 2 },
   profileEmail: { fontSize: fontSize.sm, color: colors.muted },
   linkRow:      { flexDirection: 'row', alignItems: 'center', padding: spacing.lg },
+  rowDivider:   { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginHorizontal: spacing.lg },
   toggleRow:    { flexDirection: 'row', alignItems: 'center', padding: spacing.lg },
   rowInfo:      { flex: 1, marginRight: spacing.md },
   rowLabel:     { fontSize: fontSize.md, fontWeight: '600', color: colors.ink, marginBottom: 2 },

@@ -167,7 +167,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
         <Ionicons name="menu" size={22} color={ui.color.ink} />
       </TouchableOpacity>
       <Text style={styles.headerTitle}>AI Insights</Text>
-      <TouchableOpacity style={styles.avatar} onPress={() => nav.navigate('Profile')} accessibilityLabel="Profile">
+      <TouchableOpacity style={styles.avatar} onPress={() => nav.navigate('Settings')} accessibilityLabel="Account and settings">
         <Text style={styles.avatarText}>{initial}</Text>
       </TouchableOpacity>
     </View>

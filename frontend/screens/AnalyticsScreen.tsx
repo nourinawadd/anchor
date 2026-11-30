@@ -43,6 +43,17 @@ function fmtHour(h: number | null): string {
   return h < 12 ? `${h} AM` : `${h - 12} PM`;
 }
 
+// One number with its label; '—' (no data) is shown muted.
+function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <Card padding={spacing.lg} style={[s.card, s.tile]}>
+      <Text style={s.cardLabel} numberOfLines={1}>{label}</Text>
+      <Text style={[s.tileNum, value === '—' && { color: colors.mutedLight }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      {sub ? <Text style={s.sub} numberOfLines={1}>{sub}</Text> : null}
+    </Card>
+  );
+}
+
 function BarChart({ data, maxMins, progress }: {
   data: BarItem[]; maxMins: number; progress: Animated.Value;
 }) {
@@ -111,6 +122,7 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
   const bestTime   = fmtHour(summary?.bestHour ?? null);
   const health     = summary?.healthScore       ?? 0;
   const breakdown  = summary?.healthBreakdown   ?? { consistency: 0, completion: 0, volume: 0 };
+  const longest    = summary?.longestStreak     ?? 0;
 
   const periodLabel = filter === 'Day' ? 'today' : filter === 'Week' ? 'this week' : 'this month';
   const chartTitle  = filter === 'Day' ? 'Daily'  : filter === 'Week' ? 'Weekly'    : 'Monthly';
@@ -144,48 +156,25 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
 
       <ScrollView contentContainerStyle={[s.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
 
-        {/* Focus card + bar chart */}
+        {/* The selected period at a glance */}
+        <View style={s.row}>
+          <Tile label="Sessions"   value={summary ? String(summary.sessionsCount) : '—'} sub={periodLabel} />
+          <Tile label="Focus time" value={summary ? fmtHours(focusMins) : '—'}           sub={periodLabel} />
+          <Tile label="Avg score"  value={hasData ? String(Math.round(summary!.averageFocusScore)) : '—'} sub="per session" />
+        </View>
+
+        {/* Bar chart (its totals are the tiles above) */}
         <Card padding={spacing.xl} style={s.card}>
-          <View style={s.cardTop}>
-            <View>
-              <Text style={s.cardLabel}>{chartTitle} Focus</Text>
-              {hasData
-                ? <Text style={s.bigNum}>{fmtHours(focusMins)}</Text>
-                : <Text style={s.emptyVal}>{summary === null ? 'Loading…' : 'No sessions yet'}</Text>}
-              <Text style={s.sub}>{periodLabel}</Text>
-            </View>
-            {hasData && (
-              <View style={s.totalBadge}>
-                <Text style={s.totalBadgeTxt}>{summary!.sessionsCount} sessions</Text>
-              </View>
-            )}
-          </View>
+          <Text style={s.cardLabel}>{chartTitle} Focus</Text>
+          {!hasData && <Text style={s.emptyVal}>{summary === null ? 'Loading…' : 'No sessions yet'}</Text>}
+          <Text style={s.sub}>{periodLabel}</Text>
           <BarChart data={barData} maxMins={maxMins} progress={progressAnim} />
         </Card>
 
-        {/* Stat pair */}
         <View style={s.row}>
-
-          <Card padding={spacing.xl} style={[s.card, s.half]}>
-            <Text style={s.cardLabel}>Completion</Text>
-            {hasData ? (
-              <Text style={s.bigNum}>{compRate}%</Text>
-            ) : (
-              <>
-                <Text style={s.emptyVal}>—</Text>
-                <Text style={s.sub}>no data</Text>
-              </>
-            )}
-          </Card>
-
-          <Card padding={spacing.xl} style={[s.card, s.half]}>
-            <Text style={s.cardLabel}>Best Time</Text>
-            <Text style={[s.bigNum, bestTime === '—' && { color: colors.mutedLight }]}>{bestTime}</Text>
-            <Text style={s.sub}>
-              {bestTime === '—' ? 'complete sessions' : 'most productive'}
-            </Text>
-          </Card>
-
+          <Tile label="Completion" value={hasData ? `${compRate}%` : '—'} sub={hasData ? 'completed' : 'no data'} />
+          <Tile label="Best Time"  value={bestTime} sub={bestTime === '—' ? 'complete sessions' : 'most productive'} />
+          <Tile label="Longest streak" value={summary ? String(longest) : '—'} sub={longest === 1 ? 'day' : 'days'} />
         </View>
 
         {/* Focus Health */}
@@ -276,18 +265,14 @@ const s = StyleSheet.create({
     borderRadius: radii.xl,
     marginBottom: spacing.md,
   },
-  cardTop:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   cardLabel:  { fontSize: fontSize.xs, fontWeight: '700', color: colors.muted, letterSpacing: 1, textTransform: 'uppercase', marginBottom: spacing.xs },
-  bigNum:     { fontSize: 30, fontWeight: '800', color: colors.ink, marginBottom: 2 },
+  tile:       { flex: 1 },
+  tileNum:    { fontSize: 22, fontWeight: '800', color: colors.ink, marginBottom: 2 },
   emptyVal:   { fontSize: fontSize.lg, color: colors.mutedLight, fontWeight: '600', marginBottom: 2 },
   emptyMsg:   { fontSize: fontSize.sm, color: colors.mutedLight, marginTop: spacing.sm, lineHeight: 20 },
   sub:        { fontSize: fontSize.xs, color: colors.muted },
 
-  totalBadge:    { backgroundColor: colors.border, borderRadius: radii.full, paddingVertical: 5, paddingHorizontal: spacing.md },
-  totalBadgeTxt: { fontSize: fontSize.xs, fontWeight: '600', color: colors.inkSoft },
-
   row:  { flexDirection: 'row', gap: spacing.md },
-  half: { flex: 1, marginBottom: spacing.md },
 
   healthRow: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: spacing.md },
   healthNum: { fontSize: 48, fontWeight: '800', color: colors.ink, lineHeight: 52 },
