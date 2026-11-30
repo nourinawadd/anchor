@@ -5,13 +5,35 @@ import { NavProps } from '../App';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
 import SectionLabel from '../components/SectionLabel';
-import { colors, spacing, fontSize, radii } from '../constants/theme';
+import { colors, spacing, fontSize, radii, ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { computeStreak, computeDailyProgress, toDateStr, fmtHHMM } from '../store/sessions';
-import { hMedium } from '../utils/haptics';
+import { hMedium, hLight } from '../utils/haptics';
+import { cachedFetch, peekCached } from '../api/client';
+import { getCalendar, peekCalendar, type CalendarFeed, type PlanBlock } from '../api/planner';
+import { addDays, shortDay, clock12 } from '../utils/dates';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
 
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+const DEADLINE_DAYS = 14;   // how far ahead "next deadline" looks
+
+// The parts of GET /ai/insights the TODAY list uses (suggestedSchedule.day is
+// a full weekday name, e.g. "Monday").
+type Suggested = { day: string; startHour: number; durationMinutes: number; categoryName: string };
+type InsightRes = { insight?: { suggestedSchedule?: Suggested[] } | null };
+
+type TodayRow = {
+  key:   string;
+  min:   number;                          // sort key: minutes since midnight
+  kind:  'event' | 'plan' | 'due' | 'suggested';
+  title: string;
+  meta:  string;
+  dot:   string;
+  onStart?:   () => void;
+  inProgress?: boolean;
+};
+
+const hhmm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
 
 export default function DashboardScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
@@ -28,10 +50,92 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     });
   }, []);
 
+  // ── TODAY: plan blocks + next deadline (calendar feed), AI suggestion ───────
+  const today = toDateStr(new Date());
+  const ahead = addDays(today, DEADLINE_DAYS);
+  const categories = user.categories ?? [];
+  const [feed,    setFeed]    = useState<CalendarFeed | null>(() => peekCalendar(today, ahead, nav.token) ?? null);
+  const [insight, setInsight] = useState<InsightRes | null>(() => peekCached<InsightRes>('/ai/insights', nav.token) ?? null);
+
+  useEffect(() => {
+    if (!nav.token) return;
+    getCalendar(today, ahead, nav.token).then(setFeed).catch(() => {});
+    cachedFetch<InsightRes>('/ai/insights', nav.token).then(setInsight).catch(() => {});
+  // A finished session can complete a block, so refresh when one is added.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav.token, sessions.length]);
+
+  const startBlock = (b: PlanBlock) => {
+    hLight();
+    nav.navigate('CreateSession', {
+      categoryId:  b.categoryId,
+      customName:  b.taskTitle ?? 'Study',
+      minutes:     String(b.durationMinutes),
+      planBlockId: b.id,
+      planTime:    clock12(b.startTime),
+    });
+  };
+
+  const rows: TodayRow[] = [];
+  (todayEvents ?? []).forEach((ev, i) => {
+    const d = new Date(ev.startDate);
+    rows.push({
+      key: `ev${i}`, min: d.getHours() * 60 + d.getMinutes(), kind: 'event',
+      title: ev.title, meta: `${fmtHHMM(ev.startDate)}–${fmtHHMM(ev.endDate)}`, dot: ui.color.textMuted,
+    });
+  });
+  (feed?.blocks ?? [])
+    .filter(b => b.dateStr === today && (b.status === 'PLANNED' || b.status === 'IN_PROGRESS'))
+    .forEach(b => rows.push({
+      key: `pl${b.id}`, min: b.startMinute, kind: 'plan',
+      title: b.taskTitle ?? 'Study',
+      meta: `Planned by AI · ${clock12(b.startTime)} · ${b.durationMinutes} min`,
+      dot: courseColor(b.categoryId, categories),
+      inProgress: b.status === 'IN_PROGRESS',
+      onStart: b.status === 'PLANNED' ? () => startBlock(b) : undefined,
+    }));
+  const nextDue = (feed?.deadlines ?? [])
+    .filter(t => t.status === 'OPEN' && t.deadline >= today)
+    .sort((a, b) => (a.deadline + (a.deadlineTime ?? '~')).localeCompare(b.deadline + (b.deadlineTime ?? '~')))[0];
+  if (nextDue) {
+    const [h, m] = (nextDue.deadlineTime ?? '23:59').split(':').map(Number);
+    const isToday = nextDue.deadline === today;
+    rows.push({
+      key: `du${nextDue.id}`, min: isToday ? h * 60 + (m || 0) : 24 * 60,   // later days sort last
+      kind: 'due', title: nextDue.title, dot: courseColor(nextDue.categoryId, categories),
+      meta: `Due ${isToday ? 'today' : shortDay(nextDue.deadline)}${nextDue.deadlineTime ? ` · ${clock12(nextDue.deadlineTime)}` : ''}`,
+    });
+  }
+  const weekday = new Date().toLocaleDateString('en-US', { weekday: 'long' });
+  const sug = insight?.insight?.suggestedSchedule?.find(s => s.day === weekday);
+  if (sug) {
+    const cat  = categories.find(c => c.name.toLowerCase() === sug.categoryName.toLowerCase());
+    const time = clock12(hhmm(sug.startHour * 60));
+    const name = sug.categoryName || 'Focus';
+    rows.push({
+      key: 'sug', min: sug.startHour * 60, kind: 'suggested', title: name,
+      meta: `Suggested · ${time} · ${sug.durationMinutes} min`,
+      dot: cat ? courseColor(cat.id, categories) : ui.color.textMuted,
+      onStart: () => {
+        hLight();
+        nav.navigate('CreateSession', {
+          ...(cat ? { categoryId: cat.id } : {}),
+          customName:  name,
+          minutes:     String(sug.durationMinutes),
+          planTime:    time,
+          prefillFrom: 'suggestion',
+        });
+      },
+    });
+  }
+  // TODO(routines): recurring routines don't exist yet. When they do, push
+  // today's occurrences here as rows ({ kind: 'routine', min, title, meta,
+  // onStart }) with their own row style, before the sort below.
+  rows.sort((a, b) => a.min - b.min);
+
   // ── Live stats from shared session store ────────────────────────────────────
   const streak    = computeStreak(sessions);
   const dailyPct  = computeDailyProgress(sessions, user.dailyGoalMinutes);
-  const today     = toDateStr(new Date());
   const todayMins = sessions.filter(s => s.completed && s.dateStr === today).reduce((a, s) => a + s.duration, 0);
 
   return (
@@ -77,24 +181,48 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
         </View>
       </Card>
 
-      {/* ── Today's Schedule (from iOS Calendar, if sync enabled) ──────────── */}
-      {todayEvents !== null && (
-        <Card style={styles.mb14} padding={18}>
-          <SectionLabel noTopMargin>Today's Schedule</SectionLabel>
-          {todayEvents.length === 0 ? (
-            <Text style={styles.scheduleEmpty}>No events today.</Text>
-          ) : (
-            todayEvents.map((ev, i) => (
-              <View key={i} style={styles.scheduleRow}>
-                <Text style={styles.scheduleTime}>
-                  {fmtHHMM(ev.startDate)}–{fmtHHMM(ev.endDate)}
-                </Text>
-                <Text style={styles.scheduleTitle} numberOfLines={1}>{ev.title}</Text>
+      {/* ── TODAY: calendar events, plan blocks, next deadline, AI suggestion ── */}
+      <Card style={styles.mb14} padding={18}>
+        <SectionLabel noTopMargin>Today</SectionLabel>
+        {rows.length === 0 ? (
+          <Text style={styles.todayEmpty}>Nothing scheduled today.</Text>
+        ) : (
+          <View style={styles.todayList}>
+            {rows.map(r => (
+              <View
+                key={r.key}
+                style={[styles.row,
+                  r.kind === 'plan' ? styles.rowPlan
+                  : r.kind === 'due' ? styles.rowDue
+                  : r.kind === 'suggested' ? styles.rowSuggested
+                  : styles.rowEvent]}
+              >
+                <View style={styles.rowText}>
+                  <View style={styles.rowTitleLine}>
+                    <View style={[styles.rowDot, { backgroundColor: r.dot }]} />
+                    <Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text>
+                  </View>
+                  <Text style={styles.rowMeta} numberOfLines={1}>{r.meta}</Text>
+                </View>
+                {r.onStart && (
+                  <TouchableOpacity style={styles.rowStart} onPress={r.onStart} accessibilityLabel={`Start ${r.title}`}>
+                    <Ionicons name="play" size={10} color={ui.color.onDark} />
+                    <Text style={styles.rowStartText}>Start</Text>
+                  </TouchableOpacity>
+                )}
+                {r.inProgress && (
+                  <View style={[styles.pill, { backgroundColor: ui.color.plan.bg }]}>
+                    <Text style={[styles.pillText, { color: ui.color.plan.text }]}>In progress</Text>
+                  </View>
+                )}
               </View>
-            ))
-          )}
-        </Card>
-      )}
+            ))}
+          </View>
+        )}
+        <TouchableOpacity style={styles.openCal} onPress={() => nav.navigate('History')} activeOpacity={0.7}>
+          <Text style={styles.openCalText}>Open Calendar ›</Text>
+        </TouchableOpacity>
+      </Card>
 
 
       {/* ── Start CTA ─────────────────────────────────────────────────────── */}
@@ -134,10 +262,32 @@ const styles = StyleSheet.create({
   goalTrack:  { height: 6, backgroundColor: colors.border, borderRadius: 3, overflow: 'hidden' },
   goalFill:   { height: 6, backgroundColor: colors.ink, borderRadius: 3 },
 
-  scheduleEmpty: { fontSize: fontSize.sm, color: colors.muted },
-  scheduleRow:   { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 4 },
-  scheduleTime:  { fontSize: fontSize.sm, fontWeight: '600', color: colors.ink, width: 100 },
-  scheduleTitle: { fontSize: fontSize.sm, color: colors.inkSoft, flex: 1 },
+  // TODAY rows: same shapes and colours as the Calendar screen's rows.
+  todayEmpty:   { fontSize: fontSize.sm, color: colors.muted },
+  todayList:    { gap: ui.space.md },
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
+    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl,
+    borderRadius: ui.radius.xl, borderWidth: 1,
+  },
+  rowEvent:     { backgroundColor: ui.color.neutral.bg, borderColor: ui.color.neutral.bg },
+  rowPlan:      { backgroundColor: ui.color.surface, borderColor: ui.color.plan.border, borderStyle: 'dashed' },
+  rowDue:       { backgroundColor: ui.color.due.bg, borderColor: ui.color.due.border },
+  rowSuggested: { backgroundColor: ui.color.surface, borderColor: ui.color.neutral.text, borderStyle: 'dashed' },
+  rowText:      { flex: 1, minWidth: 0 },
+  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm },
+  rowDot:       { width: 8, height: 8, borderRadius: 4 },
+  rowTitle:     { ...ui.type.itemTitle, color: ui.color.ink, flexShrink: 1 },
+  rowMeta:      { ...ui.type.caption, color: ui.color.textMuted, marginTop: 3 },
+  rowStart: {
+    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
+    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: ui.color.inkStrong,
+  },
+  rowStartText: { fontSize: 12, fontWeight: '600', color: ui.color.onDark },
+  pill:         { paddingVertical: 4, paddingHorizontal: 9, borderRadius: ui.radius.pill },
+  pillText:     { fontSize: 11, fontWeight: '700' },
+  openCal:      { alignSelf: 'flex-end', marginTop: spacing.md, paddingVertical: 4 },
+  openCalText:  { fontSize: fontSize.sm, fontWeight: '600', color: colors.ink },
   startBtn: { backgroundColor: colors.ink, borderRadius: radii.md, paddingVertical: 18, alignItems: 'center', marginTop: 4 },
   startBtnText: { color: colors.white, fontSize: fontSize.lg - 1, fontWeight: '600' },
 });

@@ -15,7 +15,7 @@ import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import { getActivePlan, peekActivePlan, skipBlock, moveBlock, replan, type PlanBlock, type StudyPlan } from '../api/planner';
-import { addDays, shortDay } from '../utils/dates';
+import { addDays, shortDay, clock12 } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 
 const MOVE_DAYS  = 5;                                         // today + the next 4 days
@@ -112,6 +112,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
+      planTime:    clock12(b.startTime),
     });
   };
 

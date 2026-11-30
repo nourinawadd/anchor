@@ -5,12 +5,12 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { NavProps } from '../App';
+import { NavProps, NavParams } from '../App';
 import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import SectionLabel from '../components/SectionLabel';
 import WheelPicker from '../components/WheelPicker';
-import { colors, spacing, radii, fontSize } from '../constants/theme';
+import { colors, spacing, radii, fontSize, ui } from '../constants/theme';
 import { apiFetch } from '../api/client';
 import { hSelection, hLight, hMedium } from '../utils/haptics';
 import { isPadDevice, useResponsive } from '../utils/responsive';
@@ -36,6 +36,27 @@ import {
 } from 'anchor-screen-time';
 
 const DURATIONS = [15, 25, 30, 45, 60, 90];
+// Opened from a plan block (Planner, Course, Calendar, Dashboard) or an AI
+// suggestion (Dashboard): those screens pass categoryId / customName / minutes,
+// plus planBlockId (plan) or prefillFrom='suggestion', and planTime for the
+// banner. App.tsx drops these keys when Create Session is opened normally.
+type Prefill = {
+  categoryId: string | null; name: string; minutes: number | null;
+  planBlockId: string | null; time: string; source: 'plan' | 'suggestion' | null;
+};
+function readPrefill(p: NavParams): Prefill | null {
+  if (!p.categoryId && !p.minutes && !p.planBlockId) return null;
+  const m = parseInt(p.minutes ?? '', 10);
+  return {
+    categoryId:  p.categoryId || null,
+    name:        p.customName ?? '',
+    minutes:     m > 0 ? m : null,
+    planBlockId: p.planBlockId || null,
+    time:        p.planTime ?? '',
+    source:      p.planBlockId ? 'plan' : p.prefillFrom === 'suggestion' ? 'suggestion' : null,
+  };
+}
+
 const HOURS   = Array.from({ length: 9 },  (_, i) => i);   // 0–8 hours
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);   // 0–59 min
 
@@ -118,14 +139,18 @@ function Stepper({ label, value, min, max, step = 1, unit, onChange }: {
 
 export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
-  const [screenState, setScreenState] = useState<ScreenState>('category-select');
+  // Pre-fill (read once, on mount): a known category skips the category step.
+  const [prefill]     = useState(() => readPrefill(nav.params));
+  const [prefillCat]  = useState(() =>
+    (nav.user.categories ?? []).find(c => c.id === prefill?.categoryId) ?? null);
+  const [screenState, setScreenState] = useState<ScreenState>(prefillCat ? 'session-create' : 'category-select');
   const [categories, setCategories] = useState<SessionCategory[]>(nav.user.categories || []);
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<SessionCategory | null>(null);
-  const [sessionName, setSessionName] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<SessionCategory | null>(prefillCat);
+  const [sessionName, setSessionName] = useState(prefill?.name ?? '');
 
   const [duration, setDuration] = useState(() =>
-    DURATIONS.includes(nav.user.preferredDuration) ? nav.user.preferredDuration : 25,
+    prefill?.minutes ?? (DURATIONS.includes(nav.user.preferredDuration) ? nav.user.preferredDuration : 25),
   );
   // Disables the page scroll while a duration wheel is being dragged, so the
   // gesture stays in the wheel instead of moving the whole screen.
@@ -140,7 +165,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     [],
   );
   const durationHydrated = useRef(false);
-  const [pomodoro,   setPomodoro]   = useState(() => nav.user.pomodoroEnabled);
+  const [pomodoro,   setPomodoro]   = useState(() => (prefill?.minutes ? false : nav.user.pomodoroEnabled));
   const [pomoPreset, setPomoPreset] = useState<PomoPreset>(POMO_PRESETS[0]);
   const [pomoRounds, setPomoRounds] = useState(2);
   const [stSummary, setStSummary]   = useState<ScreenTimeSelectionSummary | null>(null);
@@ -169,13 +194,21 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     refreshCategories();
   }, []);
 
+  // Pre-filled category that wasn't in the cached list yet: select it once loaded.
+  useEffect(() => {
+    if (!prefill?.categoryId || selectedCategory) return;
+    const cat = categories.find(c => c.id === prefill.categoryId);
+    if (cat) { setSelectedCategory(cat); setScreenState('session-create'); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories]);
+
   // Restore the last duration dialed on the wheels, then persist any change.
   useEffect(() => {
     (async () => {
       try {
         const saved = await AsyncStorage.getItem(LAST_DURATION_KEY);
         const n = saved ? parseInt(saved, 10) : NaN;
-        if (Number.isFinite(n) && n > 0) setDuration(n);
+        if (Number.isFinite(n) && n > 0 && !prefill?.minutes) setDuration(n);   // a pre-filled length wins
       } catch {
         // ignore — fall back to the default duration
       }
@@ -448,6 +481,9 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     blockedApps:   '',
     ...(breakPlan ? { breakPlan: JSON.stringify(breakPlan) } : {}),
     ...(riskPredictionId ? { riskPredictionId } : {}),
+    // Links the session to its block: the server marks it IN_PROGRESS, then
+    // DONE / back to PLANNED when the session ends (onPlannedSessionEnded).
+    ...(prefill?.planBlockId ? { planBlockId: prefill.planBlockId } : {}),
   } : null;
 
   // Blocks Start while a planned break no longer fits (e.g. the session was shortened).
@@ -632,6 +668,15 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
         contentContainerStyle={[styles.body, { paddingHorizontal: spacing.xl + sidePadding }]}
         showsVerticalScrollIndicator={false}
       >
+
+        {prefill?.source && (
+          <View style={styles.planBanner}>
+            <Ionicons name={prefill.source === 'plan' ? 'calendar-outline' : 'sparkles-outline'} size={14} color={ui.color.plan.text} />
+            <Text style={styles.planBannerText} numberOfLines={1}>
+              {[prefill.source === 'plan' ? 'From your plan' : 'Suggested', prefill.name, prefill.time].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+        )}
 
         {/* Category badge */}
         <Card style={styles.categoryBadge} padding={spacing.md}>
@@ -991,6 +1036,12 @@ const styles = StyleSheet.create({
   createBtnDisabled: { opacity: 0.6 },
   createBtnText: { color: colors.white, fontSize: fontSize.md, fontWeight: '600' },
 
+  planBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md,
+    paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.md,
+    backgroundColor: ui.color.plan.bg, borderWidth: 1, borderColor: ui.color.plan.border,
+  },
+  planBannerText: { flex: 1, fontSize: fontSize.sm, fontWeight: '600', color: ui.color.plan.text },
   categoryBadge: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.lg },
   categoryBadgeText: { fontSize: fontSize.lg - 1, fontWeight: '600', color: colors.ink },
 

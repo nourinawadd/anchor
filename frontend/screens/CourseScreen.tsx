@@ -84,6 +84,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
+      planTime:    clock12(b.startTime),
     });
   };
 

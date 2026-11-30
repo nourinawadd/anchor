@@ -216,12 +216,20 @@ export default function App() {
       // session and when entering it (CreateSession / NFCScan pass it again).
       const prev = paramsRef.current;
       let base = prev;
+      // Same for planBlockId / riskPredictionId (they'd link a later session to
+      // the wrong block or prediction), and for Create Session's pre-fill keys,
+      // which only survive the round trip to NFC setup / NFC scan and back.
       if (screen === 'ActiveSession') {
-        const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, ...rest } = prev;
+        const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, planBlockId, riskPredictionId, ...rest } = prev;
         base = rest;
       } else if (screen === 'CreateSession') {
         const { breakPlan, ...rest } = prev;
-        base = rest;
+        const from = currentRef.current;
+        if (from === 'NFCSetup' || from === 'NFCScan') base = rest;
+        else {
+          const { categoryId, customName, minutes, planBlockId, planTime, prefillFrom, ...clean } = rest;
+          base = clean;
+        }
       }
       const next = p ? { ...base, ...p } : base;
       paramsRef.current = next;

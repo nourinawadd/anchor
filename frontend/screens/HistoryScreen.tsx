@@ -188,6 +188,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
+      planTime:    clock12(b.startTime),
     });
   };
 

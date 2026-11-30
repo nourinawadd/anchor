@@ -331,6 +331,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         ...(breakPlan ? { breakPlan } : {}),
         // Focus-Risk prediction shown on setup (optional; server ignores bad ids).
         ...(nav.params.riskPredictionId ? { riskPredictionId: nav.params.riskPredictionId } : {}),
+        // Started from a Study Planner block (optional): links the session to it.
+        ...(nav.params.planBlockId ? { planBlockId: nav.params.planBlockId } : {}),
       }),
     })
       .then(data => {
