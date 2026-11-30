@@ -77,6 +77,7 @@ test('model warning shows the exact measured probability, risk-raising factors a
   assert.ok(v.visible);
   assert.equal(v.title, 'Sessions like this are often abandoned. Try 25 minutes?');
   assert.match(v.measured, /72%/);
+  assert.match(v.measured, /stop early/);   // stopping early, not distractions
   assert.equal(v.confidenceNote, null);
   assert.deepEqual(v.factors, ['Planned length of 90 min', 'Your last 5 sessions (3 abandoned)']);
   assert.deepEqual(v.action, { kind: 'use_minutes', minutes: 25, label: 'Use 25 min' });

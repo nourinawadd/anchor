@@ -7,8 +7,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
-import { colors, fontSize, spacing, radii } from '../constants/theme';
+import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
+import { blockedAttemptsSupported } from '../utils/blocked';
+import { computeStreak } from '../store/sessions';
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 function formatDuration(mins: number): string {
@@ -26,29 +28,32 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   // ── Derive all values from session params ────────────────────────────────────
   const actualMins   = parseInt(nav.params.actualMinutes ?? nav.params.duration ?? '45');
   const focusScore   = nav.params.focusScore   ?? '—';
-  const blockedCount = nav.params.blockedCount  ?? '0';
-  const distractions = nav.params.distractions  ?? '0';
-  const streak       = parseInt(nav.params.streak ?? '1');
+  const blockedLabel = nav.params.blockedLabel ?? '';   // "1 category · 2 apps"; '' = unknown
+  const attempts     = nav.params.blockedAttempts ?? '0';
+  // The server's streak from /end (same number the Dashboard shows). '' when
+  // /end didn't answer (offline): fall back to the local count, without "+1".
+  const serverStreak = parseInt(nav.params.streak ?? '', 10);
+  const streak       = Number.isFinite(serverStreak) ? serverStreak : computeStreak(nav.sessions);
+  const streakGrew   = Number.isFinite(serverStreak) && nav.params.streakDelta === '1';
+  const whileClosed  = nav.params.finishedWhileClosed === '1';
   // Custom Breaks — only sessions that took at least one break show break stats.
   const breaksTaken  = parseInt(nav.params.breaksTaken  ?? '0') || 0;
   const breakMins    = parseInt(nav.params.breakMinutes ?? '0') || 0;
   const hadBreaks    = breaksTaken > 0;
 
-  const stats: { value: string; label: string }[] = hadBreaks
-    ? [
-        { value: formatDuration(actualMins), label: 'Focus Time'   },
-        { value: formatDuration(breakMins),  label: 'Break Time'   },
-        { value: String(breaksTaken),        label: 'Breaks Taken' },
-        { value: focusScore,                 label: 'Focus Score'  },
-        { value: blockedCount,               label: 'Apps Blocked' },
-        { value: distractions,               label: 'Distractions' },
-      ]
-    : [
-        { value: formatDuration(actualMins), label: 'Duration'     },
-        { value: focusScore,                 label: 'Focus Score'  },
-        { value: blockedCount,               label: 'Apps Blocked' },
-        { value: distractions,               label: 'Distractions' },
-      ];
+  const stats: { value: string; label: string }[] = [
+    ...(hadBreaks
+      ? [
+          { value: formatDuration(actualMins), label: 'Focus Time'   },
+          { value: formatDuration(breakMins),  label: 'Break Time'   },
+          { value: String(breaksTaken),        label: 'Breaks Taken' },
+        ]
+      : [{ value: formatDuration(actualMins), label: 'Duration' }]),
+    { value: focusScore, label: 'Focus Score' },
+    ...(blockedLabel ? [{ value: blockedLabel, label: 'Blocked' }] : []),
+    // Hidden (not 0) until blocked attempts can actually be counted.
+    ...(blockedAttemptsSupported() ? [{ value: attempts, label: 'Blocked attempts' }] : []),
+  ];
 
   // ── Entrance animations ──────────────────────────────────────────────────────
   const iconScale     = useRef(new Animated.Value(0)).current;
@@ -88,6 +93,13 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
         <Text style={styles.title}>Session Complete</Text>
         <Text style={styles.subtitle}>Great work! Here's your summary.</Text>
 
+        {whileClosed && (
+          <View style={styles.closedBanner}>
+            <Ionicons name="moon-outline" size={14} color={colors.muted} />
+            <Text style={styles.closedBannerText}>Finished while Anchor was closed</Text>
+          </View>
+        )}
+
         {/* ── Stats grid: 2×2, or 2×3 when breaks were taken ───────────────── */}
         <View style={styles.grid}>
           {stats.map(({ value, label }) => (
@@ -104,8 +116,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
         <Card padding={0} style={styles.streakBox}>
           <Text style={styles.streakLabel}>CURRENT STREAK</Text>
           <View style={styles.streakRow}>
-            <Text style={styles.streakValue}>{streak} days</Text>
+            <Text style={styles.streakValue}>{streak} {streak === 1 ? 'day' : 'days'}</Text>
             <Ionicons name="flame" size={24} color={colors.amber} style={styles.flameIcon} />
+            {streakGrew && <Text style={styles.streakDelta}>+1 today</Text>}
           </View>
         </Card>
 
@@ -209,6 +222,15 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xxl + 4, fontWeight: '700', color: colors.ink,
   },
   flameIcon: { marginLeft: spacing.sm, marginTop: 2 },
+  streakDelta: { marginLeft: 'auto', fontSize: fontSize.sm, fontWeight: '700', color: ui.color.success.text },
+
+  closedBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2,
+    alignSelf: 'center', marginTop: -spacing.xl, marginBottom: spacing.xl,
+    paddingVertical: spacing.xs + 2, paddingHorizontal: spacing.md,
+    borderRadius: radii.full, borderWidth: 1, borderColor: colors.border,
+  },
+  closedBannerText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.muted },
 
   // Buttons
   primaryBtn: {

@@ -154,6 +154,16 @@ export function computeStreak(sessions: SessionRecord[]): number {
   return streak;
 }
 
+/**
+ * Whether completing this session grew the streak: it did exactly when no
+ * other session was completed on its day (the server's computeStreak counts a
+ * day once, and keeps yesterday's streak alive until today has a session).
+ * Pass the session list from before this session ended.
+ */
+export function isFirstCompletedOfDay(sessions: SessionRecord[], sessionId: string, dateStr: string): boolean {
+  return !sessions.some(s => s.completed && s.dateStr === dateStr && s.id !== sessionId);
+}
+
 /** Longest ever consecutive-day streak across all completed sessions */
 export function computeLongestStreak(sessions: SessionRecord[]): number {
   const sorted = [...new Set(sessions.filter(s => s.completed).map(s => s.dateStr))].sort();

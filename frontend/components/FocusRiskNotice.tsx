@@ -16,10 +16,12 @@ type Props = {
 export default function FocusRiskNotice({ view, onDismiss, onAction }: Props) {
   return (
     <View style={styles.card} accessibilityRole="alert">
+      {/* This predicts stopping before the planned time, not distractions. */}
+      <Text style={styles.eyebrow}>CHANCE YOU'LL STOP EARLY</Text>
       <View style={styles.header}>
         <Ionicons name="trending-down-outline" size={20} color={colors.white} />
         <Text style={styles.title}>{view.title}</Text>
-        <TouchableOpacity onPress={onDismiss} hitSlop={10} accessibilityLabel="Dismiss focus risk warning">
+        <TouchableOpacity onPress={onDismiss} hitSlop={10} accessibilityLabel="Dismiss stop-early warning">
           <Ionicons name="close" size={20} color={colors.mutedLight} />
         </TouchableOpacity>
       </View>
@@ -53,6 +55,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   header:   { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  eyebrow:  { fontSize: 11, fontWeight: '700', letterSpacing: 1, color: colors.mutedLight, marginBottom: spacing.xs },
   title:    { flex: 1, fontSize: fontSize.md, fontWeight: '700', color: colors.white },
   measured: { fontSize: fontSize.sm, color: colors.white },
   note:     { fontSize: fontSize.sm, color: colors.mutedLight },

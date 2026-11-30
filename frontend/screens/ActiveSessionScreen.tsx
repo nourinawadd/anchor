@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import {
-  toDateStr, fmtHHMM, normalizeBreakState, recordedBreakMs,
+  toDateStr, fmtHHMM, normalizeBreakState, recordedBreakMs, isFirstCompletedOfDay,
   type BreakPlan, type BreakRecord, type RawBreakState, type SessionBreakState,
 } from '../store/sessions';
 import CircularProgress from '../components/CircularProgress';
@@ -24,8 +24,8 @@ import {
   applyShield as applyScreenTimeShield,
   clearShield as clearScreenTimeShield,
   getSelectionSummary,
-  summaryTotal,
 } from 'anchor-screen-time';
+import { describeBlocked, blockedAttemptsSupported } from '../utils/blocked';
 import {
   isSupported as liveActivitySupported,
   startActivity as startLiveActivity,
@@ -187,7 +187,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   });
   const [nfcModal,     setNfcModal]     = useState(false);
   const [nfcPhase,     setNfcPhase]     = useState<NfcModalPhase>('scanning');
-  const [stCount,      setStCount]      = useState(0);   // # apps shielded by Screen Time
+  const [stLabel,      setStLabel]      = useState('');  // "1 category · 2 apps" shielded by Screen Time
+  // Blocked attempts this session. Nothing reports them yet (see utils/blocked);
+  // the shield extension will feed this once blockedAttemptsSupported() is true.
+  const [blockedAttempts] = useState(0);
 
   const startedAt      = useRef(resumeStartedAt ?? new Date());
   const sessionIdRef   = useRef<string | null>(null);
@@ -256,6 +259,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const roundRef = useRef(round);
   useEffect(() => { phaseRef.current = phase; }, [phase]);
   useEffect(() => { roundRef.current = round; }, [round]);
+  // Read at end time: the NFC end path awaits a tag scan, so its closure's
+  // `remaining` can be stale by then.
+  const remainingRef = useRef(remaining);
+  useEffect(() => { remainingRef.current = remaining; }, [remaining]);
 
   // NFC pulse refs for the end-session modal
   const nfcPulse1   = useRef(new Animated.Value(1)).current;
@@ -390,10 +397,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     });
   }, [phase, round, creating, breakUnlocks]);
 
-  // How many apps the user has shielded (for the "N apps blocked" card).
+  // What the user has shielded (for the blocked card and the summary).
   useEffect(() => {
     if (!screenTimeSupported()) return;
-    getSelectionSummary().then(s => setStCount(summaryTotal(s))).catch(() => {});
+    getSelectionSummary().then(s => setStLabel(describeBlocked(s))).catch(() => {});
   }, []);
 
   // Always lift the shield when the screen unmounts (session ended).
@@ -847,6 +854,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     return () => clearTimeout(t);
   }, [remaining]);
 
+  // All focus is done: the timer ran out, or a Pomodoro is in the break after
+  // its last round (that break used to have to run out too, so ending during
+  // it counted as ABANDONED: no score, no streak).
+  const focusDone = () =>
+    remainingRef.current === 0 || (isPomo && phaseRef.current === 'break' && roundRef.current >= maxRounds);
+
   // Core end logic — called after NFC scan (with uid) or directly (without).
   const doEnd = async (nfcTagUid: string | null) => {
     endLiveActivity().catch(() => {});
@@ -860,14 +873,14 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // Distractions are counted server-side from APP_BLOCKED + DISTRACTION
     // focus-log events and returned by /end. This local score is only the
     // offline fallback, so it assumes none were recorded.
-    let distractionsVal = 0;
+    let blockedAttemptsVal = 0;
     const pomoBon = isPomo ? 8 : 0;
     const score   = Math.min(
       99,
       Math.max(20, Math.round(completionRatio * 80) + pomoBon + 12),
     );
     const endedAt = new Date();
-    const finalStatus = remaining === 0 ? 'COMPLETED' : 'ABANDONED';
+    const finalStatus = focusDone() ? 'COMPLETED' : 'ABANDONED';
 
     // Custom Breaks. Ending mid-break just ends the session — the server closes
     // the break itself, so no endBreak call. Clearing the ref stops the break
@@ -879,12 +892,15 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     let breakMinutes = Math.round((local.closedMs + (openBreak ? breakSpentMs(openBreak) : 0)) / 60_000);
 
     let finalScore = score;
-    let streak     = '0';
+    // '' = no server streak (offline / not created): the summary falls back to
+    // the local one instead of showing 0.
+    let streak     = '';
+    let streakGrew = false;
 
     if (nav.token && sessionIdRef.current) {
       try {
         const res = await apiFetch<{
-          session: { focusScore: number | null; breakMinutes?: number; breaksTaken?: number };
+          session: { id?: string; dateStr?: string; focusScore: number | null; breakMinutes?: number; breaksTaken?: number };
           streak: number;
           distractionCount?: number;
         }>(
@@ -900,8 +916,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           },
         );
         finalScore      = res.session.focusScore ?? score;
-        streak          = String(res.streak);
-        distractionsVal = res.distractionCount ?? 0;
+        streak             = String(res.streak);
+        blockedAttemptsVal = res.distractionCount ?? 0;
+        const day = res.session.dateStr ?? toDateStr(endedAt);
+        streakGrew = finalStatus === 'COMPLETED' && day === toDateStr(new Date())
+          && isFirstCompletedOfDay(nav.sessions, sessionIdRef.current, day);
         // Server's break totals win; a server without break support omits them.
         if (typeof res.session.breaksTaken  === 'number') breaksTaken  = res.session.breaksTaken;
         if (typeof res.session.breakMinutes === 'number') breakMinutes = res.session.breakMinutes;
@@ -926,9 +945,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       ...nav.params,
       actualMinutes: String(actualMinutes),
       focusScore:    String(finalScore),
-      blockedCount:  String(stCount > 0 ? stCount : blockedApps.length),
-      distractions:  String(distractionsVal),
+      blockedLabel:    blockedLabel,
+      blockedAttempts: String(blockedAttemptsVal),
       streak,
+      streakDelta:     streakGrew ? '1' : '',
+      finishedWhileClosed: '',
       // Always set (0 when none) so a previous session's values can't carry over
       // through the merged nav params. Pomodoro breaks aren't Custom Breaks.
       breaksTaken:   String(isPomo ? 0 : breaksTaken),
@@ -938,7 +959,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
   // End button: shows Alert, then ends without NFC.
   const confirmEnd = () => {
-    const isComplete = remaining === 0;
+    const isComplete = focusDone();
     Alert.alert(
       isComplete ? 'Session Complete!' : 'End Session?',
       isComplete ? 'Ready to see your results?' : 'Your progress will be saved.',
@@ -1018,20 +1039,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     isPomo ? `Pomodoro ${round}/${maxRounds}` : 'Countdown',
   ].join('  ·  ');
 
-  const blockedCount = stCount > 0 ? stCount : blockedApps.length;
+  // "1 category · 2 apps"; the old count when the summary isn't available.
+  const blockedLabel = stLabel || (blockedApps.length > 0 ? `${blockedApps.length} apps` : '');
   // iPads have no NFC hardware, so they can never be gated on a tag to stop.
   const hasNfc       = nav.userTags.length > 0 && !isPadDevice;
 
-  // Live distraction-risk read-out — grows with elapsed focus time, like the
-  // server-side scoring heuristic.
-  const riskLevel = !running
-    ? 'PAUSED'
-    : customBreak
-    ? 'ON BREAK'
-    : (() => {
-        const d = Math.floor(focusElapsedSecs() / 60 / 20);
-        return d <= 0 ? 'LOW' : d === 1 ? 'MEDIUM' : 'HIGH';
-      })();
 
   return (
     <View style={styles.screen}>
@@ -1139,7 +1151,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           <Ionicons name="lock-closed-outline" size={18} color={colors.mutedLight} style={styles.blockedIcon} />
           <View style={{ flex: 1 }}>
             <Text style={styles.blockedTitle}>
-              {blockedCount > 0 ? `${blockedCount} apps blocked` : 'Screen Time shield'}
+              {blockedLabel ? `${blockedLabel} blocked` : 'Screen Time shield'}
             </Text>
             <Text style={styles.blockedSub}>
               {hasNfc ? 'NFC tag required to stop' : 'Shielded during focus'}
@@ -1147,10 +1159,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           </View>
         </View>
 
-        <View style={styles.riskRow}>
-          <Text style={styles.riskLabel}>DISTRACTION RISK</Text>
-          <Text style={styles.riskValue}>{riskLevel}</Text>
-        </View>
+        {blockedAttemptsSupported() && (
+          <View style={styles.riskRow}>
+            <Text style={styles.riskLabel}>BLOCKED ATTEMPTS</Text>
+            <Text style={styles.riskValue}>{blockedAttempts}</Text>
+          </View>
+        )}
       </View>
 
       {/* Take-a-break sheet (on-demand Custom Break) */}

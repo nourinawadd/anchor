@@ -134,7 +134,8 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   rows.sort((a, b) => a.min - b.min);
 
   // ── Live stats from shared session store ────────────────────────────────────
-  const streak    = computeStreak(sessions);
+  // The server's streak (same as SessionComplete); local count until it loads.
+  const streak    = nav.streak ?? computeStreak(sessions);
   const dailyPct  = computeDailyProgress(sessions, user.dailyGoalMinutes);
   const todayMins = sessions.filter(s => s.completed && s.dateStr === today).reduce((a, s) => a + s.duration, 0);
 

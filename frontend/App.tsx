@@ -2,7 +2,7 @@
 // Root component. Owns all global state: auth token, sessions, user profile.
 // When the token changes, sessions and user settings are re-fetched from the API.
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs } from './store/sessions';
+import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs, isFirstCompletedOfDay, toDateStr } from './store/sessions';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
 import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
@@ -67,6 +67,8 @@ export type NavProps = {
   addSession:       (s: SessionRecord) => void;
   deleteSession:    (id: string) => void;
   refreshSessions:  () => void;
+  /** Current streak as the server computes it (null until loaded). Same number SessionComplete shows. */
+  streak:           number | null;
   user:             UserProfile;
   updateUser:       (updates: Partial<UserProfile>) => void;
   userTags:         UserTag[];
@@ -87,6 +89,9 @@ export type NavProps = {
 };
 
 type LiveSession = { key: number; params: NavParams };
+
+// Ids of sessions finalised while the app was closed whose summary was shown.
+const ORPHAN_SUMMARY_KEY = '@anchor:orphanSummaryShown';
 
 export type { SessionRecord, UserProfile, UserTag };
 
@@ -111,6 +116,7 @@ export default function App() {
   const [sessions,   setSessions]   = useState<SessionRecord[]>([]);
   const [user,       setUser]       = useState<UserProfile>(DEFAULT_USER);
   const [userTags,   setUserTags]   = useState<UserTag[]>([]);
+  const [streak,     setStreak]     = useState<number | null>(null);
   const [token,      setTokenState] = useState<string | null>(null);
   const [hydrated,   setHydrated]   = useState(false);
 
@@ -290,6 +296,7 @@ export default function App() {
     setSessions([]);
     setUser(DEFAULT_USER);
     setUserTags([]);
+    setStreak(null);
     setParams({});
     paramsRef.current = {};
     // Forced sign-out ends any running session (unmounting it clears the shield).
@@ -346,20 +353,33 @@ export default function App() {
     return () => sub?.remove?.();
   }, [navigate]);
 
+  // The streak the server computes (Statistics.computeStreak, in the user's
+  // timezone, over every day): the same number /end returns to SessionComplete.
+  // The client-side computeStreak only sees the last 100 sessions GET /sessions
+  // returns and uses the device's day, so it can disagree.
+  const refreshStreak = useCallback(() => {
+    if (!token) return;
+    apiFetch<{ currentStreak: number }>('/analytics/summary?period=day', token)
+      .then(r => { if (typeof r?.currentStreak === 'number') setStreak(r.currentStreak); })
+      .catch(() => {});
+  }, [token]);
+
   const refreshSessions = useCallback(() => {
     if (!token) return;
     apiFetch<RawSessionRecord[]>('/sessions', token)
       .then(list => setSessions(list.map(normalizeBreakFields)))
       .catch((e: any) => { if (e?.status === 401) signOut(); });
-  }, [token, signOut]);
+    refreshStreak();
+  }, [token, signOut, refreshStreak]);
 
   // A session is orphaned when the app is killed mid-session: only
   // ActiveSessionScreen ever calls /end, so the session stays ACTIVE in the DB
   // forever ("Incomplete" in History). On launch, finalize any orphan whose
   // full timer window has passed — COMPLETED, since the timer ran its course
   // unattended — and drop back into the live screen for one still mid-window.
-  const reconcileOrphans = useCallback(async (list: SessionRecord[]) => {
-    if (!token) return;
+  // Returns what it put on screen ('resumed' / 'summary'), or null.
+  const reconcileOrphans = useCallback(async (list: SessionRecord[]): Promise<'resumed' | 'summary' | null> => {
+    if (!token) return null;
 
     // Wall-clock length of the whole session: Pomodoro alternates focus/break
     // phases (mirrors maxRounds in ActiveSessionScreen), countdown is planned.
@@ -386,6 +406,12 @@ export default function App() {
     const orphans = list.filter(s => s.status === 'ACTIVE' && s.startedAtISO);
     let ended = false;
     let live: SessionRecord | null = null;
+    // The latest orphan finalised here, with its /end reply, for the summary.
+    type EndReply = {
+      session: { dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number };
+      streak: number;
+    };
+    let finished: { s: SessionRecord; res: EndReply } | null = null;
 
     for (const s of orphans) {
       const startMs = new Date(s.startedAtISO!).getTime();
@@ -397,7 +423,7 @@ export default function App() {
           ? startMs + (s.plannedDuration ?? s.duration) * 60_000 + recordedBreakMs(s.breaks, Date.now())
           : startMs + wallMs;
         try {
-          await apiFetch(`/sessions/${s.id}/end`, token, {
+          const res = await apiFetch<EndReply>(`/sessions/${s.id}/end`, token, {
             method: 'PATCH',
             body: JSON.stringify({
               status:            'COMPLETED',
@@ -407,6 +433,7 @@ export default function App() {
             }),
           });
           ended = true;
+          if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
         } catch (e) {
           console.warn('[sessions] failed to finalize orphaned session', e);
         }
@@ -445,7 +472,39 @@ export default function App() {
         blockedApps:     (live.blockedApps ?? []).join(','),
         nfcTag:          '',
       });
+      // A resumed session wins: the finished one's summary is skipped.
+      return 'resumed';
     }
+
+    // A session that ran out while the app was closed: show its summary once,
+    // from the /end reply. Skipped if the user is already in the session flow.
+    if (finished && !liveSessionRef.current
+        && !['ActiveSession', 'NFCScan', 'CreateSession', 'SessionComplete'].includes(currentRef.current)) {
+      const { s, res } = finished;
+      let shown: string[] = [];
+      try { shown = JSON.parse((await AsyncStorage.getItem(ORPHAN_SUMMARY_KEY)) ?? '[]'); } catch { /* ignore */ }
+      if (!shown.includes(s.id)) {
+        AsyncStorage.setItem(ORPHAN_SUMMARY_KEY, JSON.stringify([...shown, s.id].slice(-20))).catch(() => {});
+        const day   = res.session.dateStr ?? s.dateStr;
+        const secs  = res.session.actualDurationSec ?? (s.plannedDuration ?? s.duration) * 60;
+        const pomo  = s.timerMode === 'POMODORO';
+        navigate('SessionComplete', {
+          categoryId:      s.categoryId,
+          customName:      s.title,
+          actualMinutes:   String(Math.max(1, Math.round(secs / 60))),
+          focusScore:      res.session.focusScore != null ? String(res.session.focusScore) : '—',
+          blockedLabel:    '',
+          blockedAttempts: '0',
+          streak:          String(res.streak),
+          streakDelta:     day === toDateStr(new Date()) && isFirstCompletedOfDay(list, s.id, day) ? '1' : '',
+          breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
+          breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
+          finishedWhileClosed: '1',
+        });
+        return 'summary';
+      }
+    }
+    return null;
   }, [token, refreshSessions, navigate]);
 
   const refreshTags = useCallback(() => {
@@ -463,22 +522,27 @@ export default function App() {
       return;
     }
 
-    apiFetch<RawSessionRecord[]>('/sessions', token)
+    const reconciled = apiFetch<RawSessionRecord[]>('/sessions', token)
       .then(raw => {
         const list = raw.map(normalizeBreakFields);
         setSessions(list);
         return reconcileOrphans(list);
       })
-      .catch((e: any) => {
-        if (e?.status === 401) signOut();
-        else setSessions([]);
+      .catch((e: any): 'signedOut' | null => {
+        if (e?.status === 401) { signOut(); return 'signedOut'; }
+        setSessions([]);
+        return null;
       });
+    refreshStreak();
 
     // Permission-priming onboarding chain (Screen Time → Calendar), each shown
     // at most once per device. nextOnboardingStep skips steps that don't apply /
-    // were already handled and marks them seen, so this can never nag. A
-    // live-session resume wins over it.
+    // were already handled and marks them seen, so this can never nag. It runs
+    // after orphan reconciliation: a resumed session or a "finished while
+    // closed" summary comes first, and onboarding waits for the next launch
+    // (not called at all, so no step is marked seen).
     (async () => {
+      if (await reconciled) return;
       const step = await nextOnboardingStep();
       // Re-check at navigate time: don't interrupt a session resumed mid-await.
       if (step && currentRef.current !== 'ActiveSession') navigate(step);
@@ -533,7 +597,7 @@ export default function App() {
         if (e?.status === 401) signOut();
         else console.error(e);
       });
-  }, [token, updateUser, signOut, reconcileOrphans]);
+  }, [token, updateUser, signOut, reconcileOrphans, refreshStreak]);
 
   const nav: NavProps = {
     navigate,
@@ -545,6 +609,7 @@ export default function App() {
     addSession,
     deleteSession,
     refreshSessions,
+    streak,
     user,
     updateUser,
     userTags,
