@@ -44,8 +44,8 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
       ]).start();
     } else {
       Animated.parallel([
-        Animated.timing(translateX, { toValue: -W, duration: 240, useNativeDriver: true }),
-        Animated.timing(overlayOpacity, { toValue: 0, duration: 240, useNativeDriver: true }),
+        Animated.timing(translateX, { toValue: -W, duration: 200, useNativeDriver: true }),
+        Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
       ]).start(() => setVisible(false));
     }
   }, [isOpen]);

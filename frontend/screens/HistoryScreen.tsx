@@ -17,7 +17,7 @@ import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr, computeStreak, normalizeBreakFields, type SessionRecord } from '../store/sessions';
 import { apiFetch } from '../api/client';
-import { getCalendar, deleteTask, type CalendarFeed, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
+import { getCalendar, peekCalendar, deleteTask, type CalendarFeed, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
 import {
   addDays, mondayOf, firstOfMonth, lastOfMonth, parseDay, shortDay, dayMonth, longDay, monthLabel, clock12,
 } from '../utils/dates';
@@ -45,7 +45,12 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const [selDay,    setSelDay]    = useState(clientToday);
   const [weekStart, setWeekStart] = useState(mondayOf(clientToday));
   const [month,     setMonth]     = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
-  const [feed,      setFeed]      = useState<Feed | null>(null);
+  // Last result for this range shows at once (api/client cache); load() refreshes it.
+  const [feed,      setFeed]      = useState<Feed | null>(() => {
+    const ws = mondayOf(clientToday);
+    const c  = peekCalendar(ws, addDays(ws, 6), nav.token);
+    return c ? { ...c, sessions: c.sessions.map(normalizeBreakFields) } : null;
+  });
   const [loading,   setLoading]   = useState(true);
   const [error,     setError]     = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -59,6 +64,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     : [weekStart, addDays(weekStart, 6)];
 
   const load = useCallback(async () => {
+    const cached = peekCalendar(from, to, nav.token);
+    if (cached) setFeed({ ...cached, sessions: cached.sessions.map(normalizeBreakFields) });
     try {
       const f = await getCalendar(from, to, nav.token);
       setFeed({ ...f, sessions: f.sessions.map(normalizeBreakFields) });

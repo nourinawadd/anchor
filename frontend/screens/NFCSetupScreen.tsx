@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps, UserTag } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
 import { apiFetch } from '../api/client';
@@ -37,6 +38,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
     else if (nav.params.from === 'Settings') nav.navigate('Settings');
     else                               nav.openDrawer();
   };
+  useBackHandler(nav, handleBack);
 
   // Pulsing ring animation for the scan modal
   const pulse1  = useRef(new Animated.Value(1)).current;

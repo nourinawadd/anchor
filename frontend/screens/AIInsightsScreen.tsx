@@ -18,7 +18,7 @@ import PillBadge from '../components/PillBadge';
 import AssistantChooserSheet, { type AssistantKind } from '../components/AssistantChooserSheet';
 import FocusCoachSheet from '../components/FocusCoachSheet';
 import { NavProps } from '../App';
-import { apiFetch } from '../api/client';
+import { apiFetch, cachedFetch, peekCached } from '../api/client';
 import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 
@@ -58,14 +58,19 @@ const timeAgo = (iso: string) => {
 
 export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
-  const [insight, setInsight] = useState<Insight | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Last result shows at once (api/client cache); fetchInsight() refreshes it.
+  const [cached] = useState(() => peekCached<InsightResponse | null>('/ai/insights', nav.token));
+  const [insight, setInsight] = useState<Insight | null>(cached?.insight ?? null);
+  const [loading, setLoading] = useState(cached === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [needsMoreData, setNeedsMoreData] = useState(false);
-  const [stale, setStale] = useState(false);
-  const [sessionProgress, setSessionProgress] = useState<{ count: number; needed: number } | null>(null);
+  const [needsMoreData, setNeedsMoreData] = useState(cached !== undefined && !cached?.insight);
+  const [stale, setStale] = useState(Boolean(cached?.insight && cached.stale));
+  const [sessionProgress, setSessionProgress] = useState<{ count: number; needed: number } | null>(
+    cached && !cached.insight && cached.sessionCount != null
+      ? { count: cached.sessionCount, needed: cached.sessionsNeeded ?? 3 } : null,
+  );
   const [chooserOpen, setChooserOpen] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
 
@@ -85,7 +90,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     setError(null);
     setNeedsMoreData(false);
     try {
-      const res = await apiFetch<InsightResponse | null>('/ai/insights', nav.token);
+      const res = await cachedFetch<InsightResponse | null>('/ai/insights', nav.token);
       // A 204 (not enough data, no prior insight) comes back as an empty {} from
       // apiFetch, not null — so guard on the payload, not just the response.
       if (!res || !res.insight) {

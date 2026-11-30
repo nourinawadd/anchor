@@ -8,7 +8,7 @@ import SectionLabel from '../components/SectionLabel';
 import { colors, spacing, fontSize, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { computeStreak, computeFocusHours, computeTodayScore, computeDailyProgress, toDateStr, fmtHHMM } from '../store/sessions';
-import { apiFetch } from '../api/client';
+import { cachedFetch, peekCached } from '../api/client';
 import { hMedium } from '../utils/haptics';
 import type { SessionRecord } from '../App';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
@@ -45,11 +45,14 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   }, []);
 
   // ── AI suggestion (with local fallback) ─────────────────────────────────────
-  const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
+  type Suggestion = { suggestion: string } | null;
+  const [aiSuggestion, setAiSuggestion] = useState<string | null>(
+    () => peekCached<Suggestion>('/ai/suggestion', nav.token)?.suggestion ?? null,
+  );
 
   useEffect(() => {
     if (!nav.token) return;
-    apiFetch<{ suggestion: string } | null>('/ai/suggestion', nav.token)
+    cachedFetch<Suggestion>('/ai/suggestion', nav.token)
       .then(res => {
         if (res?.suggestion) setAiSuggestion(res.suggestion);
       })

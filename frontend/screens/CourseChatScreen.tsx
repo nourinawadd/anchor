@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import { ui, courseColor } from '../constants/theme';
 import { askAssistant, type AssistantReply, type AssistantPart } from '../api/assistant';
 import { hLight } from '../utils/haptics';
@@ -42,6 +43,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   const courseId = nav.params.courseId;
   const course = categories.find(c => c.id === courseId) ?? null;
   const name = course?.name ?? 'this course';
+  useBackHandler(nav, () => nav.navigate('Course', { courseId: courseId ?? '' }));
 
   const [items,   setItems]   = useState<Item[]>([]);
   const [draft,   setDraft]   = useState('');

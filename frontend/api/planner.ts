@@ -2,7 +2,7 @@
 // Typed calls for the Study Planner / Calendar backend (docs/planner-frontend.md).
 // Functions are added as their screens are built.
 
-import { apiFetch } from './client';
+import { apiFetch, cachedFetch, peekCached } from './client';
 import type { RawSessionRecord } from '../store/sessions';
 
 export type TaskKind = 'EXAM' | 'QUIZ' | 'ASSIGNMENT' | 'STUDY';
@@ -41,7 +41,10 @@ export type StudyPlan = {
 
 /** GET /planner/plan → the ACTIVE plan (missed blocks refreshed) or null. */
 export function getActivePlan(token: string | null = null): Promise<{ plan: StudyPlan | null }> {
-  return apiFetch(`/planner/plan`, token);
+  return cachedFetch(`/planner/plan`, token);
+}
+export function peekActivePlan(token: string | null = null) {
+  return peekCached<{ plan: StudyPlan | null }>(`/planner/plan`, token);
 }
 
 /** Skip a block. → the updated active plan. */
@@ -163,5 +166,8 @@ export function deleteTask(id: string, token: string | null = null): Promise<{ d
 
 /** Past sessions + deadlines + planned blocks for [from, to] (YYYY-MM-DD, ≤ 92 days). */
 export function getCalendar(from: string, to: string, token: string | null = null): Promise<CalendarFeed> {
-  return apiFetch<CalendarFeed>(`/planner/calendar?from=${from}&to=${to}`, token);
+  return cachedFetch<CalendarFeed>(`/planner/calendar?from=${from}&to=${to}`, token);
+}
+export function peekCalendar(from: string, to: string, token: string | null = null) {
+  return peekCached<CalendarFeed>(`/planner/calendar?from=${from}&to=${to}`, token);
 }

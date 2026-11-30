@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
 import { ui } from '../constants/theme';
@@ -44,6 +45,7 @@ const windowsFrom = (days: Day[]) =>
   days.flatMap((d, wd) => (d.on ? [{ weekday: wd, start: d.range.start, end: d.range.end }] : []));
 
 export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
+  useBackHandler(nav, () => nav.navigate('Planner'));
   const { sidePadding } = useResponsive();
   const [saved,  setSaved]  = useState<PlannerSettings | null>(null);
   const [days,   setDays]   = useState<Day[]>([]);

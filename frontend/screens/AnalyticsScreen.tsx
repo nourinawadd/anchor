@@ -6,7 +6,7 @@ import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
-import { apiFetch } from '../api/client';
+import { cachedFetch, peekCached } from '../api/client';
 
 type FilterType = 'Day' | 'Week' | 'Month';
 type BarItem    = { label: string; minutes: number };
@@ -81,15 +81,20 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
   const initial = nav.user.name.charAt(0).toUpperCase();
 
   const [filter,  setFilter]  = useState<FilterType>('Week');
-  const [summary, setSummary] = useState<SummaryResponse | null>(null);
-  const progressAnim = useRef(new Animated.Value(0)).current;
+  const summaryPath = (f: FilterType) => `/analytics/summary?period=${f.toLowerCase()}`;
+  // Last result shows at once (api/client cache, bars already full); the effect refreshes it.
+  const [summary, setSummary] = useState<SummaryResponse | null>(() => peekCached<SummaryResponse>(summaryPath('Week'), nav.token) ?? null);
+  const progressAnim = useRef(new Animated.Value(summary ? 1 : 0)).current;
 
   useEffect(() => {
     if (!nav.token) return;
-    setSummary(null);
-    apiFetch<SummaryResponse>(`/analytics/summary?period=${filter.toLowerCase()}`, nav.token)
+    const cached = peekCached<SummaryResponse>(summaryPath(filter), nav.token);
+    setSummary(cached ?? null);
+    if (cached) progressAnim.setValue(1);
+    cachedFetch<SummaryResponse>(summaryPath(filter), nav.token)
       .then(data => {
         setSummary(data);
+        if (cached) return;   // already on screen: swap the numbers in, don't replay the bars
         progressAnim.setValue(0);
         Animated.spring(progressAnim, {
           toValue: 1, friction: 6, tension: 55, useNativeDriver: false,

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import BottomSheet from '../components/BottomSheet';
 import { MonthGrid } from '../components/CalendarGrid';
 import { ui } from '../constants/theme';
@@ -81,6 +82,7 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
   });
 
   const savedMode = nav.params.reviewMode === 'saved';
+  useBackHandler(nav, () => nav.navigate(savedMode ? 'PlanPreview' : 'PlanInput'));
 
   // From P2: the AI's draft tasks (or none for "Add manually"), its questions and notice.
   // In saved mode the cards load from the server below.

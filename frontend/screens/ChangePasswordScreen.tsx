@@ -10,12 +10,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch, setTokens } from '../api/client';
 
 const MIN_PASSWORD = 8;
 
 export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
+  useBackHandler(nav, () => nav.navigate('Profile'));
   const { sidePadding } = useResponsive();
   const [current, setCurrent] = useState('');
   const [next,    setNext]    = useState('');

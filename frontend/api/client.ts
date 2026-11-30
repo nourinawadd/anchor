@@ -37,6 +37,7 @@ export async function setTokens(t: { accessToken: string; refreshToken: string }
 }
 
 export async function clearTokens() {
+  clearApiCache();
   accessToken  = null;
   refreshToken = null;
   await AsyncStorage.multiRemove([ACCESS_KEY, REFRESH_KEY]);
@@ -100,6 +101,26 @@ function refreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+// ─── GET cache ────────────────────────────────────────────────────────────────
+// Tiny in-memory stale-while-revalidate cache for screens that refetch on every
+// mount: they show peekCached() right away and refresh with cachedFetch().
+// Keyed by token + path. Any write (non-GET apiFetch) drops it, so a screen
+// never shows data from before the user's last change; sign-out clears it too.
+const getCache = new Map<string, unknown>();
+const cacheKey = (path: string, token: string | null) => `${token ?? ''} ${path}`;
+
+export function peekCached<T>(path: string, token: string | null): T | undefined {
+  return getCache.get(cacheKey(path, token)) as T | undefined;
+}
+
+export async function cachedFetch<T>(path: string, token: string | null): Promise<T> {
+  const data = await apiFetch<T>(path, token);
+  getCache.set(cacheKey(path, token), data);
+  return data;
+}
+
+export function clearApiCache() { getCache.clear(); }
+
 // ─── apiFetch ─────────────────────────────────────────────────────────────────
 // `token` is accepted for backwards-compat with existing call sites, but the
 // in-memory access token (kept fresh by refresh) takes precedence.
@@ -108,6 +129,7 @@ export function apiFetch<T = unknown>(
   token: string | null = null,
   options: RequestInit = {},
 ): Promise<T> {
+  if ((options.method ?? 'GET').toUpperCase() !== 'GET') clearApiCache();
   // TEMPORARY: Custom Breaks mock (see api/mockBreaks.ts). Remove with that file.
   if (MOCK_BREAKS_ENABLED) return mockApiFetch<T>(path, token, options, realApiFetch);
   return realApiFetch<T>(path, token, options);

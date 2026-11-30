@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import { ui } from '../constants/theme';
 import { parseStudyText, MAX_PARSE_TEXT, type ParseResult } from '../api/planner';
 import { hLight } from '../utils/haptics';
@@ -37,6 +38,7 @@ export function reviewParams(result: ParseResult | null): Record<string, string>
 }
 
 export default function PlanInputScreen({ nav }: { nav: NavProps }) {
+  useBackHandler(nav, () => nav.navigate('Planner'));
   const [text,  setText]  = useState('');
   const [busy,  setBusy]  = useState(false);
   const [error, setError] = useState<string | null>(null);

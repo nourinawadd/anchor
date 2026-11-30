@@ -4,7 +4,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs } from './store/sessions';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
-import { View, Animated, PanResponder, StyleSheet, Alert } from 'react-native';
+import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
 import { StatusBar } from 'expo-status-bar';
 import { hLight } from './utils/haptics';
@@ -37,7 +37,7 @@ import StudyHoursScreen from './screens/StudyHoursScreen';
 import ComingSoonScreen from './screens/ComingSoonScreen';
 import NFCSetupScreen from './screens/NFCSetupScreen';
 import Drawer from './components/Drawer';
-import { apiFetch, loadTokens, logout as clearAuth, setOnAuthExpired } from './api/client';
+import { apiFetch, loadTokens, logout as clearAuth, setOnAuthExpired, clearApiCache } from './api/client';
 import { registerForPush, unregisterPush, cancelLegacyDailyNudge } from './notifications';
 import {
   isSupported as screenTimeSupported,
@@ -62,6 +62,8 @@ export type NavProps = {
   replace:          (screen: ScreenName, params?: NavParams) => void;
   params:           NavParams;
   openDrawer:       () => void;
+  /** Pushed screens register what their header back button does; the left-edge swipe calls it. */
+  registerBack:     (handler: (() => void) | null) => void;
   sessions:         SessionRecord[];
   addSession:       (s: SessionRecord) => void;
   deleteSession:    (id: string) => void;
@@ -92,6 +94,11 @@ export type { SessionRecord, UserProfile, UserTag };
 const COMING_SOON: ScreenName[] = [];
 const NO_DRAWER:   ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'ForgotPassword', 'ChangePassword', 'OnboardingScreenTime', 'OnboardingCalendar', 'NFCScan', 'ActiveSession', 'SessionComplete'];
 const DARK_STATUS: ScreenName[] = ['Onboarding', 'ActiveSession'];
+// Screens pushed on top of another: they slide in from the right, and slide
+// back out when the user returns to a screen below them. Everything else swaps
+// instantly. Transforms only — animating opacity over a Card breaks its blur.
+const PUSHED: ScreenName[] = ['Course', 'CourseChat', 'PlanInput', 'PlanReview', 'PlanPreview', 'StudyHours', 'NFCSetup', 'ChangePassword', 'CreateSession'];
+const SLIDE_MS = 220;
 
 // TEMP — set to true to always open on the intro onboarding while developing.
 // Resets the "seen" flag and ignores the saved session. Flip back to false
@@ -118,17 +125,28 @@ export default function App() {
   const liveSessionRef = useRef<LiveSession | null>(null);
   const endingRef      = useRef(false);   // set by endLiveSession, applied on the next navigate
   const paramsRef      = useRef<NavParams>({});
+  const currentRef     = useRef(current);
+  useEffect(() => { currentRef.current = current; }, [current]);
 
-  // Swipe-from-left-edge to open the drawer. The thin strip on the left claims
-  // the gesture only once it's a clear rightward drag (so vertical scrolls and
-  // taps pass straight through to the screen underneath).
+  // What the current pushed screen's back button does (see registerBack).
+  const backRef = useRef<(() => void) | null>(null);
+  const registerBack = useCallback((h: (() => void) | null) => { backRef.current = h; }, []);
+
+  // Swipe from the left edge: goes back on a pushed screen, opens the drawer
+  // otherwise. The thin strip on the left claims the gesture only once it's a
+  // clear rightward drag (so vertical scrolls and taps pass straight through
+  // to the screen underneath).
   const edgeSwipe = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_e, g) =>
         g.dx > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
       onPanResponderRelease: (_e, g) => {
-        if (g.dx > 45 && g.vx >= 0) { hLight(); setDrawerOpen(true); }
+        if (g.dx > 45 && g.vx >= 0) {
+          hLight();
+          if (backRef.current) backRef.current();
+          else setDrawerOpen(true);
+        }
       },
       onPanResponderTerminationRequest: () => true,
     }),
@@ -180,10 +198,17 @@ export default function App() {
     [],
   );
 
-  const fadeAnim = useRef(new Animated.Value(1)).current;
+  // Horizontal offset of the screen layer, for the push/back slides.
+  const slideX   = useRef(new Animated.Value(0)).current;
+  // Screens the user came through to reach a pushed screen (bottom first), so
+  // navigating to one of them is a "back".
+  const stackRef = useRef<ScreenName[]>([]);
+  const navSeq   = useRef(0);
 
   const navigate = useCallback((screen: ScreenName, p?: NavParams) => {
-    Animated.timing(fadeAnim, { toValue: 0, duration: 110, useNativeDriver: true }).start(() => {
+    const seq = ++navSeq.current;
+    slideX.stopAnimation();
+    const commit = () => {
       // Params merge across navigations, so stale resume keys from an earlier
       // resumed session would make a brand-new session adopt the old session
       // id. Drop them on every ActiveSession entry unless explicitly passed.
@@ -218,11 +243,38 @@ export default function App() {
         liveSessionRef.current = ls;
         setLiveSession(ls);
       }
+      backRef.current    = null;     // the next screen registers its own
+      currentRef.current = screen;   // before the re-render, for back-to-back navigates
       setCurrent(screen);
       setDrawerOpen(false);
-      Animated.timing(fadeAnim, { toValue: 1, duration: 180, useNativeDriver: true }).start();
-    });
-  }, [fadeAnim]);
+    };
+
+    const width = Dimensions.get('window').width;
+    const from  = currentRef.current;
+    const stack = stackRef.current;
+    const below = stack.lastIndexOf(screen);
+
+    if (screen !== from && below >= 0 && below < stack.length - 1) {
+      // Back: slide the pushed screen out to the right, then show the one below.
+      stackRef.current = stack.slice(0, below + 1);
+      Animated.timing(slideX, { toValue: width, duration: SLIDE_MS, useNativeDriver: true }).start(() => {
+        if (seq !== navSeq.current) return;   // superseded by a newer navigate
+        commit();
+        slideX.setValue(0);
+      });
+    } else if (screen !== from && PUSHED.includes(screen)) {
+      // Push: show it right away, sliding in from the right.
+      stackRef.current = stack[stack.length - 1] === from ? [...stack, screen] : [from, screen];
+      slideX.setValue(width);
+      commit();
+      Animated.timing(slideX, { toValue: 0, duration: SLIDE_MS, useNativeDriver: true }).start();
+    } else {
+      // Drawer and flow screens swap instantly (the drawer slides shut over it).
+      if (screen !== from) stackRef.current = [screen];
+      slideX.setValue(0);
+      commit();
+    }
+  }, [slideX]);
 
   const signOut = useCallback(() => {
     unregisterPush().catch(console.error);   // drop this device's push token (uses current token)
@@ -239,6 +291,7 @@ export default function App() {
     setLiveSession(null);
     setLiveInfo(null);
     setDrawerOpen(false);
+    clearApiCache();
     navigate('Login');
   }, [navigate]);
 
@@ -271,8 +324,6 @@ export default function App() {
 
   // Handle taps on push notifications — navigate to Dashboard for any type,
   // but while a session is running, go back to it (in-session alerts are about it).
-  const currentRef = useRef(current);
-  useEffect(() => { currentRef.current = current; }, [current]);
   useEffect(() => {
     const addNotificationResponseListener =
       (Notifications as any).addNotificationResponseReceivedListener ??
@@ -482,6 +533,7 @@ export default function App() {
     replace:          navigate,
     params,
     openDrawer:       () => setDrawerOpen(true),
+    registerBack,
     sessions,
     addSession,
     deleteSession,
@@ -502,10 +554,10 @@ export default function App() {
   if (!hydrated) return <View style={{ flex: 1, backgroundColor: '#F6F7F1' }} />;
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: '#F6F7F1' }}>
       <StatusBar style={DARK_STATUS.includes(current) ? 'light' : 'dark'} />
 
-      <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
+      <Animated.View style={{ flex: 1, transform: [{ translateX: slideX }] }}>
         {current === 'Onboarding'      && <OnboardingScreen nav={nav} />}
         {current === 'SignUp'          && <SignUpScreen nav={nav} />}
         {current === 'Login'           && <LoginScreen nav={nav} />}
@@ -545,7 +597,7 @@ export default function App() {
         {COMING_SOON.includes(current) && <ComingSoonScreen nav={nav} screen={current} />}
       </Animated.View>
 
-      {!NO_DRAWER.includes(current) && !drawerOpen && (
+      {(!NO_DRAWER.includes(current) || PUSHED.includes(current)) && !drawerOpen && (
         <View
           {...edgeSwipe.panHandlers}
           style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 24 }}

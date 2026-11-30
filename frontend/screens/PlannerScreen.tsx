@@ -14,7 +14,7 @@ import BottomSheet from '../components/BottomSheet';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
-import { getActivePlan, skipBlock, moveBlock, replan, type PlanBlock, type StudyPlan } from '../api/planner';
+import { getActivePlan, peekActivePlan, skipBlock, moveBlock, replan, type PlanBlock, type StudyPlan } from '../api/planner';
 import { addDays, shortDay } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 
@@ -37,8 +37,9 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const categories = nav.user.categories ?? [];
 
-  const [plan,       setPlan]       = useState<StudyPlan | null>(null);
-  const [loaded,     setLoaded]     = useState(false);
+  // Last result shows at once (api/client cache); load() refreshes it.
+  const [plan,       setPlan]       = useState<StudyPlan | null>(() => peekActivePlan(nav.token)?.plan ?? null);
+  const [loaded,     setLoaded]     = useState(() => peekActivePlan(nav.token) !== undefined);
   const [error,      setError]      = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bannerOff,  setBannerOff]  = useState(false);

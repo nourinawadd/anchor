@@ -6,6 +6,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import SectionLabel from '../components/SectionLabel';
 import WheelPicker from '../components/WheelPicker';
@@ -459,6 +460,13 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     hMedium();
     nav.navigate(screen, startParams);
   };
+
+  // Same targets as the header buttons: the details step goes back to the
+  // category list, otherwise close to the Dashboard.
+  useBackHandler(nav, () => {
+    if (!nav.hasLiveSession && screenState === 'session-create' && selectedCategory) setScreenState('category-select');
+    else nav.navigate('Dashboard');
+  });
 
   // Only one session at a time: while one runs in the background, offer the way back.
   if (nav.hasLiveSession) {

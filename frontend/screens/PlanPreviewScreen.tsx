@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -74,6 +75,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
   const courseName = (id: string) => categories.find(c => c.id === id)?.name ?? 'Study';
 
   const editTasks = () => { hLight(); nav.navigate('PlanReview', { reviewMode: 'saved' }); };
+  useBackHandler(nav, plan ? editTasks : () => nav.navigate('Planner'));
 
   const approve = async () => {
     if (!plan || approving) return;

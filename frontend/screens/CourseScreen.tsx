@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
+import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
 import { ui, courseColor } from '../constants/theme';
@@ -72,6 +73,8 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
     if (!course) nav.navigate('Subjects');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course]);
+  useBackHandler(nav, () => nav.navigate('Subjects'));
+
   if (!course) return <View style={styles.screen} />;
 
   const startBlock = (b: PlanBlock) => {
