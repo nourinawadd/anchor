@@ -21,6 +21,12 @@ import { NavProps } from '../App';
 import { apiFetch, cachedFetch, peekCached } from '../api/client';
 import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
+import { toDateStr } from '../store/sessions';
+import { addDays, shortDay } from '../utils/dates';
+import { blockedAttemptsSupported } from '../utils/blocked';
+
+const RECENT_COUNT = 5;    // sessions listed in "Sessions this is based on"
+const BASIS_DAYS   = 30;   // the backend builds the insight from the last 30 days
 
 type Insight = {
   bestProductiveHour: number;
@@ -185,6 +191,24 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     );
   }
 
+  // ── What the insight is based on (the user's own sessions, from nav.sessions) ──
+  const today   = toDateStr(new Date());
+  const ended   = nav.sessions.filter(s => s.status !== 'ACTIVE' && s.status !== 'PENDING');
+  const recent  = ended.slice(0, RECENT_COUNT);   // GET /sessions is newest first
+  const since   = addDays(today, -(BASIS_DAYS - 1));
+  const basis   = ended.filter(s => s.completed && s.focusScore !== null && s.dateStr >= since);
+  const avgScore = basis.length
+    ? Math.round(basis.reduce((a, s) => a + (s.focusScore ?? 0), 0) / basis.length) : null;
+  const withAttempts = basis.filter(s => typeof s.blockedAttempts === 'number');
+  const attemptsPer = blockedAttemptsSupported() && withAttempts.length
+    ? withAttempts.reduce((a, s) => a + (s.blockedAttempts ?? 0), 0) / withAttempts.length : null;
+  const basisLine = basis.length === 0 ? null : [
+    `Based on ${basis.length} session${basis.length === 1 ? '' : 's'} in the last ${BASIS_DAYS} days`,
+    `average focus score ${avgScore}`,
+    ...(attemptsPer !== null ? [`${attemptsPer.toFixed(1)} blocked attempts per session`] : []),
+  ].join(' · ');
+  const dayOf = (d: string) => d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : shortDay(d);
+
   const riskLevel = insight?.distractionRisk.level.toLowerCase();
   const riskLabel = riskLevel === 'low' ? 'LOW RISK' : riskLevel === 'medium' ? 'MEDIUM RISK' : 'HIGH RISK';
   const riskScore = insight ? Math.min(100, Math.max(0, insight.distractionRisk.score)) : 0;
@@ -269,6 +293,27 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
                 </Text>
               )}
             </Card>
+            {basisLine && <Text style={styles.basisLine}>{basisLine}.</Text>}
+
+            {recent.length > 0 && (
+              <Card flat style={styles.riskCard} padding={0}>
+                <Text style={styles.capsLabel}>SESSIONS THIS IS BASED ON</Text>
+                {recent.map(s => (
+                  <View key={s.id} style={styles.recentRow}>
+                    <View style={styles.recentText}>
+                      <Text style={styles.recentTitle} numberOfLines={1}>{s.title || 'Untitled'}</Text>
+                      <Text style={styles.recentMeta}>{dayOf(s.dateStr)} · {s.duration} min</Text>
+                    </View>
+                    <Text style={[styles.recentScore, !s.completed && styles.recentStopped]}>
+                      {s.completed ? (s.focusScore ?? '—') : 'stopped early'}
+                    </Text>
+                  </View>
+                ))}
+                <TouchableOpacity style={styles.recentLink} onPress={() => nav.navigate('History')} activeOpacity={0.7}>
+                  <Text style={styles.recentLinkText}>All sessions in Calendar ›</Text>
+                </TouchableOpacity>
+              </Card>
+            )}
           </>
         )}
 
@@ -366,6 +411,17 @@ const styles = StyleSheet.create({
   riskTrack:    { height: 6, borderRadius: 3, backgroundColor: C.track, marginTop: ui.space.lg, overflow: 'hidden' },
   riskFill:     { height: 6, borderRadius: 3, backgroundColor: C.inkStrong },
   riskFactors:  { ...ui.type.bodySm, color: C.textMuted, marginTop: ui.space.lg },
+  basisLine:    { ...ui.type.caption, color: C.textMuted, marginTop: -ui.space.md, paddingHorizontal: ui.space.xs },
+
+  // Sessions this is based on
+  recentRow:      { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, paddingVertical: ui.space.lg, borderBottomWidth: 1, borderBottomColor: C.track },
+  recentText:     { flex: 1, minWidth: 0 },
+  recentTitle:    { ...ui.type.itemTitle, color: C.ink },
+  recentMeta:     { ...ui.type.caption, color: C.textMuted, marginTop: 2 },
+  recentScore:    { ...ui.type.itemTitle, color: C.ink },
+  recentStopped:  { ...ui.type.caption, color: C.textMuted },
+  recentLink:     { alignSelf: 'flex-end', marginTop: ui.space.lg },
+  recentLinkText: { ...ui.type.buttonSm, color: C.ink },
 
   // Buttons
   outlineBtn: {

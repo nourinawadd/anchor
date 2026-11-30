@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, TextInput,
-  KeyboardAvoidingView, Platform, ActivityIndicator,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Animated, PanResponder, Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
@@ -40,6 +40,29 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   const [draft,   setDraft]   = useState('');
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+
+  // Swipe down on the grabber / header to close. Only that area has the pan
+  // handlers, so scrolling the chat never moves the sheet. Taps (the close
+  // button) pass through: the pan claims only a clear downward drag.
+  const dragY = useRef(new Animated.Value(0)).current;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => { if (visible) dragY.setValue(0); }, [visible, dragY]);
+  const dragToClose = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderMove: (_e, g) => dragY.setValue(Math.max(0, g.dy)),
+      onPanResponderRelease: (_e, g) => {
+        if (g.dy > 120 || g.vy > 1) {
+          Animated.timing(dragY, { toValue: Dimensions.get('window').height, duration: 180, useNativeDriver: true })
+            .start(() => onCloseRef.current());
+        } else {
+          Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+        }
+      },
+      onPanResponderTerminate: () => Animated.spring(dragY, { toValue: 0, useNativeDriver: true }).start(),
+    }),
+  ).current;
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -148,7 +171,9 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.scrim}>
+        <Animated.View style={[styles.dragWrap, { transform: [{ translateY: dragY }] }]}>
         <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View {...dragToClose.panHandlers}>
           <View style={styles.grabber} />
           <View style={styles.header}>
             <View style={styles.headerIcon}>
@@ -161,6 +186,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
             <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close coach">
               <Ionicons name="close" size={18} color={ui.color.ink} />
             </TouchableOpacity>
+          </View>
           </View>
 
           <ScrollView
@@ -219,6 +245,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -228,6 +255,7 @@ const C = ui.color;
 
 const styles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: C.scrim, justifyContent: 'flex-end' },
+  dragWrap: { flex: 1 },
   sheet: {
     flex: 1, marginTop: Platform.OS === 'ios' ? 96 : 64, backgroundColor: C.surface,
     borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet,

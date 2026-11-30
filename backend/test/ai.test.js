@@ -129,7 +129,11 @@ describe('GET /api/ai/insights', () => {
       source: 'fallback', modelVersion: 'rule-based', optimalDuration: 25, trainingSize: 3,
     });
     expect(['Low', 'Medium', 'High']).toContain(res.body.insight.distractionRisk.level);
-    expect(res.body.insight.suggestedSchedule.length).toBeGreaterThanOrEqual(2);
+    // Only weekdays the user actually focused on (no padding with an empty day).
+    const sessionDays = new Set([0, 1, 2].map(i =>
+      new Date(Date.now() - (2 + i) * 3600_000).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })));
+    expect(res.body.insight.suggestedSchedule.length).toBeGreaterThanOrEqual(1);
+    for (const s of res.body.insight.suggestedSchedule) expect(sessionDays.has(s.day)).toBe(true);
   });
 });
 

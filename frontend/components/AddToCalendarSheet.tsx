@@ -85,7 +85,7 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
   const chipText = (on: boolean) => [styles.chipText, on && styles.chipTextOn];
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Add to calendar" scroll>
+    <BottomSheet visible={visible} onClose={onClose} title="Add to calendar">
             <View>
               <Text style={styles.fieldLabel}>TYPE</Text>
               <View style={styles.chipRow}>

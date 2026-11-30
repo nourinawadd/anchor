@@ -1,7 +1,9 @@
 // Bottom sheet from the "AI Insights + Study" design: dimmed backdrop, white
 // sheet with 24-pt top corners, grabber, bold title and a round close button.
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
+import {
+  View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, KeyboardAvoidingView, Platform,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
 
@@ -10,11 +12,12 @@ type Props = {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
-  /** Scroll the content (tall sheets like Add to calendar). */
-  scroll?: boolean;
 };
 
-export default function BottomSheet({ visible, onClose, title, children, scroll = false }: Props) {
+// Every sheet lifts above the keyboard (KeyboardAvoidingView) and scrolls when
+// it doesn't fit, so an input and its button are never hidden behind the
+// keyboard. Taps on buttons work while the keyboard is up ("handled").
+export default function BottomSheet({ visible, onClose, title, children }: Props) {
   const body = (
     <>
       <View style={styles.grabber} />
@@ -30,18 +33,19 @@ export default function BottomSheet({ visible, onClose, title, children, scroll 
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.scrim}>
+      <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" activeOpacity={1} />
         <View style={styles.sheet}>
-          {scroll ? (
-            <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} bounces={false}>
-              {body}
-            </ScrollView>
-          ) : (
-            <View style={styles.body}>{body}</View>
-          )}
+          <ScrollView
+            contentContainerStyle={styles.body}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {body}
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

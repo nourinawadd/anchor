@@ -3,10 +3,10 @@
 // (GET /planner/calendar) shows past sessions, deadlines and planned study
 // blocks in a Day / Week / Month view. Past sessions keep History's delete
 // (long-press a session).
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert,
-  ActivityIndicator, RefreshControl,
+  ActivityIndicator, RefreshControl, Animated, PanResponder,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
@@ -151,6 +151,41 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   };
 
   const shiftWeek  = (n: number) => { hSelection(); setWeekStart(w => addDays(w, 7 * n)); };
+  const shiftDay   = (n: number) => {
+    hSelection();
+    const d = addDays(selDay, n);
+    setSelDay(d);
+    setWeekStart(mondayOf(d));
+  };
+
+  // ── Horizontal swipe (Day / Week): previous / next day or week ──
+  // A short slide: the page follows the finger a little, slides out, the range
+  // changes, and it slides back in from the other side. Transforms only (the
+  // calendar card is a glass Card). Gestures starting within 24 px of the left
+  // edge are left for App's edge swipe (back / drawer).
+  const slideX   = useRef(new Animated.Value(0)).current;
+  const swipeRef = useRef<(dir: 1 | -1) => void>(() => {});
+  swipeRef.current = (dir) => {
+    if (view === 'month') return;
+    Animated.timing(slideX, { toValue: -dir * 60, duration: 90, useNativeDriver: true }).start(() => {
+      if (view === 'day') shiftDay(dir); else shiftWeek(dir);
+      slideX.setValue(dir * 60);
+      Animated.timing(slideX, { toValue: 0, duration: 140, useNativeDriver: true }).start();
+    });
+  };
+  const swipe = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) =>
+        g.x0 > 24 && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      onPanResponderMove: (_e, g) => slideX.setValue(g.dx * 0.35),
+      onPanResponderRelease: (_e, g) => {
+        if (Math.abs(g.dx) > 50 || Math.abs(g.vx) > 0.5) swipeRef.current(g.dx < 0 ? 1 : -1);
+        else Animated.spring(slideX, { toValue: 0, useNativeDriver: true }).start();
+      },
+      onPanResponderTerminate: () => Animated.spring(slideX, { toValue: 0, useNativeDriver: true }).start(),
+      onPanResponderTerminationRequest: () => true,
+    }),
+  ).current;
   const shiftMonth = (n: number) => {
     hSelection();
     setMonth(v => { const d = new Date(v.y, v.m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
@@ -298,16 +333,17 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         {weekDays.map(d => {
           const sel = view === 'day' && d === selDay;
           const isToday = d === today;
+          const done = !!marksFor(d).done;
           return (
             <TouchableOpacity
               key={d}
-              style={styles.weekCell}
+              style={[styles.weekCell, sel && styles.weekCellSel]}
               onPress={() => openDay(d)}
               accessibilityLabel={longDay(d)}
               accessibilityState={{ selected: sel }}
             >
-              <View style={[styles.weekNum, sel && styles.weekNumSel, (isToday || sel) && styles.weekNumRing]}>
-                <Text style={[styles.weekNumText, sel && styles.weekNumTextSel]}>{parseDay(d).getDate()}</Text>
+              <View style={[styles.weekNum, done && styles.weekNumDone, isToday && (done ? styles.weekNumTodayOnDone : styles.weekNumToday)]}>
+                <Text style={[styles.weekNumText, done && styles.weekNumTextDone]}>{parseDay(d).getDate()}</Text>
               </View>
               <DayMarkers marks={marksFor(d)} size={6} />
             </TouchableOpacity>
@@ -357,6 +393,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         ))}
       </View>
 
+      <Animated.View style={styles.swipeArea} {...(view === 'month' ? {} : swipe.panHandlers)}>
+      <Animated.View style={[styles.swipeArea, { transform: [{ translateX: slideX }] }]}>
       <ScrollView
         contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
         showsVerticalScrollIndicator={false}
@@ -403,6 +441,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
           </View>
         )}
       </ScrollView>
+      </Animated.View>
+      </Animated.View>
 
       <AddToCalendarSheet
         visible={addOpen}
@@ -452,15 +492,20 @@ const styles = StyleSheet.create({
   },
 
   weekRow:  { flexDirection: 'row', gap: ui.space.xs, marginTop: ui.space.lg },
-  weekCell: { flex: 1, height: 58, alignItems: 'center', gap: 5 },
+  weekCell: { flex: 1, height: 58, alignItems: 'center', gap: 5, paddingTop: 3 },
+  weekCellSel: { backgroundColor: C.ground, borderRadius: ui.radius.lg },   // the day shown in Day view
+  // Done day: filled dark, white bold number. Today: thin ring (white inside a filled day).
   weekNum: {
-    width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: C.track,
-    backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center',
+    width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: 'transparent',
+    alignItems: 'center', justifyContent: 'center',
   },
-  weekNumRing:    { borderColor: C.inkStrong },
-  weekNumSel:     { backgroundColor: C.inkStrong },
-  weekNumText:    { fontSize: 12, fontWeight: '700', color: C.ink },
-  weekNumTextSel: { color: C.onDark },
+  weekNumDone:        { backgroundColor: C.inkStrong },
+  weekNumToday:       { borderColor: C.inkStrong },
+  weekNumTodayOnDone: { borderColor: C.onDark },
+  weekNumText:        { fontSize: 12, fontWeight: '700', color: C.ink },
+  weekNumTextDone:    { color: C.onDark, fontWeight: '800' },
+
+  swipeArea: { flex: 1 },
 
   statsRow:  { flexDirection: 'row', gap: ui.space.md },
   statCard:  { flex: 1, borderRadius: ui.radius.lg },

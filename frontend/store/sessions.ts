@@ -41,6 +41,8 @@ export type SessionRecord = {
   pomodoroWork?: number | null;     // minutes per focus phase
   pomodoroBreak?: number | null;    // minutes per break phase
   blockedApps?: string[];
+  /** Blocked attempts in this session — not sent yet; see utils/blocked.blockedAttemptsSupported. */
+  blockedAttempts?: number | null;
 
   // Custom Breaks — always present after normalizeBreakFields().
   breakPlan: BreakPlan | null;

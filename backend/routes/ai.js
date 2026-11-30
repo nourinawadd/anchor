@@ -28,6 +28,7 @@ function handleAIError(err, req, res) {
       sessionsNeeded: MIN_SESSIONS,
     });
   }
+  if (err.code === 'AI_UNAVAILABLE') return res.status(503).json({ message: err.message, code: err.code });
   req.log.error({ err }, 'AI route error');
   return res.status(500).json({ message: err.message || 'AI service error' });
 }
@@ -56,7 +57,7 @@ router.get('/insights', async (req, res) => {
       res.json({ insight, cached });
     } catch (genErr) {
       // If can't generate (not enough data) but we have an old one, return the old one
-      if (genErr.code === 'NOT_ENOUGH_DATA' && existing) {
+      if ((genErr.code === 'NOT_ENOUGH_DATA' || genErr.code === 'AI_UNAVAILABLE') && existing) {
         return res.json({ insight: existing, cached: true, stale: true });
       }
       // If no insight exists at all and can't generate, tell the client how

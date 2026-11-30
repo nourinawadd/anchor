@@ -1,5 +1,6 @@
 // Calendar pieces from the "AI Insights + Study" design: the day markers
-// (done ● · due ◆ · planned ○) and a Monday-first month grid.
+// (due ◆ · planned ○ under the number; a done day fills the number itself)
+// and a Monday-first month grid.
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { ui } from '../constants/theme';
@@ -7,11 +8,13 @@ import { firstOfMonth, lastOfMonth, addDays, parseDay, longDay } from '../utils/
 
 export type DayMarks = { done?: boolean; due?: boolean; plan?: boolean };
 
-/** The three little markers under a day number. `size` 6 (week strip) or 5 (month). */
+/**
+ * The little markers under a day number. `size` 6 (week strip) or 5 (month).
+ * `done` isn't drawn here: a done day's number is filled instead (doneNum styles).
+ */
 export function DayMarkers({ marks, size = 6 }: { marks: DayMarks; size?: number }) {
   return (
     <View style={[styles.markers, { height: size + 1, gap: size === 6 ? 3 : 2 }]}>
-      {marks.done && <View style={[styles.dot, { width: size, height: size, borderRadius: size / 2 }]} />}
       {marks.due  && <View style={[styles.diamond, { width: size, height: size }]} />}
       {marks.plan && (
         <View style={[styles.ring, { width: size, height: size, borderRadius: size / 2, borderWidth: size === 6 ? 1.5 : 1.2 }]} />
@@ -20,11 +23,12 @@ export function DayMarkers({ marks, size = 6 }: { marks: DayMarks; size?: number
   );
 }
 
-/** Legend row: ● Done  ◆ Due  ○ Planned */
+/** Legend row: (filled) Done  (ring) Today  ◆ Due  ○ Planned */
 export function MarkerLegend() {
   return (
     <View style={styles.legend}>
-      <View style={styles.legendItem}><DayMarkers marks={{ done: true }} /><Text style={styles.legendText}>Done</Text></View>
+      <View style={styles.legendItem}><View style={[styles.legendNum, styles.doneNum]} /><Text style={styles.legendText}>Done</Text></View>
+      <View style={styles.legendItem}><View style={[styles.legendNum, styles.todayNum]} /><Text style={styles.legendText}>Today</Text></View>
       <View style={styles.legendItem}><DayMarkers marks={{ due: true }} /><Text style={styles.legendText}>Due</Text></View>
       <View style={styles.legendItem}><DayMarkers marks={{ plan: true }} /><Text style={styles.legendText}>Planned</Text></View>
     </View>
@@ -67,6 +71,7 @@ export function MonthGrid({ year, month, today, selected, minDate, marks, onPick
             const disabled = !!minDate && d < minDate;
             const sel = d === selected;
             const isToday = d === today;
+            const done = !disabled && !!marks?.(d).done;
             return (
               <TouchableOpacity
                 key={c}
@@ -79,11 +84,11 @@ export function MonthGrid({ year, month, today, selected, minDate, marks, onPick
                 <View
                   style={[
                     styles.num,
-                    sel && styles.numSel,
-                    !sel && isToday && styles.numToday,
+                    (sel || done) && styles.numSel,
+                    !sel && isToday && (done ? styles.numTodayOnDone : styles.numToday),
                   ]}
                 >
-                  <Text style={[styles.numText, sel && styles.numTextSel, disabled && styles.numTextDisabled]}>
+                  <Text style={[styles.numText, (sel || done) && styles.numTextDone, disabled && styles.numTextDisabled]}>
                     {parseDay(d).getDate()}
                   </Text>
                 </View>
@@ -101,13 +106,18 @@ const C = ui.color;
 
 const styles = StyleSheet.create({
   markers: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  dot:     { backgroundColor: C.inkStrong },
   diamond: { backgroundColor: C.due.mark, transform: [{ rotate: '45deg' }] },
   ring:    { borderColor: C.plan.mark },
 
   legend:     { flexDirection: 'row', justifyContent: 'center', gap: ui.space.xxl, marginTop: ui.space.md },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   legendText: { fontSize: 11, color: C.textMuted },
+  legendNum:  { width: 12, height: 12, borderRadius: 6 },
+
+  // Shared day-number states (month grid + Calendar week strip): a done day is
+  // filled dark with a white bold number; today gets a thin outline ring.
+  doneNum:  { backgroundColor: C.inkStrong },
+  todayNum: { borderWidth: 1, borderColor: C.inkStrong },
 
   weekHead:     { flexDirection: 'row', paddingTop: ui.space.md, paddingBottom: ui.space.xs },
   weekHeadText: { flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '600', color: C.textMuted },
@@ -118,8 +128,9 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   numSel:          { backgroundColor: C.inkStrong },
-  numToday:        { borderColor: C.inkStrong },
+  numToday:        { borderWidth: 1, borderColor: C.inkStrong },
+  numTodayOnDone:  { borderWidth: 1, borderColor: C.onDark },
   numText:         { fontSize: 13, fontWeight: '600', color: C.ink },
-  numTextSel:      { color: C.onDark },
+  numTextDone:     { color: C.onDark, fontWeight: '800' },
   numTextDisabled: { color: C.textDisabled },
 });
