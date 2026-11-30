@@ -115,8 +115,8 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
       <GlassBackdrop />
 
       <View style={s.header}>
-        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer} activeOpacity={0.7}>
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
+        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer} activeOpacity={0.7} accessibilityLabel="Open menu">
+          <Ionicons name="menu" size={24} color={colors.ink} />
         </TouchableOpacity>
         <Text style={s.title}>Analytics</Text>
         <View style={s.avatar}>

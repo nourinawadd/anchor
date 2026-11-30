@@ -5,7 +5,6 @@ import {
 } from 'react-native';
 import { ScreenName, NavProps } from '../App';
 import { hSelection, hLight } from '../utils/haptics';
-import { isPadDevice } from '../utils/responsive';
 
 type Props = {
   isOpen: boolean;
@@ -16,14 +15,13 @@ type Props = {
 };
 
 const NAV_ITEMS: { label: string; screen: ScreenName }[] = [
-  { label: 'Dashboard',      screen: 'Dashboard'     },
-  { label: 'Create Session', screen: 'CreateSession' },
-  { label: 'Calendar',       screen: 'History'       },
-  { label: 'Study Planner',  screen: 'Planner'       },
-  { label: 'Analytics',      screen: 'Analytics'     },
-  { label: 'AI Insights',    screen: 'AIInsights'    },
-  { label: 'NFC Setup',      screen: 'NFCSetup'      },
-  { label: 'Settings',       screen: 'Settings'      },
+  { label: 'Dashboard',         screen: 'Dashboard'  },
+  { label: 'Calendar',          screen: 'History'    },
+  { label: 'Study Planner',     screen: 'Planner'    },
+  { label: 'Subject Assistant', screen: 'Subjects'   },
+  { label: 'Analytics',         screen: 'Analytics'  },
+  { label: 'AI Insights',       screen: 'AIInsights' },
+  { label: 'Settings',          screen: 'Settings'   },
 ];
 
 export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut }: Props) {
@@ -85,10 +83,9 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
 
         <View style={styles.divider} />
 
-        {/* Nav links — no icons, plain text. NFC Setup is hidden on iPad
-            (no NFC hardware). */}
+        {/* Nav links — no icons, plain text. */}
         <View style={styles.navList}>
-          {NAV_ITEMS.filter(item => !(isPadDevice && item.screen === 'NFCSetup')).map(item => {
+          {NAV_ITEMS.map(item => {
             const active = currentScreen === item.screen;
             return (
               <TouchableOpacity

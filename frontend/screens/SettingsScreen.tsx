@@ -11,7 +11,7 @@ import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
-import { useResponsive } from '../utils/responsive';
+import { isPadDevice, useResponsive } from '../utils/responsive';
 import { apiFetch } from '../api/client';
 import {
   isCalendarSupported, isCalendarSyncEnabled, setCalendarSyncEnabled, requestCalendarPermission,
@@ -147,8 +147,8 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
       <ScrollView style={s.screen} contentContainerStyle={[s.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
 
       <View style={s.header}>
-        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer}>
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
+        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
+          <Ionicons name="menu" size={24} color={colors.ink} />
         </TouchableOpacity>
         <Text style={s.title}>Settings</Text>
         <View style={s.menuBtn} />
@@ -302,6 +302,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
         )}
       </>)}
 
+      {!isPadDevice && (<>
       <Text style={s.sectionLabel}>CONNECTED HARDWARE</Text>
       <TouchableOpacity onPress={() => nav.navigate('NFCSetup', { from: 'Settings' })} activeOpacity={0.75}>
         <Card padding={0} style={s.card}>
@@ -318,6 +319,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
         </View>
         </Card>
       </TouchableOpacity>
+      </>)}
 
       <Text style={s.sectionLabel}>ACCOUNT</Text>
       <TouchableOpacity

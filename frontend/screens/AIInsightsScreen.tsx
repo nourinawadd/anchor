@@ -1,7 +1,6 @@
 // frontend/screens/AIInsightsScreen.tsx
 // Screen 1 of the "AI Insights + Study" design: personalized insights from
-// /api/ai/insights plus an "Up next" card (next deadline + next planned study
-// block) from /api/planner/calendar.
+// /api/ai/insights.
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -16,14 +15,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Card from '../components/Card';
 import PillBadge from '../components/PillBadge';
-import AddToCalendarSheet from '../components/AddToCalendarSheet';
 import AssistantChooserSheet, { type AssistantKind } from '../components/AssistantChooserSheet';
 import FocusCoachSheet from '../components/FocusCoachSheet';
 import { NavProps } from '../App';
 import { apiFetch } from '../api/client';
-import { getCalendar, type PlanBlock, type StudyTask } from '../api/planner';
-import { toDateStr } from '../store/sessions';
-import { ui, courseColor } from '../constants/theme';
+import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 
 type Insight = {
@@ -49,21 +45,6 @@ type InsightResponse = {
   sessionsNeeded?: number;
 };
 
-type UpNext = { deadline: StudyTask | null; block: PlanBlock | null; today: string };
-
-const formatHour = (h: number) => {
-  const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${hour}:00 ${h < 12 ? 'AM' : 'PM'}`;
-};
-
-/** "16:30" → "4:30 PM" */
-const formatClock = (hhmm: string) => {
-  const [h, m] = hhmm.split(':').map(Number);
-  if (!Number.isFinite(h)) return hhmm;
-  const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${hour}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-};
-
 const sentenceCase = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 // "Updated just now / 25m ago / 4h ago / Jun 9".
@@ -75,13 +56,6 @@ const timeAgo = (iso: string) => {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
-/** Whole days from `from` to `to` (both YYYY-MM-DD). */
-const daysBetween = (from: string, to: string) =>
-  Math.round((new Date(`${to}T12:00:00`).getTime() - new Date(`${from}T12:00:00`).getTime()) / 86_400_000);
-const inDays = (n: number) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
-const weekdayShort = (dateStr: string) =>
-  new Date(`${dateStr}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' });
-
 export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const [insight, setInsight] = useState<Insight | null>(null);
@@ -92,9 +66,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
   const [needsMoreData, setNeedsMoreData] = useState(false);
   const [stale, setStale] = useState(false);
   const [sessionProgress, setSessionProgress] = useState<{ count: number; needed: number } | null>(null);
-  const [upNext, setUpNext] = useState<UpNext | null>(null);
-  const [upNextError, setUpNextError] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
   const [chooserOpen, setChooserOpen] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
 
@@ -108,7 +79,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
 
   const name    = nav.user.name !== 'User' ? nav.user.name : (nav.params.name ?? 'User');
   const initial = name.charAt(0).toUpperCase();
-  const categories = nav.user.categories ?? [];
 
   const fetchInsight = useCallback(async () => {
     if (!nav.token) return;
@@ -146,28 +116,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     }
   }, [nav]);
 
-  // "Up next": the next deadline and the next planned block, two weeks ahead.
-  const fetchUpNext = useCallback(async () => {
-    if (!nav.token) return;
-    const now = new Date();
-    const end = new Date(now);
-    end.setDate(end.getDate() + 14);
-    try {
-      const feed  = await getCalendar(toDateStr(now), toDateStr(end), nav.token);
-      const today = feed.today;
-      const deadline = feed.deadlines
-        .filter(d => d.status === 'OPEN' && d.deadline >= today)
-        .sort((a, b) => (a.deadline + (a.deadlineTime ?? '')).localeCompare(b.deadline + (b.deadlineTime ?? '')))[0] ?? null;
-      const block = feed.blocks
-        .filter(b => b.status === 'PLANNED' && b.dateStr >= today)
-        .sort((a, b) => a.dateStr.localeCompare(b.dateStr) || a.startMinute - b.startMinute)[0] ?? null;
-      setUpNext({ deadline, block, today });
-      setUpNextError(false);
-    } catch {
-      setUpNextError(true);
-    }
-  }, [nav.token]);
-
   const regenerate = useCallback(async () => {
     if (!nav.token || generating) return;
     setGenerating(true);
@@ -201,31 +149,17 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
 
   useEffect(() => {
     fetchInsight();
-    fetchUpNext();
-  }, [fetchInsight, fetchUpNext]);
+  }, [fetchInsight]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     fetchInsight();
-    fetchUpNext();
-  }, [fetchInsight, fetchUpNext]);
-
-  // Start a planned block: Create Session prefilled (docs/planner-frontend.md §3.6).
-  const startBlock = (b: PlanBlock) =>
-    nav.navigate('CreateSession', {
-      categoryId:  b.categoryId,
-      customName:  b.taskTitle ?? 'Study',
-      minutes:     String(b.durationMinutes),
-      planBlockId: b.id,
-    });
-
-  const letterFor = (categoryId: string | null) =>
-    (categories.find(c => c.id === categoryId)?.name ?? 'Study').charAt(0).toUpperCase();
+  }, [fetchInsight]);
 
   const header = (
     <View style={styles.header}>
       <TouchableOpacity style={styles.headerBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
-        <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
+        <Ionicons name="menu" size={22} color={ui.color.ink} />
       </TouchableOpacity>
       <Text style={styles.headerTitle}>AI Insights</Text>
       <TouchableOpacity style={styles.avatar} onPress={() => nav.navigate('Profile')} accessibilityLabel="Profile">
@@ -249,76 +183,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
   const riskLevel = insight?.distractionRisk.level.toLowerCase();
   const riskLabel = riskLevel === 'low' ? 'LOW RISK' : riskLevel === 'medium' ? 'MEDIUM RISK' : 'HIGH RISK';
   const riskScore = insight ? Math.min(100, Math.max(0, insight.distractionRisk.score)) : 0;
-
-  // ── Up next card ─────────────────────────────────────────────────────────
-  const upNextCard = (
-    <Card flat padding={0} style={styles.upNextCard}>
-      <View style={styles.upNextHead}>
-        <Text style={styles.capsLabel}>UP NEXT</Text>
-        <TouchableOpacity
-          style={styles.addChip}
-          onPress={() => setAddOpen(true)}
-          activeOpacity={0.75}
-          accessibilityLabel="Add quiz, exam or assignment"
-        >
-          <Ionicons name="add" size={15} color={ui.color.ink} />
-          <Text style={styles.addChipText}>Add</Text>
-        </TouchableOpacity>
-      </View>
-
-      {!upNext && !upNextError && <ActivityIndicator color={ui.color.textMuted} style={styles.upNextSpinner} />}
-
-      {upNextError && <Text style={styles.upNextNote}>Couldn't load your calendar. Pull down to try again.</Text>}
-
-      {upNext?.deadline && (() => {
-        const d = upNext.deadline;
-        const n = daysBetween(upNext.today, d.deadline);
-        return (
-          <View style={[styles.upRow, styles.upRowDue]}>
-            <View style={[styles.letterTile, { backgroundColor: courseColor(d.categoryId, categories) }]}>
-              <Text style={styles.letterText}>{letterFor(d.categoryId)}</Text>
-            </View>
-            <View style={styles.upRowText}>
-              <Text style={styles.itemTitle} numberOfLines={1}>{d.title}</Text>
-              <Text style={styles.itemMeta}>Due {weekdayShort(d.deadline)} · {inDays(n)}</Text>
-            </View>
-          </View>
-        );
-      })()}
-
-      {upNext?.block && (() => {
-        const b = upNext.block;
-        const when = b.dateStr === upNext.today ? 'today' : weekdayShort(b.dateStr);
-        return (
-          <View style={[styles.upRow, styles.upRowPlan]}>
-            <View style={[styles.letterTile, { backgroundColor: courseColor(b.categoryId, categories) }]}>
-              <Text style={styles.letterText}>{letterFor(b.categoryId)}</Text>
-            </View>
-            <View style={styles.upRowText}>
-              <Text style={styles.itemTitle} numberOfLines={1}>{b.taskTitle ?? 'Study'}</Text>
-              <Text style={styles.itemMeta}>Planned by AI · {when} · {formatClock(b.startTime)}</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.playBtn}
-              onPress={() => startBlock(b)}
-              accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}
-            >
-              <Ionicons name="play" size={13} color={ui.color.onDark} style={styles.playIcon} />
-            </TouchableOpacity>
-          </View>
-        );
-      })()}
-
-      {upNext && !upNext.deadline && !upNext.block && (
-        <Text style={styles.upNextNote}>Nothing coming up in the next two weeks.</Text>
-      )}
-
-      <TouchableOpacity style={styles.outlineBtn} onPress={() => nav.navigate('History')} activeOpacity={0.75}>
-        <Text style={styles.outlineBtnText}>Open calendar</Text>
-        <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-      </TouchableOpacity>
-    </Card>
-  );
 
   return (
     <View style={styles.screen}>
@@ -377,10 +241,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
 
             <View style={styles.statsRow}>
               <Card flat style={styles.statCard} padding={0}>
-                <Text style={styles.statValue}>{formatHour(insight.bestProductiveHour)}</Text>
-                <Text style={styles.statLabel}>Peak hour</Text>
-              </Card>
-              <Card flat style={styles.statCard} padding={0}>
                 <Text style={styles.statValue}>{insight.optimalDuration} min</Text>
                 <Text style={styles.statLabel}>Best session length</Text>
               </Card>
@@ -406,8 +266,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
             </Card>
           </>
         )}
-
-        {upNextCard}
 
         {insight && !needsMoreData && (
           <>
@@ -444,15 +302,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
         <Ionicons name="chatbubble-outline" size={25} color={ui.color.onDark} />
         <View style={styles.fabBadge} />
       </TouchableOpacity>
-
-      <AddToCalendarSheet
-        visible={addOpen}
-        onClose={() => setAddOpen(false)}
-        onAdded={() => fetchUpNext()}
-        token={nav.token}
-        categories={categories}
-        today={upNext?.today ?? toDateStr(new Date())}
-      />
 
       <AssistantChooserSheet
         visible={chooserOpen}
@@ -512,34 +361,6 @@ const styles = StyleSheet.create({
   riskTrack:    { height: 6, borderRadius: 3, backgroundColor: C.track, marginTop: ui.space.lg, overflow: 'hidden' },
   riskFill:     { height: 6, borderRadius: 3, backgroundColor: C.inkStrong },
   riskFactors:  { ...ui.type.bodySm, color: C.textMuted, marginTop: ui.space.lg },
-
-  // Up next
-  upNextCard:    { paddingTop: ui.space.xxl, paddingHorizontal: ui.space.l3, paddingBottom: ui.space.l3, gap: ui.space.md },
-  upNextHead:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  addChip: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: C.ground,
-  },
-  addChipText:   { ...ui.type.buttonSm, color: C.ink },
-  upNextSpinner: { paddingVertical: ui.space.l3 },
-  upNextNote:    { ...ui.type.bodySm, color: C.textMuted, paddingVertical: ui.space.md },
-  upRow: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
-    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xl,
-    borderRadius: ui.radius.lg, borderWidth: 1,
-  },
-  upRowDue:   { backgroundColor: C.due.bg, borderColor: C.due.border },
-  upRowPlan:  { backgroundColor: C.surface, borderColor: C.plan.border, borderStyle: 'dashed' },
-  letterTile: { width: 36, height: 36, borderRadius: ui.radius.sm, alignItems: 'center', justifyContent: 'center' },
-  letterText: { ...ui.type.itemTitle, fontWeight: '700', color: C.onDark },
-  upRowText:  { flex: 1, minWidth: 0 },
-  itemTitle:  { ...ui.type.itemTitle, color: C.ink },
-  itemMeta:   { ...ui.type.caption, color: C.textMuted, marginTop: ui.space.xxs },
-  playBtn: {
-    width: 36, height: 36, borderRadius: 18, backgroundColor: C.inkStrong,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  playIcon:   { marginLeft: 2 },   // optically centre the triangle
 
   // Buttons
   outlineBtn: {

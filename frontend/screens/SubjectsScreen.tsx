@@ -99,8 +99,8 @@ export default function SubjectsScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => nav.navigate('AIInsights')} accessibilityLabel="Back to insights">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
+        <TouchableOpacity style={styles.headerBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
+          <Ionicons name="menu" size={22} color={ui.color.ink} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Subject Assistant</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={openAdd} accessibilityLabel="Add course">

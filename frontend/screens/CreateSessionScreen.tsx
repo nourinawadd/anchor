@@ -465,8 +465,8 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     return (
       <View style={styles.screen}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={nav.openDrawer}>
-            <Ionicons name="arrow-back" size={24} color={colors.ink} />
+          <TouchableOpacity style={styles.backBtn} onPress={() => nav.navigate('Dashboard')} accessibilityLabel="Close">
+            <Ionicons name="close" size={24} color={colors.ink} />
           </TouchableOpacity>
           <Text style={styles.title}>New Session</Text>
           <View style={styles.headerSpacer} />
@@ -495,8 +495,8 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     return (
       <View style={styles.screen}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={nav.openDrawer}>
-            <Ionicons name="arrow-back" size={24} color={colors.ink} />
+          <TouchableOpacity style={styles.backBtn} onPress={() => nav.navigate('Dashboard')} accessibilityLabel="Close">
+            <Ionicons name="close" size={24} color={colors.ink} />
           </TouchableOpacity>
           <Text style={styles.title}>Session Categories</Text>
           <View style={styles.headerSpacer} />

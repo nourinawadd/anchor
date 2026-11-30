@@ -329,7 +329,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     <View style={styles.screen}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
+          <Ionicons name="menu" size={22} color={ui.color.ink} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Calendar</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={() => { hLight(); setAddOpen(true); }} accessibilityLabel="Add quiz, exam or assignment">

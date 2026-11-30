@@ -1,42 +1,14 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform } from 'react-native';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
-import { apiFetch } from '../api/client';
-import { computeFocusHours, computeLongestStreak } from '../store/sessions';
 import { useResponsive } from '../utils/responsive';
 
 export default function ProfileScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
-  const { user, sessions } = nav;
+  const { user } = nav;
   const initial = user.name.charAt(0).toUpperCase();
-
-  const deleteAccount = () => {
-    Alert.alert(
-      'Delete Account',
-      'This permanently deletes your account and all your data. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await apiFetch('/user/me', nav.token, { method: 'DELETE' });
-              nav.signOut();
-            } catch (e: any) {
-              Alert.alert('Error', e?.message ?? 'Failed to delete account. Please try again.');
-            }
-          },
-        },
-      ],
-    );
-  };
-
-  const totalSessions  = sessions.length;
-  const focusHours     = computeFocusHours(sessions);
-  const longestStreak  = computeLongestStreak(sessions);
 
   const memberSince = user.createdAt
     ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
@@ -87,24 +59,6 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
         </View>
       </Card>
 
-      {/* Stats */}
-      <Text style={styles.sectionLabel}>MY STATS</Text>
-
-      <View style={styles.statsRow}>
-        <Card padding={16} style={styles.statCard}>
-          <Text style={styles.statValue}>{totalSessions}</Text>
-          <Text style={styles.statLabel}>Sessions</Text>
-        </Card>
-        <Card padding={16} style={styles.statCard}>
-          <Text style={styles.statValue}>{focusHours}h</Text>
-          <Text style={styles.statLabel}>Total Focus</Text>
-        </Card>
-        <Card padding={16} style={styles.statCard}>
-          <Text style={styles.statValue}>{longestStreak}d</Text>
-          <Text style={styles.statLabel}>Best Streak</Text>
-        </Card>
-      </View>
-
       {/* Change password — password accounts only (hidden for social-only) */}
       {user.hasPassword && (
         <TouchableOpacity style={styles.changePwBtn} onPress={() => nav.navigate('ChangePassword')}>
@@ -115,11 +69,6 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
       {/* Logout */}
       <TouchableOpacity style={styles.logoutBtn} onPress={nav.requestSignOut}>
         <Text style={styles.logoutText}>Log Out</Text>
-      </TouchableOpacity>
-
-      {/* Delete account */}
-      <TouchableOpacity style={styles.deleteBtn} onPress={deleteAccount}>
-        <Text style={styles.deleteText}>Delete Account</Text>
       </TouchableOpacity>
 
       </ScrollView>
@@ -156,10 +105,6 @@ const styles = StyleSheet.create({
   rowDivider: { height: 1, backgroundColor: '#C3CAD4', marginHorizontal: 16 },
   infoLabel: { fontSize: 14, color: '#2F2F2F', fontWeight: '500' },
   infoValue: { fontSize: 14, color: '#313852', fontWeight: '600' },
-  statsRow: { flexDirection: 'row', gap: 10, marginBottom: 24 },
-  statCard: { flex: 1, borderRadius: 14, alignItems: 'center' },
-  statValue: { fontSize: 22, fontWeight: 'bold', color: '#313852', marginBottom: 2 },
-  statLabel: { fontSize: 11, color: '#2F2F2F', textAlign: 'center' },
   changePwBtn: {
     borderRadius: 14, paddingVertical: 16, alignItems: 'center',
     borderWidth: 1.5, borderColor: '#313852', backgroundColor: '#fff', marginBottom: 12,
@@ -170,6 +115,4 @@ const styles = StyleSheet.create({
     borderWidth: 1.5, borderColor: '#ff0000', backgroundColor: '#fff',
   },
   logoutText: { color: '#ff0000', fontSize: 16, fontWeight: '600' },
-  deleteBtn: { alignItems: 'center', paddingVertical: 16, marginTop: 6 },
-  deleteText: { color: '#ff0000', fontSize: 14, fontWeight: '600' },
 });
