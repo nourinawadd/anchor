@@ -23,6 +23,7 @@ import {
 } from '../api/planner';
 import { addDays, parseDay, monthLabel, shortDayMonth } from '../utils/dates';
 import { hLight, hSelection } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const KINDS: { kind: TaskKind; label: string }[] = [
   { kind: 'EXAM', label: 'Exam' }, { kind: 'QUIZ', label: 'Quiz' },
@@ -271,15 +272,15 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
             multiline
             accessibilityLabel="Task name"
           />
-          <TouchableOpacity style={styles.removeBtn} onPress={() => removeCard(c)} accessibilityLabel={`Remove ${c.title || 'task'}`}>
+          <GlassButton style={styles.removeBtn} onPress={() => removeCard(c)} accessibilityLabel={`Remove ${c.title || 'task'}`}>
             <Ionicons name="close" size={14} color={ui.color.textMuted} />
-          </TouchableOpacity>
+          </GlassButton>
         </View>
 
         <View style={styles.grid}>
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>SUBJECT</Text>
-            <TouchableOpacity
+            <GlassButton
               style={[styles.box, missing && styles.boxError]}
               onPress={() => cycleSubject(c)}
               accessibilityLabel="Change subject"
@@ -288,30 +289,30 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
               <Text style={[styles.boxText, missing && styles.boxTextError]} numberOfLines={1}>
                 {subject?.name ?? (categories.length ? 'Pick one' : 'No subjects')}
               </Text>
-            </TouchableOpacity>
+            </GlassButton>
           </View>
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>TYPE</Text>
-            <TouchableOpacity style={styles.box} onPress={() => cycleKind(c)} accessibilityLabel="Change type">
+            <GlassButton style={styles.box} onPress={() => cycleKind(c)} accessibilityLabel="Change type">
               <Text style={styles.boxText}>{KINDS.find(k => k.kind === c.kind)!.label}</Text>
-            </TouchableOpacity>
+            </GlassButton>
           </View>
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>DEADLINE</Text>
-            <TouchableOpacity style={styles.box} onPress={() => openDate(c)} accessibilityLabel="Change deadline">
+            <GlassButton style={styles.box} onPress={() => openDate(c)} accessibilityLabel="Change deadline">
               <Text style={styles.boxText}>{shortDayMonth(c.deadline)}</Text>
-            </TouchableOpacity>
+            </GlassButton>
           </View>
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>STUDY TIME</Text>
             <View style={[styles.box, styles.stepBox]}>
-              <TouchableOpacity style={styles.stepBtn} onPress={() => stepTime(c, -1)} disabled={c.estimatedMinutes <= MIN_MIN} accessibilityLabel="Less time">
+              <GlassButton style={styles.stepBtn} onPress={() => stepTime(c, -1)} disabled={c.estimatedMinutes <= MIN_MIN} accessibilityLabel="Less time">
                 <Text style={styles.stepBtnText}>−</Text>
-              </TouchableOpacity>
+              </GlassButton>
               <Text style={styles.stepValue}>{fmtTime(c.estimatedMinutes)}</Text>
-              <TouchableOpacity style={styles.stepBtn} onPress={() => stepTime(c, 1)} disabled={c.estimatedMinutes >= MAX_MIN} accessibilityLabel="More time">
+              <GlassButton style={styles.stepBtn} onPress={() => stepTime(c, 1)} disabled={c.estimatedMinutes >= MAX_MIN} accessibilityLabel="More time">
                 <Text style={styles.stepBtnText}>+</Text>
-              </TouchableOpacity>
+              </GlassButton>
             </View>
           </View>
         </View>
@@ -322,14 +323,14 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
             {LEVELS.map(l => {
               const on = c.difficulty === l.value;
               return (
-                <TouchableOpacity
+                <GlassButton
                   key={l.value}
                   style={[styles.level, on && styles.levelOn]}
                   onPress={() => { hSelection(); update(c.key, { difficulty: l.value }); }}
                   accessibilityState={{ selected: on }}
                 >
                   <Text style={[styles.levelText, on && styles.levelTextOn]}>{l.label}</Text>
-                </TouchableOpacity>
+                </GlassButton>
               );
             })}
           </View>
@@ -376,7 +377,7 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
       </ScrollView>
 
       <View style={[styles.footer, { paddingHorizontal: ui.space.l3 + sidePadding }]}>
-        <TouchableOpacity
+        <GlassButton
           style={[styles.makeBtn, (blocked || busy) && styles.makeBtnOff]}
           onPress={makePlan}
           disabled={blocked || busy}
@@ -390,29 +391,29 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
           ) : (
             <Text style={styles.makeBtnText}>{makeLabel}</Text>
           )}
-        </TouchableOpacity>
+        </GlassButton>
       </View>
 
       <BottomSheet visible={!!dateCard} onClose={() => setDateFor(null)} title="Deadline">
         {dateCard && (
           <>
             <View style={styles.monthNav}>
-              <TouchableOpacity
+              <GlassButton
                 style={[styles.roundBtn, atFirstMonth && styles.roundBtnOff]}
                 onPress={() => setView(v => { const d = new Date(v.y, v.m - 1, 1); return { y: d.getFullYear(), m: d.getMonth() }; })}
                 disabled={atFirstMonth}
                 accessibilityLabel="Previous month"
               >
                 <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
-              </TouchableOpacity>
+              </GlassButton>
               <Text style={styles.monthText}>{monthLabel(view.y, view.m)}</Text>
-              <TouchableOpacity
+              <GlassButton
                 style={styles.roundBtn}
                 onPress={() => setView(v => { const d = new Date(v.y, v.m + 1, 1); return { y: d.getFullYear(), m: d.getMonth() }; })}
                 accessibilityLabel="Next month"
               >
                 <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-              </TouchableOpacity>
+              </GlassButton>
             </View>
             <MonthGrid
               year={view.y}

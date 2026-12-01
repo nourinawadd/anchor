@@ -17,6 +17,7 @@ import { toDateStr } from '../store/sessions';
 import { getDraft, approvePlan, type PlanBlock, type StudyPlan } from '../api/planner';
 import { addDays, shortDay } from '../utils/dates';
 import { hLight, hSuccess } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const STATUS_PILL: Partial<Record<PlanBlock['status'], { label: string; bg: string; fg: string }>> = {
   DONE:    { label: 'Done',    bg: ui.color.success.bg, fg: ui.color.success.text },
@@ -198,7 +199,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
           <TouchableOpacity style={styles.editBtn} onPress={editTasks} disabled={approving}>
             <Text style={styles.editBtnText}>Edit tasks</Text>
           </TouchableOpacity>
-          <TouchableOpacity
+          <GlassButton
             style={[styles.approveBtn, approving && styles.btnOff]}
             onPress={approve}
             disabled={approving}
@@ -212,7 +213,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
                 <Text style={styles.approveBtnText}>Approve plan</Text>
               </>
             )}
-          </TouchableOpacity>
+          </GlassButton>
         </View>
       )}
     </View>

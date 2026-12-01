@@ -14,6 +14,7 @@ import { NavProps } from '../App';
 import { ui } from '../constants/theme';
 import { parseStudyText, MAX_PARSE_TEXT, type ParseResult } from '../api/planner';
 import { hLight } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const EXAMPLES = ['"exam Thursday"', '"chapter 4 is hard"', '"about 3 hours"'];
 
@@ -107,7 +108,7 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
       </ScrollView>
 
       <View style={styles.footer}>
-        <TouchableOpacity
+        <GlassButton
           style={[styles.primaryBtn, !canContinue && styles.btnOff]}
           onPress={onContinue}
           disabled={!canContinue}
@@ -124,7 +125,7 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
               <Text style={styles.primaryBtnText}>Continue</Text>
             </>
           )}
-        </TouchableOpacity>
+        </GlassButton>
         <TouchableOpacity style={styles.linkBtn} onPress={onManual} disabled={busy}>
           <Text style={styles.linkBtnText}>Add manually instead</Text>
         </TouchableOpacity>

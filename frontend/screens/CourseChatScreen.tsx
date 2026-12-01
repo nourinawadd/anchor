@@ -6,7 +6,7 @@
 // screen says plainly.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Platform,
+  View, Text, StyleSheet, ScrollView, TextInput, Platform,
   KeyboardAvoidingView, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +15,7 @@ import { NavProps } from '../App';
 import { ui, courseColor } from '../constants/theme';
 import { askAssistant, type AssistantReply, type AssistantPart } from '../api/assistant';
 import { hLight } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const MAX_LEN = 1000;
 
@@ -127,10 +128,10 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
         <View key={it.id} style={styles.noticeBubble}>
           <Text style={styles.noticeText}>{it.text}</Text>
           {it.retry && (
-            <TouchableOpacity style={styles.retryBtn} onPress={() => send(it.retry!)}>
+            <GlassButton style={styles.retryBtn} onPress={() => send(it.retry!)}>
               <Ionicons name="refresh" size={13} color={ui.color.onDark} />
               <Text style={styles.retryText}>Try again</Text>
-            </TouchableOpacity>
+            </GlassButton>
           )}
         </View>
       );
@@ -201,9 +202,9 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
         keyboardShouldPersistTaps="handled"
       >
         {suggestions.map(q => (
-          <TouchableOpacity key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
+          <GlassButton key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
             <Text style={styles.chipText}>{q}</Text>
-          </TouchableOpacity>
+          </GlassButton>
         ))}
       </ScrollView>
 
@@ -219,14 +220,14 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
           onSubmitEditing={() => send(draft)}
           accessibilityLabel={`Ask about ${name}`}
         />
-        <TouchableOpacity
+        <GlassButton
           style={[styles.sendBtn, !canSend && styles.sendBtnOff]}
           onPress={() => send(draft)}
           disabled={!canSend}
           accessibilityLabel="Send"
         >
           <Ionicons name="paper-plane-outline" size={18} color={ui.color.onDark} />
-        </TouchableOpacity>
+        </GlassButton>
       </View>
     </KeyboardAvoidingView>
   );

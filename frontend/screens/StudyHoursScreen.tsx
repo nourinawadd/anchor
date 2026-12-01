@@ -15,6 +15,7 @@ import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { getPlannerSettings, savePlannerSettings, type PlannerSettings } from '../api/planner';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TIME_STEP = 30;   // minutes, for a day's start / end
@@ -148,7 +149,7 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
             <Card flat padding={0} style={styles.listCard}>
               {days.map((d, wd) => (
                 <View key={wd} style={[styles.row, wd < 6 && styles.rowLine]}>
-                  <TouchableOpacity
+                  <GlassButton
                     style={[styles.switchTrack, d.on ? styles.switchOn : styles.switchOff]}
                     onPress={() => { hSelection(); setDay(wd, { on: !d.on }); }}
                     accessibilityRole="switch"
@@ -156,7 +157,7 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
                     accessibilityLabel={`Study on ${DAY_NAMES[wd]}`}
                   >
                     <View style={[styles.knob, { left: d.on ? 19 : 3 }]} />
-                  </TouchableOpacity>
+                  </GlassButton>
                   <Text style={[styles.dayName, !d.on && styles.muted]}>{DAY_NAMES[wd]}</Text>
                   <TouchableOpacity
                     style={styles.rangeBtn}
@@ -179,21 +180,21 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
                 <View key={r.key} style={[styles.limitRow, i < limitRows.length - 1 && styles.rowLine]}>
                   <Text style={styles.limitLabel}>{r.label}</Text>
                   <View style={styles.stepper}>
-                    <TouchableOpacity
+                    <GlassButton
                       style={styles.stepBtn}
                       onPress={() => { hSelection(); setLimits(l => ({ ...l, [r.key]: r.less() })); }}
                       accessibilityLabel={`Decrease ${r.label}`}
                     >
                       <Text style={styles.stepBtnText}>−</Text>
-                    </TouchableOpacity>
+                    </GlassButton>
                     <Text style={styles.stepValue}>{r.value}</Text>
-                    <TouchableOpacity
+                    <GlassButton
                       style={styles.stepBtn}
                       onPress={() => { hSelection(); setLimits(l => ({ ...l, [r.key]: r.more() })); }}
                       accessibilityLabel={`Increase ${r.label}`}
                     >
                       <Text style={styles.stepBtnText}>+</Text>
-                    </TouchableOpacity>
+                    </GlassButton>
                   </View>
                 </View>
               ))}
@@ -206,14 +207,14 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
 
       {saved && (
         <View style={[styles.footer, { paddingHorizontal: ui.space.l3 + sidePadding }]}>
-          <TouchableOpacity
+          <GlassButton
             style={[styles.saveBtn, (saving || noDays) && styles.btnOff]}
             onPress={save}
             disabled={saving || noDays}
             activeOpacity={0.85}
           >
             {saving ? <ActivityIndicator color={ui.color.onDark} /> : <Text style={styles.saveBtnText}>Save study hours</Text>}
-          </TouchableOpacity>
+          </GlassButton>
         </View>
       )}
 
@@ -224,19 +225,19 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
               <View key={f} style={styles.limitRow}>
                 <Text style={styles.limitLabel}>{f === 'start' ? 'From' : 'Until'}</Text>
                 <View style={styles.stepper}>
-                  <TouchableOpacity style={styles.stepBtn} onPress={() => shiftEdit(f, -1)} accessibilityLabel={`Earlier ${f}`}>
+                  <GlassButton style={styles.stepBtn} onPress={() => shiftEdit(f, -1)} accessibilityLabel={`Earlier ${f}`}>
                     <Text style={styles.stepBtnText}>−</Text>
-                  </TouchableOpacity>
+                  </GlassButton>
                   <Text style={styles.stepValue}>{hhmm(edit.range[f])}</Text>
-                  <TouchableOpacity style={styles.stepBtn} onPress={() => shiftEdit(f, 1)} accessibilityLabel={`Later ${f}`}>
+                  <GlassButton style={styles.stepBtn} onPress={() => shiftEdit(f, 1)} accessibilityLabel={`Later ${f}`}>
                     <Text style={styles.stepBtnText}>+</Text>
-                  </TouchableOpacity>
+                  </GlassButton>
                 </View>
               </View>
             ))}
-            <TouchableOpacity style={styles.saveBtn} onPress={() => setEditDay(null)}>
+            <GlassButton style={styles.saveBtn} onPress={() => setEditDay(null)}>
               <Text style={styles.saveBtnText}>Done</Text>
-            </TouchableOpacity>
+            </GlassButton>
           </>
         )}
       </BottomSheet>

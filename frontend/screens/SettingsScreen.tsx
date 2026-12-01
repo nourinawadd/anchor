@@ -24,6 +24,7 @@ import {
   detectGoogleCalendars, isGoogleIncluded, setGoogleIncluded,
 } from '../utils/calendar';
 import { hLight } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90];
 
@@ -322,9 +323,9 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
               <Text style={s.stepTxt}>{step}</Text>
             </View>
           ))}
-          <TouchableOpacity style={s.sheetBtn} onPress={openIOSSettings} activeOpacity={0.85}>
+          <GlassButton style={s.sheetBtn} onPress={openIOSSettings} activeOpacity={0.85}>
             <Text style={s.sheetBtnTxt}>Open Settings</Text>
-          </TouchableOpacity>
+          </GlassButton>
           <Text style={s.sheetNote}>Settings opens on Anchor's page. Go back to the main list to find Apps → Calendar.</Text>
         </BottomSheet>
       )}
@@ -352,14 +353,14 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
               autoCorrect={false}
             />
             <View style={s.modalActions}>
-              <TouchableOpacity
+              <GlassButton
                 style={s.modalCancelBtn}
                 onPress={() => setDeleteModal(false)}
                 disabled={deleting}
               >
                 <Text style={s.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </GlassButton>
+              <GlassButton
                 style={[s.modalDeleteBtn, (!deleteArmed || deleting) && { opacity: 0.45 }]}
                 onPress={deleteAccount}
                 disabled={!deleteArmed || deleting}
@@ -367,7 +368,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
                 {deleting
                   ? <ActivityIndicator color={colors.white} size="small" />
                   : <Text style={s.modalDeleteText}>Delete</Text>}
-              </TouchableOpacity>
+              </GlassButton>
             </View>
           </View>
         </View>

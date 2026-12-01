@@ -26,6 +26,7 @@ import {
   addDays, mondayOf, firstOfMonth, lastOfMonth, parseDay, shortDay, dayMonth, longDay, monthLabel, clock12,
 } from '../utils/dates';
 import { hLight, hSelection } from '../utils/haptics';
+import { GlassButton, Glass } from '../components/Glass';
 
 type CalView = 'day' | 'week' | 'month';
 const VIEWS: { id: CalView; label: string }[] = [
@@ -410,7 +411,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       const e = r.event;
       const hm = (d: Date) => clock12(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`);
       return (
-        <View key={r.key} style={[styles.row, styles.rowEvent]}>
+        <Glass key={r.key} style={[styles.row, styles.rowEvent]}>
           <View style={styles.rowText}>
             <View style={styles.rowTitleLine}>
               <View style={[styles.rowDot, { backgroundColor: ui.color.textMuted }]} />
@@ -419,14 +420,14 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
             </View>
             <Text style={styles.rowMeta}>{e.allDay ? 'All day' : `${hm(e.startDate)}–${hm(e.endDate)}`}</Text>
           </View>
-        </View>
+        </Glass>
       );
     }
 
     if (r.type === 'due') {
       const t = r.task;
       return (
-        <View key={r.key} style={[styles.row, styles.rowDue]}>
+        <Glass key={r.key} style={[styles.row, styles.rowDue]}>
           <View style={styles.rowText}>
             <View style={styles.rowTitleLine}>
               <View style={[styles.rowDot, { backgroundColor: courseColor(t.categoryId, categories) }]} />
@@ -440,7 +441,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
           <TouchableOpacity style={styles.removeBtn} onPress={() => removeTask(t)} accessibilityLabel={`Remove ${t.title}`}>
             <Ionicons name="close" size={16} color={ui.color.textMuted} />
           </TouchableOpacity>
-        </View>
+        </Glass>
       );
     }
 
@@ -453,7 +454,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         : b.status === 'IN_PROGRESS' ? { label: 'In progress', bg: ui.color.plan.bg,  fg: ui.color.plan.text }
         : null;
       return (
-        <View key={r.key} style={[styles.row, styles.rowPlan]}>
+        <Glass key={r.key} style={[styles.row, styles.rowPlan]}>
           <View style={styles.rowText}>
             <View style={styles.rowTitleLine}>
               <View style={[styles.rowDot, { backgroundColor: courseColor(b.categoryId, categories) }]} />
@@ -462,17 +463,17 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
             <Text style={styles.rowMeta}>Planned by AI · {clock12(b.startTime)} · {b.durationMinutes} min</Text>
           </View>
           {startable && (
-            <TouchableOpacity style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
+            <GlassButton style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
               <Ionicons name="play" size={10} color={ui.color.onDark} />
               <Text style={styles.startBtnText}>Start</Text>
-            </TouchableOpacity>
+            </GlassButton>
           )}
           {statusPill && (
             <View style={[styles.pill, { backgroundColor: statusPill.bg }]}>
               <Text style={[styles.pillText, { color: statusPill.fg }]}>{statusPill.label}</Text>
             </View>
           )}
-        </View>
+        </Glass>
       );
     }
 
@@ -481,7 +482,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     const scored = s.completed && s.focusScore !== null;
     const breaks = s.breaksTaken > 0 ? ` · ${s.breaksTaken} break${s.breaksTaken === 1 ? '' : 's'}` : '';
     const row = (
-      <TouchableOpacity
+      <GlassButton
         key={live ? r.key : undefined}
         style={[styles.row, styles.rowDone]}
         onLongPress={live ? undefined : () => requestDelete(s)}
@@ -506,7 +507,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         ) : (
           <View style={styles.pillOutline}><Text style={styles.pillOutlineText}>Abandoned</Text></View>
         )}
-      </TouchableOpacity>
+      </GlassButton>
     );
     // The live, in-progress session can't be deleted.
     if (live) return row;
@@ -536,13 +537,13 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const calendarCard = (
     <Card flat padding={0} style={styles.calCard}>
       <View style={styles.navRow}>
-        <TouchableOpacity style={styles.roundBtn} onPress={() => swipeRef.current(-1)} accessibilityLabel={`Previous ${unit}`}>
+        <GlassButton style={styles.roundBtn} onPress={() => swipeRef.current(-1)} accessibilityLabel={`Previous ${unit}`}>
           <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
-        </TouchableOpacity>
+        </GlassButton>
         <Text style={styles.navLabel} numberOfLines={1}>{rangeLabel}</Text>
-        <TouchableOpacity style={styles.roundBtn} onPress={() => swipeRef.current(1)} accessibilityLabel={`Next ${unit}`}>
+        <GlassButton style={styles.roundBtn} onPress={() => swipeRef.current(1)} accessibilityLabel={`Next ${unit}`}>
           <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-        </TouchableOpacity>
+        </GlassButton>
       </View>
       {view === 'week' && (
         <>
@@ -579,18 +580,18 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         </View>
       </View>
 
-      <View style={[styles.segment, { marginHorizontal: ui.space.l3 + sidePadding }]}>
+      <Glass style={[styles.segment, { marginHorizontal: ui.space.l3 + sidePadding }]}>
         {VIEWS.map(v => (
-          <TouchableOpacity
+          <GlassButton
             key={v.id}
             style={[styles.segBtn, view === v.id && styles.segBtnOn]}
             onPress={() => pickView(v.id)}
             accessibilityState={{ selected: view === v.id }}
           >
             <Text style={[styles.segText, view === v.id && styles.segTextOn]}>{v.label}</Text>
-          </TouchableOpacity>
+          </GlassButton>
         ))}
-      </View>
+      </Glass>
 
       <Animated.View
         style={styles.swipeArea}
@@ -652,7 +653,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
 
       {undoFor && (
         // Above the floating session pill when a session is running.
-        <View style={[styles.toast, { bottom: (Platform.OS === 'ios' ? 34 : 20) + (nav.hasLiveSession ? 64 : 0) }]}>
+        <Glass style={[styles.toast, { bottom: (Platform.OS === 'ios' ? 34 : 20) + (nav.hasLiveSession ? 64 : 0) }]}>
           <Text style={styles.toastText}>
             {undoFor.length === 1 ? 'Session deleted' : `${undoFor.length} sessions deleted`}
           </Text>
@@ -660,7 +661,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
           <TouchableOpacity onPress={undoDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Undo delete">
             <Text style={styles.toastUndo}>Undo</Text>
           </TouchableOpacity>
-        </View>
+        </Glass>
       )}
 
       <AddToCalendarSheet

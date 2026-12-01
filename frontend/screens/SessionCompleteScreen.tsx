@@ -10,6 +10,7 @@ import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
 import { computeStreak } from '../store/sessions';
+import { GlassButton } from '../components/Glass';
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 function formatDuration(mins: number): string {
@@ -121,13 +122,13 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
         </Card>
 
         {/* ── Primary button ────────────────────────────────────────────────── */}
-        <TouchableOpacity
+        <GlassButton
           style={styles.primaryBtn}
           onPress={() => nav.reset('Dashboard')}
           activeOpacity={0.85}
         >
           <Text style={styles.primaryBtnText}>Back to Dashboard</Text>
-        </TouchableOpacity>
+        </GlassButton>
 
         {/* ── Secondary button ──────────────────────────────────────────────── */}
         <TouchableOpacity

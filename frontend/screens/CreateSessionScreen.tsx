@@ -33,6 +33,7 @@ import {
   type ScreenTimeSelectionSummary,
   type ScreenTimeAuthStatus,
 } from 'anchor-screen-time';
+import { GlassButton } from '../components/Glass';
 
 const DURATIONS = [15, 25, 30, 45, 60, 90];
 // Opened from a plan block (Planner, Course, Calendar, Dashboard) or an AI
@@ -112,7 +113,7 @@ function Stepper({ label, value, min, max, step = 1, unit, onChange }: {
     <View style={styles.stepperRow}>
       <Text style={styles.stepperLabel}>{label}</Text>
       <View style={styles.stepperControls}>
-        <TouchableOpacity
+        <GlassButton
           style={[styles.stepperBtn, atMin && styles.stepperBtnDisabled]}
           onPress={() => { hSelection(); onChange(Math.max(min, value - step)); }}
           disabled={atMin}
@@ -120,9 +121,9 @@ function Stepper({ label, value, min, max, step = 1, unit, onChange }: {
           accessibilityLabel={`Decrease ${label}`}
         >
           <Ionicons name="remove" size={18} color={colors.ink} />
-        </TouchableOpacity>
+        </GlassButton>
         <Text style={styles.stepperValue}>{value}{unit ? ` ${unit}` : ''}</Text>
-        <TouchableOpacity
+        <GlassButton
           style={[styles.stepperBtn, atMax && styles.stepperBtnDisabled]}
           onPress={() => { hSelection(); onChange(Math.min(max, value + step)); }}
           disabled={atMax}
@@ -130,7 +131,7 @@ function Stepper({ label, value, min, max, step = 1, unit, onChange }: {
           accessibilityLabel={`Increase ${label}`}
         >
           <Ionicons name="add" size={18} color={colors.ink} />
-        </TouchableOpacity>
+        </GlassButton>
       </View>
     </View>
   );
@@ -518,13 +519,13 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
             </View>
             <Ionicons name="timer-outline" size={26} color={colors.ink} />
           </Card>
-          <TouchableOpacity
+          <GlassButton
             style={styles.nfcBtn}
             onPress={() => { hMedium(); nav.navigate('ActiveSession'); }}
             activeOpacity={0.8}
           >
             <Text style={styles.nfcBtnText}>Return to session</Text>
-          </TouchableOpacity>
+          </GlassButton>
         </View>
       </View>
     );
@@ -590,21 +591,21 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                         <Text style={styles.categoryName}>{cat.name}</Text>
                       </TouchableOpacity>
                       <View style={styles.categoryCardActions}>
-                        <TouchableOpacity
+                        <GlassButton
                           style={styles.categoryActionBtn}
                           onPress={() => startEditCategory(cat)}
                           activeOpacity={0.7}
                         >
                           <Text style={styles.categoryActionBtnText}>Rename</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
+                        </GlassButton>
+                        <GlassButton
                           style={styles.categoryActionBtn}
                           onPress={() => deleteCategory(cat)}
                           disabled={deletingCategoryId === cat.id}
                           activeOpacity={0.7}
                         >
                           <Text style={[styles.categoryActionBtnText, styles.categoryActionBtnTextDanger]}>Delete</Text>
-                        </TouchableOpacity>
+                        </GlassButton>
                       </View>
                     </>
                   )}
@@ -627,7 +628,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                 editable={!isCreatingCategory}
                 maxLength={100}
               />
-              <TouchableOpacity
+              <GlassButton
                 style={[styles.createBtn, isCreatingCategory && styles.createBtnDisabled]}
                 onPress={createNewCategory}
                 disabled={isCreatingCategory}
@@ -636,7 +637,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                 <Text style={styles.createBtnText}>
                   {isCreatingCategory ? 'Creating...' : 'Create Category'}
                 </Text>
-              </TouchableOpacity>
+              </GlassButton>
             </Card>
           )}
 
@@ -720,7 +721,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
             <SectionLabel>Pomodoro Preset</SectionLabel>
             <View style={styles.durationRow}>
               {POMO_PRESETS.map(p => (
-                <TouchableOpacity
+                <GlassButton
                   key={p.label}
                   style={[styles.durationChip, pomoPreset.label === p.label && styles.durationChipActive]}
                   onPress={() => { hSelection(); setPomoPreset(p); }}
@@ -729,7 +730,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                   <Text style={[styles.durationChipText, pomoPreset.label === p.label && styles.durationChipTextActive]}>
                     {p.label}
                   </Text>
-                </TouchableOpacity>
+                </GlassButton>
               ))}
             </View>
 
@@ -739,7 +740,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
             </Text>
             <View style={styles.durationRow}>
               {[1, 2, 3, 4].map(r => (
-                <TouchableOpacity
+                <GlassButton
                   key={r}
                   style={[styles.durationChip, pomoRounds === r && styles.durationChipActive]}
                   onPress={() => { hSelection(); setPomoRounds(r); }}
@@ -748,7 +749,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                   <Text style={[styles.durationChipText, pomoRounds === r && styles.durationChipTextActive]}>
                     {pomoPreset.work * r}
                   </Text>
-                </TouchableOpacity>
+                </GlassButton>
               ))}
             </View>
           </>
@@ -833,14 +834,14 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                   {duration < 2 && (
                     <Text style={styles.breakRowError}>Make the session at least 2 min to add breaks.</Text>
                   )}
-                  <TouchableOpacity
+                  <GlassButton
                     style={[styles.createBtn, styles.breakAddBtn, !canAddBreak && styles.createBtnDisabled]}
                     onPress={addPlannedBreak}
                     disabled={!canAddBreak}
                     activeOpacity={0.8}
                   >
                     <Text style={styles.createBtnText}>Add break</Text>
-                  </TouchableOpacity>
+                  </GlassButton>
                 </View>
               ) : (
                 <Text style={styles.breakEmpty}>Maximum of {MAX_PLANNED_BREAKS} planned breaks reached.</Text>
@@ -890,7 +891,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
         {screenTimeSupported() && (
           <>
             <SectionLabel>Screen Time Shield</SectionLabel>
-            <TouchableOpacity
+            <GlassButton
               style={styles.stCard}
               onPress={configureScreenTime}
               activeOpacity={0.85}
@@ -910,7 +911,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </TouchableOpacity>
+            </GlassButton>
           </>
         )}
 
@@ -927,22 +928,22 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
             without one, the session starts and ends with no taps. iPads have no
             NFC hardware, so they always take the no-tap path. */}
         {nav.userTags.length > 0 && !isPadDevice ? (
-          <TouchableOpacity
+          <GlassButton
             style={styles.nfcBtn}
             onPress={() => startTo('NFCScan')}
             activeOpacity={0.8}
           >
             <Text style={styles.nfcBtnText}>Start with NFC</Text>
-          </TouchableOpacity>
+          </GlassButton>
         ) : (
           <>
-            <TouchableOpacity
+            <GlassButton
               style={styles.nfcBtn}
               onPress={() => startTo('ActiveSession')}
               activeOpacity={0.8}
             >
               <Text style={styles.nfcBtnText}>Start</Text>
-            </TouchableOpacity>
+            </GlassButton>
             {!isPadDevice && (
               <TouchableOpacity style={styles.skipBtn} onPress={() => nav.navigate('NFCSetup', { from: 'CreateSession' })} activeOpacity={0.7}>
                 <Text style={styles.skipBtnText}>Add an NFC tag</Text>

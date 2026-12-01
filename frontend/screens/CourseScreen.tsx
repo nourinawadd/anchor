@@ -22,6 +22,7 @@ import type { SessionCategory } from '../store/user';
 import { toDateStr } from '../store/sessions';
 import { addDays, longDay, clock12 } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 type Tab = 'chats' | 'materials' | 'quizzes' | 'plan';
 const TABS: { id: Tab; label: string }[] = [
@@ -150,14 +151,14 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
 
       <View style={[styles.tabs, { marginHorizontal: ui.space.l3 + sidePadding }]}>
         {TABS.map(t => (
-          <TouchableOpacity
+          <GlassButton
             key={t.id}
             style={[styles.tabBtn, tab === t.id && styles.tabBtnOn]}
             onPress={() => { hSelection(); setTab(t.id); }}
             accessibilityState={{ selected: tab === t.id }}
           >
             <Text style={[styles.tabText, tab === t.id && styles.tabTextOn]}>{t.label}</Text>
-          </TouchableOpacity>
+          </GlassButton>
         ))}
       </View>
 
@@ -170,14 +171,14 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
       >
         {tab === 'chats' && (
           <>
-            <TouchableOpacity
+            <GlassButton
               style={styles.primaryBtn}
               onPress={() => { hLight(); nav.navigate('CourseChat', { courseId: course.id }); }}
               activeOpacity={0.85}
             >
               <Ionicons name="add" size={17} color={ui.color.onDark} />
               <Text style={styles.primaryBtnText}>New chat</Text>
-            </TouchableOpacity>
+            </GlassButton>
             {comingSoon('chatbubble-outline', 'Saved chats are coming soon', `Chats about ${course.name} will be kept here all semester.`)}
           </>
         )}
@@ -225,10 +226,10 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
                   <Text style={styles.blockTitle} numberOfLines={1}>{b.taskTitle ?? 'Study'}</Text>
                   <Text style={styles.meta}>{longDay(b.dateStr)} · {clock12(b.startTime)} · {b.durationMinutes} min</Text>
                 </View>
-                <TouchableOpacity style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
+                <GlassButton style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
                   <Ionicons name="play" size={10} color={ui.color.onDark} />
                   <Text style={styles.startBtnText}>Start</Text>
-                </TouchableOpacity>
+                </GlassButton>
               </Card>
             ))}
             {deadlines !== null && blocks.length === 0 && (
@@ -273,13 +274,13 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
           onSubmitEditing={rename}
           accessibilityLabel="Course name"
         />
-        <TouchableOpacity
+        <GlassButton
           style={[styles.primaryBtn, styles.sheetBtn, (!newName.trim() || busy) && styles.btnOff]}
           onPress={rename}
           disabled={!newName.trim() || busy}
         >
           {busy ? <ActivityIndicator color={ui.color.onDark} /> : <Text style={styles.primaryBtnText}>Save</Text>}
-        </TouchableOpacity>
+        </GlassButton>
       </BottomSheet>
 
       {/* Delete confirmation (centred dialog, as in the design) */}
@@ -292,9 +293,9 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
               <TouchableOpacity style={styles.dialogCancel} onPress={() => setConfirmDel(false)} disabled={busy}>
                 <Text style={styles.dialogCancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.dialogDelete} onPress={remove} disabled={busy}>
+              <GlassButton style={styles.dialogDelete} onPress={remove} disabled={busy}>
                 {busy ? <ActivityIndicator color={ui.color.onDark} /> : <Text style={styles.dialogDeleteText}>Delete</Text>}
-              </TouchableOpacity>
+              </GlassButton>
             </View>
           </View>
         </View>

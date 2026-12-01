@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Animated } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Platform, Animated } from 'react-native';
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { cachedFetch, peekCached } from '../api/client';
+import { GlassButton } from '../components/Glass';
 
 type FilterType = 'Day' | 'Week' | 'Month';
 type BarItem    = { label: string; minutes: number };
@@ -139,14 +140,14 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
 
       <View style={s.filterWrap}>
         {FILTERS.map(f => (
-          <TouchableOpacity
+          <GlassButton
             key={f}
             style={[s.filterBtn, filter === f && s.filterBtnOn]}
             onPress={() => setFilter(f)}
             activeOpacity={0.75}
           >
             <Text style={[s.filterTxt, filter === f && s.filterTxtOn]}>{f}</Text>
-          </TouchableOpacity>
+          </GlassButton>
         ))}
       </View>
 

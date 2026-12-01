@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Card from './Card';
 import { ui } from '../constants/theme';
 import { hLight, hSelection } from '../utils/haptics';
+import { GlassButton } from './Glass';
 
 const C = ui.color;
 
@@ -105,7 +106,7 @@ export function ChipRow<T extends string | number>({ options, active, onSelect, 
       {options.map(opt => {
         const on = opt === active;
         return (
-          <TouchableOpacity
+          <GlassButton
             key={String(opt)}
             style={[styles.chip, on && styles.chipOn]}
             onPress={() => { hSelection(); onSelect(opt); }}
@@ -113,7 +114,7 @@ export function ChipRow<T extends string | number>({ options, active, onSelect, 
             accessibilityState={{ selected: on }}
           >
             <Text style={[styles.chipText, on && styles.chipTextOn]}>{labelOf ? labelOf(opt) : String(opt)}</Text>
-          </TouchableOpacity>
+          </GlassButton>
         );
       })}
     </View>

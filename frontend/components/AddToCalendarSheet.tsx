@@ -2,7 +2,7 @@
 // pick a type (quiz / exam / assignment / custom), a course and a date, then add it as
 // a study task (POST /planner/tasks). Used by the Calendar and AI Insights.
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
 import BottomSheet from './BottomSheet';
@@ -10,6 +10,7 @@ import { MonthGrid, type DayMarks } from './CalendarGrid';
 import { createTasks, DEFAULT_TASK_MINUTES, type StudyTask, type TaskKind } from '../api/planner';
 import { addDays, parseDay, monthLabel, shortDayMonth } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
+import { GlassButton } from './Glass';
 
 // "Custom" has no kind of its own: it's saved as a STUDY task under the name typed.
 type TypeId = 'QUIZ' | 'EXAM' | 'ASSIGNMENT' | 'CUSTOM';
@@ -100,9 +101,9 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
               <Text style={styles.fieldLabel}>TYPE</Text>
               <View style={styles.chipRow}>
                 {TYPES.map(o => (
-                  <TouchableOpacity key={o.id} style={chip(o.id === typeId)} onPress={() => { hSelection(); setTypeId(o.id); }}>
+                  <GlassButton key={o.id} style={chip(o.id === typeId)} onPress={() => { hSelection(); setTypeId(o.id); }}>
                     <Text style={chipText(o.id === typeId)}>{o.label}</Text>
-                  </TouchableOpacity>
+                  </GlassButton>
                 ))}
               </View>
               {custom && (
@@ -126,9 +127,9 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
               ) : (
                 <View style={styles.chipRow}>
                   {categories.map(c => (
-                    <TouchableOpacity key={c.id} style={chip(c.id === courseId)} onPress={() => { hSelection(); setCourseId(c.id); }}>
+                    <GlassButton key={c.id} style={chip(c.id === courseId)} onPress={() => { hSelection(); setCourseId(c.id); }}>
                       <Text style={chipText(c.id === courseId)}>{c.name}</Text>
-                    </TouchableOpacity>
+                    </GlassButton>
                   ))}
                 </View>
               )}
@@ -140,18 +141,18 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
                   DATE · <Text style={styles.fieldValue}>{shortDayMonth(date)}</Text>
                 </Text>
                 <View style={styles.monthNav}>
-                  <TouchableOpacity
+                  <GlassButton
                     style={[styles.roundBtn, atFirstMonth && styles.roundBtnOff]}
                     onPress={() => shiftMonth(-1)}
                     disabled={atFirstMonth}
                     accessibilityLabel="Previous month"
                   >
                     <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
-                  </TouchableOpacity>
+                  </GlassButton>
                   <Text style={styles.monthText}>{monthLabel(view.y, view.m)}</Text>
-                  <TouchableOpacity style={styles.roundBtn} onPress={() => shiftMonth(1)} accessibilityLabel="Next month">
+                  <GlassButton style={styles.roundBtn} onPress={() => shiftMonth(1)} accessibilityLabel="Next month">
                     <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-                  </TouchableOpacity>
+                  </GlassButton>
                 </View>
               </View>
               <MonthGrid
@@ -167,7 +168,7 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
 
             <Text style={styles.hint}>Update your study plan afterwards to fit study time in before it.</Text>
 
-            <TouchableOpacity
+            <GlassButton
               style={[styles.addBtn, !canAdd && styles.addBtnOff]}
               onPress={() => { hLight(); add(); }}
               disabled={!canAdd}
@@ -176,7 +177,7 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
               {busy
                 ? <ActivityIndicator color={ui.color.onDark} />
                 : <Text style={styles.addBtnText} numberOfLines={1}>Add {title || 'custom'} · {shortDayMonth(date)}</Text>}
-            </TouchableOpacity>
+            </GlassButton>
     </BottomSheet>
   );
 }

@@ -18,6 +18,7 @@ import { toDateStr } from '../store/sessions';
 import { getActivePlan, peekActivePlan, skipBlock, moveBlock, replan, type PlanBlock, type StudyPlan } from '../api/planner';
 import { addDays, shortDay, clock12 } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const MOVE_DAYS  = 5;                                         // today + the next 4 days
 const MOVE_TIMES = ['16:00', '17:00', '18:00', '19:00', '20:00'];
@@ -181,15 +182,15 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
           <Text style={styles.blockMeta}>{meta}</Text>
         </View>
         {canStart && (
-          <TouchableOpacity style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
+          <GlassButton style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
             <Ionicons name="play" size={10} color={ui.color.onDark} />
             <Text style={styles.startBtnText}>Start</Text>
-          </TouchableOpacity>
+          </GlassButton>
         )}
         {live && (nav.hasLiveSession ? (
-          <TouchableOpacity style={styles.liveBtn} onPress={() => nav.navigate('ActiveSession')}>
+          <GlassButton style={styles.liveBtn} onPress={() => nav.navigate('ActiveSession')}>
             <Text style={styles.liveBtnText}>Open</Text>
-          </TouchableOpacity>
+          </GlassButton>
         ) : (
           <View style={[styles.pill, { backgroundColor: ui.color.plan.bg }]}>
             <Text style={[styles.pillText, { color: ui.color.plan.text }]}>In progress</Text>
@@ -265,11 +266,11 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
                 </Text>
                 <Text style={styles.bannerText}>Want an updated plan? Done and moved sessions stay where they are.</Text>
                 <View style={styles.bannerActions}>
-                  <TouchableOpacity style={styles.bannerPrimary} onPress={seeUpdatedPlan} disabled={replanning}>
+                  <GlassButton style={styles.bannerPrimary} onPress={seeUpdatedPlan} disabled={replanning}>
                     {replanning
                       ? <ActivityIndicator size="small" color={ui.color.onDark} />
                       : <Text style={styles.bannerPrimaryText}>See updated plan</Text>}
-                  </TouchableOpacity>
+                  </GlassButton>
                   <TouchableOpacity style={styles.bannerSecondary} onPress={() => { hSelection(); setBannerOff(true); }}>
                     <Text style={styles.bannerSecondaryText}>Not now</Text>
                   </TouchableOpacity>
@@ -318,10 +319,10 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
       </ScrollView>
 
       <View style={[styles.bottomBar, nav.hasLiveSession && styles.bottomBarRaised]} pointerEvents="box-none">
-        <TouchableOpacity style={styles.planBtn} activeOpacity={0.85} onPress={() => { hLight(); nav.navigate('PlanInput'); }}>
+        <GlassButton style={styles.planBtn} activeOpacity={0.85} onPress={() => { hLight(); nav.navigate('PlanInput'); }}>
           <Ionicons name="add" size={18} color={ui.color.onDark} />
           <Text style={styles.planBtnText}>Plan my study</Text>
-        </TouchableOpacity>
+        </GlassButton>
       </View>
 
       {/* Skip / move a block */}
@@ -334,16 +335,16 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
             <Text style={styles.fieldLabel}>MOVE TO</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
               {moveDays.map(d => (
-                <TouchableOpacity key={d} style={chip(moveDay === d)} onPress={() => { hSelection(); setMoveDay(d); }}>
+                <GlassButton key={d} style={chip(moveDay === d)} onPress={() => { hSelection(); setMoveDay(d); }}>
                   <Text style={chipText(moveDay === d)}>{d === today ? 'Today' : shortDay(d)}</Text>
-                </TouchableOpacity>
+                </GlassButton>
               ))}
             </ScrollView>
             <View style={[styles.chipRow, styles.chipWrap]}>
               {MOVE_TIMES.map(t => (
-                <TouchableOpacity key={t} style={chip(moveTime === t)} onPress={() => { hSelection(); setMoveTime(t); }}>
+                <GlassButton key={t} style={chip(moveTime === t)} onPress={() => { hSelection(); setMoveTime(t); }}>
                   <Text style={chipText(moveTime === t)}>{t}</Text>
-                </TouchableOpacity>
+                </GlassButton>
               ))}
             </View>
             <Text style={styles.menuHint}>A moved session stays put when the plan is updated.</Text>
@@ -351,13 +352,13 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
               <TouchableOpacity style={styles.menuSecondary} onPress={doSkip} disabled={busy}>
                 <Text style={styles.menuSecondaryText}>Skip this one</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <GlassButton
                 style={[styles.menuPrimary, (!moveDay || !moveTime || busy) && styles.btnOff]}
                 onPress={doMove}
                 disabled={!moveDay || !moveTime || busy}
               >
                 {busy ? <ActivityIndicator color={ui.color.onDark} /> : <Text style={styles.menuPrimaryText}>Move</Text>}
-              </TouchableOpacity>
+              </GlassButton>
             </View>
           </>
         )}

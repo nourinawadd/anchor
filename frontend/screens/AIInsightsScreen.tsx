@@ -25,6 +25,7 @@ import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import { addDays, shortDay } from '../utils/dates';
 import { blockedAttemptsSupported } from '../utils/blocked';
+import { GlassButton } from '../components/Glass';
 
 const RECENT_COUNT = 5;    // sessions listed in "Sessions this is based on"
 const BASIS_DAYS   = 30;   // the backend builds the insight from the last 30 days
@@ -172,9 +173,9 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     <View style={styles.header}>
       <HeaderLeft nav={nav} style={styles.headerBtn} />
       <Text style={styles.headerTitle}>AI Insights</Text>
-      <TouchableOpacity style={styles.avatar} onPress={() => nav.navigate('Settings')} accessibilityLabel="Account and settings">
+      <GlassButton style={styles.avatar} onPress={() => nav.navigate('Settings')} accessibilityLabel="Account and settings">
         <Text style={styles.avatarText}>{initial}</Text>
-      </TouchableOpacity>
+      </GlassButton>
     </View>
   );
 
@@ -232,9 +233,9 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
                 ? `You've completed ${sessionProgress.count} of ${sessionProgress.needed} sessions needed. Finish a few more and you'll get personalized insights about your productivity patterns.`
                 : "Complete at least 3 focus sessions and you'll get personalized insights about your productivity patterns."}
             </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => nav.navigate('CreateSession')}>
+            <GlassButton style={styles.primaryBtn} onPress={() => nav.navigate('CreateSession')}>
               <Text style={styles.primaryBtnText}>Start a session</Text>
-            </TouchableOpacity>
+            </GlassButton>
           </Card>
         )}
 
@@ -318,7 +319,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
 
         {insight && !needsMoreData && (
           <>
-            <TouchableOpacity
+            <GlassButton
               style={[styles.primaryBtn, styles.regenerateBtn, generating && styles.btnDisabled]}
               onPress={regenerate}
               disabled={generating}
@@ -332,7 +333,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
                   <Text style={styles.primaryBtnText}>Regenerate insights</Text>
                 </>
               )}
-            </TouchableOpacity>
+            </GlassButton>
             <Text style={styles.timestamp}>
               {insight.source === 'fallback' ? 'Based on your data · ' : ''}Updated {timeAgo(insight.generatedAt)}
             </Text>
@@ -342,7 +343,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
 
       {/* Assistant chooser (Focus Coach / Subject Assistant). Sits above the
           session pill when a session is running. */}
-      <TouchableOpacity
+      <GlassButton
         style={[styles.fab, nav.hasLiveSession && styles.fabRaised]}
         onPress={() => setChooserOpen(true)}
         activeOpacity={0.85}
@@ -350,7 +351,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
       >
         <Ionicons name="chatbubble-outline" size={25} color={ui.color.onDark} />
         <View style={styles.fabBadge} />
-      </TouchableOpacity>
+      </GlassButton>
 
       <AssistantChooserSheet
         visible={chooserOpen}

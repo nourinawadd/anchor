@@ -12,6 +12,7 @@ import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
 import { hMedium, hSuccess, hWarning, hError } from '../utils/haptics';
 import { colors, spacing, radii, fontSize } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
+import { GlassButton } from '../components/Glass';
 
 type ScanPhase = 'idle' | 'scanning' | 'naming' | 'saving';
 
@@ -227,7 +228,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
       </ScrollView>
 
       <View style={s.footer}>
-        <TouchableOpacity
+        <GlassButton
           style={[s.registerBtn, !nfcReady && s.registerBtnDisabled]}
           onPress={openScanModal}
           activeOpacity={0.85}
@@ -236,7 +237,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
           <Text style={s.registerBtnText}>
             {nfcReady ? 'Register New Tag' : 'NFC Not Available'}
           </Text>
-        </TouchableOpacity>
+        </GlassButton>
       </View>
 
       {/* Scan / Name modal (register a new tag) */}
@@ -254,9 +255,9 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
                 </View>
                 <Text style={s.modalTitle}>Hold tag to iPhone</Text>
                 <Text style={s.modalSub}>Bring your NFC tag close to the top of your phone.</Text>
-                <TouchableOpacity style={s.cancelBtn} onPress={cancelModal}>
+                <GlassButton style={s.cancelBtn} onPress={cancelModal}>
                   <Text style={s.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
+                </GlassButton>
               </>
             )}
 
@@ -283,16 +284,16 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
                   onSubmitEditing={saveTag}
                 />
                 <View style={s.modalActions}>
-                  <TouchableOpacity style={s.cancelBtn} onPress={cancelModal}>
+                  <GlassButton style={s.cancelBtn} onPress={cancelModal}>
                     <Text style={s.cancelBtnText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
+                  </GlassButton>
+                  <GlassButton
                     style={[s.saveBtn, !labelInput.trim() && s.saveBtnDisabled]}
                     onPress={saveTag}
                     disabled={!labelInput.trim()}
                   >
                     <Text style={s.saveBtnText}>Save Tag</Text>
-                  </TouchableOpacity>
+                  </GlassButton>
                 </View>
               </>
             )}
@@ -332,10 +333,10 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
             />
 
             <View style={s.modalActions}>
-              <TouchableOpacity style={s.cancelBtn} onPress={closeEdit} disabled={editBusy}>
+              <GlassButton style={s.cancelBtn} onPress={closeEdit} disabled={editBusy}>
                 <Text style={s.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </GlassButton>
+              <GlassButton
                 style={[s.saveBtn, (!editLabel.trim() || editBusy) && s.saveBtnDisabled]}
                 onPress={saveRename}
                 disabled={!editLabel.trim() || editBusy}
@@ -343,7 +344,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
                 {editBusy
                   ? <ActivityIndicator size="small" color={colors.white} />
                   : <Text style={s.saveBtnText}>Save</Text>}
-              </TouchableOpacity>
+              </GlassButton>
             </View>
 
             <TouchableOpacity

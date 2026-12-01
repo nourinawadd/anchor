@@ -5,13 +5,14 @@
 // this device stays signed in while other devices are logged out.
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, Alert,
+  View, Text, TextInput, Alert,
   StyleSheet, KeyboardAvoidingView, Platform, ScrollView,
 } from 'react-native';
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch, setTokens } from '../api/client';
+import { GlassButton } from '../components/Glass';
 
 const MIN_PASSWORD = 8;
 
@@ -90,13 +91,13 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
           textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
         />
 
-        <TouchableOpacity
+        <GlassButton
           style={[styles.button, loading && styles.buttonDisabled]}
           onPress={submit}
           disabled={loading}
         >
           <Text style={styles.buttonText}>{loading ? 'Updating…' : 'Update password'}</Text>
-        </TouchableOpacity>
+        </GlassButton>
 
       </ScrollView>
     </KeyboardAvoidingView>

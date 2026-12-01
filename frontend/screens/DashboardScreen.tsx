@@ -14,6 +14,7 @@ import { getCalendar, peekCalendar, type CalendarFeed, type PlanBlock } from '..
 import { addDays, shortDay, clock12 } from '../utils/dates';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
 import GoogleBadge from '../components/GoogleBadge';
+import { GlassButton, Glass } from '../components/Glass';
 
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
 const DEADLINE_DAYS = 14;   // how far ahead "next deadline" looks
@@ -190,7 +191,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
         ) : (
           <View style={styles.todayList}>
             {rows.map(r => (
-              <View
+              <Glass
                 key={r.key}
                 style={[styles.row,
                   r.kind === 'plan' ? styles.rowPlan
@@ -207,17 +208,17 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
                   <Text style={styles.rowMeta} numberOfLines={1}>{r.meta}</Text>
                 </View>
                 {r.onStart && (
-                  <TouchableOpacity style={styles.rowStart} onPress={r.onStart} accessibilityLabel={`Start ${r.title}`}>
+                  <GlassButton style={styles.rowStart} onPress={r.onStart} accessibilityLabel={`Start ${r.title}`}>
                     <Ionicons name="play" size={10} color={ui.color.onDark} />
                     <Text style={styles.rowStartText}>Start</Text>
-                  </TouchableOpacity>
+                  </GlassButton>
                 )}
                 {r.inProgress && (
                   <View style={[styles.pill, { backgroundColor: ui.color.plan.bg }]}>
                     <Text style={[styles.pillText, { color: ui.color.plan.text }]}>In progress</Text>
                   </View>
                 )}
-              </View>
+              </Glass>
             ))}
           </View>
         )}
@@ -228,9 +229,9 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
 
 
       {/* ── Start CTA ─────────────────────────────────────────────────────── */}
-      <TouchableOpacity style={styles.startBtn} activeOpacity={0.8} onPress={() => { hMedium(); nav.navigate('CreateSession'); }}>
+      <GlassButton style={styles.startBtn} activeOpacity={0.8} onPress={() => { hMedium(); nav.navigate('CreateSession'); }}>
         <Text style={styles.startBtnText}>Start Focus Session</Text>
-      </TouchableOpacity>
+      </GlassButton>
 
       </ScrollView>
     </View>
