@@ -1,101 +1,151 @@
-// Calendar pieces from the "AI Insights + Study" design: the day markers
-// (due ◆ · planned ○ under the number; a done day fills the number itself)
-// and a Monday-first month grid.
+// Calendar pieces from the "AI Insights + Study" design: the weekday header,
+// day cells (a done day fills its number; a dot under it marks a deadline or
+// planned study; today has a blue ring), week / month rows, and the legend.
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { ui } from '../constants/theme';
-import { firstOfMonth, lastOfMonth, addDays, parseDay, longDay } from '../utils/dates';
+import { firstOfMonth, lastOfMonth, addDays, parseDay, longDay, mondayOf } from '../utils/dates';
 
 export type DayMarks = { done?: boolean; due?: boolean; plan?: boolean };
 
-/**
- * The little markers under a day number. `size` 6 (week strip) or 5 (month).
- * `done` isn't drawn here: a done day's number is filled instead (doneNum styles).
- */
-export function DayMarkers({ marks, size = 6 }: { marks: DayMarks; size?: number }) {
-  return (
-    <View style={[styles.markers, { height: size + 1, gap: size === 6 ? 3 : 2 }]}>
-      {marks.due  && <View style={[styles.diamond, { width: size, height: size }]} />}
-      {marks.plan && (
-        <View style={[styles.ring, { width: size, height: size, borderRadius: size / 2, borderWidth: size === 6 ? 1.5 : 1.2 }]} />
-      )}
-    </View>
-  );
-}
-
-/** Legend row: (filled) Done  (ring) Today  ◆ Due  ○ Planned */
-export function MarkerLegend() {
-  return (
-    <View style={styles.legend}>
-      <View style={styles.legendItem}><View style={[styles.legendNum, styles.doneNum]} /><Text style={styles.legendText}>Done</Text></View>
-      <View style={styles.legendItem}><View style={[styles.legendNum, styles.todayNum]} /><Text style={styles.legendText}>Today</Text></View>
-      <View style={styles.legendItem}><DayMarkers marks={{ due: true }} /><Text style={styles.legendText}>Due</Text></View>
-      <View style={styles.legendItem}><DayMarkers marks={{ plan: true }} /><Text style={styles.legendText}>Planned</Text></View>
-    </View>
-  );
-}
-
 const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+/** M T W T F S S, Monday first, over 7 equal columns. */
+export function WeekdayHeader() {
+  return (
+    <View style={styles.weekHead}>
+      {WEEK_LETTERS.map((l, i) => <Text key={i} style={styles.weekHeadText}>{l}</Text>)}
+    </View>
+  );
+}
+
+type CellProps = {
+  day: string;
+  today: string;
+  marks: DayMarks;
+  selected?: boolean;
+  outside?: boolean;     // not in the month shown: muted number
+  disabled?: boolean;
+  onPick: (dateStr: string) => void;
+};
+
+/**
+ * One 46-px day cell: a 30×30 circle with the number and a 5-px dot under it.
+ * Done → dark fill, white bold number (no dot). Today → 2-px blue ring with a
+ * 2-px gap. Selected → light blue circle (unless done). Dot: deadline wins,
+ * else planned, else none.
+ */
+function DayCell({ day, today, marks, selected, outside, disabled, onPick }: CellProps) {
+  const done    = !!marks.done && !disabled;
+  const isToday = day === today;
+  const dot     = disabled ? null : marks.due ? C.due.mark : marks.plan ? C.plan.mark : null;
+  return (
+    <TouchableOpacity
+      style={styles.cell}
+      onPress={() => onPick(day)}
+      disabled={disabled}
+      accessibilityLabel={longDay(day)}
+      accessibilityState={{ selected: !!selected, disabled: !!disabled }}
+    >
+      {/* 38-px ring holder (2-px border + 2-px gap) so the ring never reaches the dot. */}
+      <View style={[styles.ring, isToday && styles.ringToday]}>
+      <View style={[styles.circle, done ? styles.circleDone : selected && styles.circleSel]}>
+        <Text
+          style={[
+            styles.num,
+            done && styles.numDone,
+            !done && (outside || disabled) && styles.numMuted,
+          ]}
+        >
+          {parseDay(day).getDate()}
+        </Text>
+      </View>
+      </View>
+      <View style={[styles.dot, dot ? { backgroundColor: dot } : null]} />
+    </TouchableOpacity>
+  );
+}
+
+type RowProps = {
+  days: string[];                       // 7 days, Monday first
+  today: string;
+  selected?: string | null;
+  minDate?: string;                     // days before this are disabled
+  month?: number;                       // 0–11: days of other months are muted
+  marks?: (dateStr: string) => DayMarks;
+  onPick: (dateStr: string) => void;
+};
+
+/** A row of 7 day cells (the Week view, or one week of the month grid). */
+export function DayRow({ days, today, selected, minDate, month, marks, onPick }: RowProps) {
+  return (
+    <View style={styles.row}>
+      {days.map(d => (
+        <DayCell
+          key={d}
+          day={d}
+          today={today}
+          marks={marks ? marks(d) : {}}
+          selected={d === selected}
+          outside={month !== undefined && parseDay(d).getMonth() !== month}
+          disabled={!!minDate && d < minDate}
+          onPick={onPick}
+        />
+      ))}
+    </View>
+  );
+}
 
 type MonthGridProps = {
   year: number;
   month: number;                 // 0–11
   today: string;                 // YYYY-MM-DD
-  selected?: string | null;      // filled circle
+  selected?: string | null;
   minDate?: string;              // days before this are disabled
   marks?: (dateStr: string) => DayMarks;
   onPick: (dateStr: string) => void;
-  cellHeight?: number;           // 46 (Calendar) or 40 (add sheet)
 };
 
-export function MonthGrid({ year, month, today, selected, minDate, marks, onPick, cellHeight = 46 }: MonthGridProps) {
-  const first = firstOfMonth(year, month);
+/** Weekday header + the month's 5–6 weeks; neighbouring months' days are muted. */
+export function MonthGrid({ year, month, today, selected, minDate, marks, onPick }: MonthGridProps) {
   const last  = lastOfMonth(year, month);
-  const lead  = (parseDay(first).getDay() + 6) % 7;   // Monday-first
-  const days: (string | null)[] = Array(lead).fill(null);
-  for (let d = first; d <= last; d = addDays(d, 1)) days.push(d);
-  while (days.length % 7) days.push(null);
-
-  const rows: (string | null)[][] = [];
-  for (let i = 0; i < days.length; i += 7) rows.push(days.slice(i, i + 7));
-
+  const weeks: string[][] = [];
+  for (let start = mondayOf(firstOfMonth(year, month)); start <= last; start = addDays(start, 7)) {
+    weeks.push(Array.from({ length: 7 }, (_, i) => addDays(start, i)));
+  }
   return (
     <View>
-      <View style={styles.weekHead}>
-        {WEEK_LETTERS.map((l, i) => <Text key={i} style={styles.weekHeadText}>{l}</Text>)}
-      </View>
-      {rows.map((row, r) => (
-        <View key={r} style={styles.gridRow}>
-          {row.map((d, c) => {
-            if (!d) return <View key={c} style={[styles.cell, { height: cellHeight }]} />;
-            const disabled = !!minDate && d < minDate;
-            const sel = d === selected;
-            const isToday = d === today;
-            const done = !disabled && !!marks?.(d).done;
-            return (
-              <TouchableOpacity
-                key={c}
-                style={[styles.cell, { height: cellHeight }]}
-                onPress={() => onPick(d)}
-                disabled={disabled}
-                accessibilityLabel={longDay(d)}
-                accessibilityState={{ selected: sel, disabled }}
-              >
-                <View
-                  style={[
-                    styles.num,
-                    (sel || done) && styles.numSel,
-                    !sel && isToday && (done ? styles.numTodayOnDone : styles.numToday),
-                  ]}
-                >
-                  <Text style={[styles.numText, (sel || done) && styles.numTextDone, disabled && styles.numTextDisabled]}>
-                    {parseDay(d).getDate()}
-                  </Text>
-                </View>
-                <DayMarkers marks={disabled || !marks ? {} : marks(d)} size={5} />
-              </TouchableOpacity>
-            );
-          })}
+      <WeekdayHeader />
+      {weeks.map(w => (
+        <DayRow
+          key={w[0]}
+          days={w}
+          today={today}
+          selected={selected}
+          minDate={minDate}
+          month={month}
+          marks={marks}
+          onPick={onPick}
+        />
+      ))}
+    </View>
+  );
+}
+
+const LEGEND: { label: string; bg: string; fg: string }[] = [
+  { label: 'Done day',             bg: ui.color.inkStrong,  fg: ui.color.onDark },
+  { label: 'Planned',              bg: ui.color.plan.bg,    fg: ui.color.plan.text },
+  { label: 'Deadline',             bg: ui.color.due.bg,     fg: ui.color.due.text },
+  { label: 'Apple / Google event', bg: ui.color.neutral.bg, fg: ui.color.neutral.text },
+];
+
+/** Wrapping row of legend chips, shown under the calendar card. */
+export function CalendarLegend() {
+  return (
+    <View style={styles.legend}>
+      {LEGEND.map(l => (
+        <View key={l.label} style={[styles.chip, { backgroundColor: l.bg }]}>
+          <Text style={[styles.chipText, { color: l.fg }]}>{l.label}</Text>
         </View>
       ))}
     </View>
@@ -105,32 +155,30 @@ export function MonthGrid({ year, month, today, selected, minDate, marks, onPick
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  markers: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  diamond: { backgroundColor: C.due.mark, transform: [{ rotate: '45deg' }] },
-  ring:    { borderColor: C.plan.mark },
-
-  legend:     { flexDirection: 'row', justifyContent: 'center', gap: ui.space.xxl, marginTop: ui.space.md },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  legendText: { fontSize: 11, color: C.textMuted },
-  legendNum:  { width: 12, height: 12, borderRadius: 6 },
-
-  // Shared day-number states (month grid + Calendar week strip): a done day is
-  // filled dark with a white bold number; today gets a thin outline ring.
-  doneNum:  { backgroundColor: C.inkStrong },
-  todayNum: { borderWidth: 1, borderColor: C.inkStrong },
-
   weekHead:     { flexDirection: 'row', paddingTop: ui.space.md, paddingBottom: ui.space.xs },
   weekHeadText: { flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '600', color: C.textMuted },
-  gridRow:      { flexDirection: 'row', gap: 2 },
-  cell:         { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  num: {
-    width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: 'transparent',
+
+  row:  { flexDirection: 'row' },
+  // 38-px ring holder + 1-px gap + 5-px dot = 44, inside a 46-px cell.
+  cell: { flex: 1, height: 46, alignItems: 'center', justifyContent: 'center', gap: 1 },
+  // Today: 2-px blue ring with a 2-px white gap (border + inner padding).
+  ring: {
+    width: 38, height: 38, borderRadius: 19, padding: 2,
+    borderWidth: 2, borderColor: 'transparent',
+  },
+  ringToday: { borderColor: C.plan.mark },
+  circle: {
+    width: 30, height: 30, borderRadius: 15,
     alignItems: 'center', justifyContent: 'center',
   },
-  numSel:          { backgroundColor: C.inkStrong },
-  numToday:        { borderWidth: 1, borderColor: C.inkStrong },
-  numTodayOnDone:  { borderWidth: 1, borderColor: C.onDark },
-  numText:         { fontSize: 13, fontWeight: '600', color: C.ink },
-  numTextDone:     { color: C.onDark, fontWeight: '800' },
-  numTextDisabled: { color: C.textDisabled },
+  circleDone: { backgroundColor: C.inkStrong },
+  circleSel:  { backgroundColor: C.plan.bg },
+  num:      { fontSize: 13, fontWeight: '500', color: C.ink },
+  numDone:  { color: C.onDark, fontWeight: '700' },
+  numMuted: { color: C.textDisabled },
+  dot:      { width: 5, height: 5, borderRadius: 2.5 },
+
+  legend:   { flexDirection: 'row', flexWrap: 'wrap', gap: ui.space.sm },
+  chip:     { paddingVertical: 4, paddingHorizontal: 10, borderRadius: ui.radius.pill },
+  chipText: { fontSize: 11, fontWeight: '600' },
 });

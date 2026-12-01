@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import AddToCalendarSheet from '../components/AddToCalendarSheet';
-import { DayMarkers, MarkerLegend, MonthGrid, type DayMarks } from '../components/CalendarGrid';
+import { WeekdayHeader, DayRow, MonthGrid, CalendarLegend, type DayMarks } from '../components/CalendarGrid';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr, normalizeBreakFields, type SessionRecord } from '../store/sessions';
@@ -31,6 +31,14 @@ const KIND_LABEL: Record<TaskKind, string> = { EXAM: 'Exam', QUIZ: 'Quiz', ASSIG
 
 type Feed = Omit<CalendarFeed, 'sessions'> & { sessions: SessionRecord[] };
 
+// Missing lists become empty ones, so a partial response can't crash the render.
+const toFeed = (f: CalendarFeed): Feed => ({
+  ...f,
+  sessions:  (f.sessions ?? []).map(normalizeBreakFields),
+  deadlines: f.deadlines ?? [],
+  blocks:    f.blocks ?? [],
+});
+
 type Row =
   | { type: 'due';  key: string; task: StudyTask }
   | { type: 'plan'; key: string; block: PlanBlock }
@@ -43,13 +51,15 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
 
   const [view,      setView]      = useState<CalView>('week');
   const [selDay,    setSelDay]    = useState(clientToday);
+  // A day tapped in Week / Month: highlighted, and the list shows only that day.
+  const [picked,    setPicked]    = useState<string | null>(null);
   const [weekStart, setWeekStart] = useState(mondayOf(clientToday));
   const [month,     setMonth]     = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   // Last result for this range shows at once (api/client cache); load() refreshes it.
   const [feed,      setFeed]      = useState<Feed | null>(() => {
     const ws = mondayOf(clientToday);
     const c  = peekCalendar(ws, addDays(ws, 6), nav.token);
-    return c ? { ...c, sessions: c.sessions.map(normalizeBreakFields) } : null;
+    return c ? toFeed(c) : null;
   });
   const [loading,   setLoading]   = useState(true);
   const [error,     setError]     = useState(false);
@@ -63,22 +73,43 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     ? [firstOfMonth(month.y, month.m), lastOfMonth(month.y, month.m)]
     : [weekStart, addDays(weekStart, 6)];
 
+  // Switching view or range quickly starts several loads; only the latest one
+  // may write the feed, so a slow week response can't land on top of a month.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const cached = peekCalendar(from, to, nav.token);
-    if (cached) setFeed({ ...cached, sessions: cached.sessions.map(normalizeBreakFields) });
+    if (cached) setFeed(toFeed(cached));
     try {
       const f = await getCalendar(from, to, nav.token);
-      setFeed({ ...f, sessions: f.sessions.map(normalizeBreakFields) });
+      if (seq !== loadSeq.current) return;
+      setFeed(toFeed(f));
       setError(false);
     } catch (e: any) {
+      if (seq !== loadSeq.current) return;
       if (e?.status === 401) { nav.signOut(); return; }
       setError(true);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (seq === loadSeq.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, nav.token]);
+
+  // Until the new range arrives, the previous feed may cover other days:
+  // show only what falls inside the range on screen.
+  const shown = useMemo<Feed | null>(() => {
+    if (!feed) return null;
+    const inRange = (d: string) => d >= from && d <= to;
+    return {
+      ...feed,
+      sessions:  feed.sessions.filter(s => inRange(s.dateStr)),
+      deadlines: feed.deadlines.filter(t => inRange(t.deadline)),
+      blocks:    feed.blocks.filter(b => inRange(b.dateStr)),
+    };
+  }, [feed, from, to]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -86,23 +117,23 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const marksByDay = useMemo(() => {
     const m: Record<string, DayMarks> = {};
     const mark = (d: string, k: keyof DayMarks) => { (m[d] ??= {})[k] = true; };
-    feed?.sessions.forEach(s => { if (s.completed) mark(s.dateStr, 'done'); });
-    feed?.deadlines.forEach(t => mark(t.deadline, 'due'));
-    feed?.blocks.forEach(b => { if (b.status === 'PLANNED' && b.dateStr >= today) mark(b.dateStr, 'plan'); });
+    shown?.sessions.forEach(s => { if (s.completed) mark(s.dateStr, 'done'); });
+    shown?.deadlines.forEach(t => mark(t.deadline, 'due'));
+    shown?.blocks.forEach(b => { if (b.status === 'PLANNED' && b.dateStr >= today) mark(b.dateStr, 'plan'); });
     return m;
-  }, [feed, today]);
+  }, [shown, today]);
   const marksFor = (d: string) => marksByDay[d] ?? {};
 
   // ── Rows per day: due, then planned, then done ──
   const rowsFor = (d: string): Row[] => {
-    if (!feed) return [];
+    if (!shown) return [];
     const rows: Row[] = [];
-    feed.deadlines.filter(t => t.deadline === d)
+    shown.deadlines.filter(t => t.deadline === d)
       .forEach(t => rows.push({ type: 'due', key: `t${t.id}`, task: t }));
     // DONE blocks are already shown as their session.
-    feed.blocks.filter(b => b.dateStr === d && b.status !== 'DONE')
+    shown.blocks.filter(b => b.dateStr === d && b.status !== 'DONE')
       .forEach(b => rows.push({ type: 'plan', key: `b${b.id}`, block: b }));
-    feed.sessions.filter(s => s.dateStr === d)
+    shown.sessions.filter(s => s.dateStr === d)
       .sort((a, b) => b.startTime.localeCompare(a.startTime))
       .forEach(s => rows.push({ type: 'done', key: `s${s.id}`, session: s }));
     return rows;
@@ -111,10 +142,11 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   // Today and the days after it first, then past days, newest first.
   const viewDays = useMemo(() => {
     if (view === 'day') return [selDay];
+    if (picked) return [picked];
     const days: string[] = [];
     for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
     return [...days.filter(d => d >= today), ...days.filter(d => d < today).reverse()];
-  }, [view, selDay, from, to, today]);
+  }, [view, selDay, picked, from, to, today]);
 
   const sections = viewDays
     .map(d => ({ day: d, rows: rowsFor(d) }))
@@ -126,14 +158,15 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   };
 
   // ── Stats for the range shown ──
-  const sessionCount   = feed?.sessions.length ?? 0;
-  const completedCount = feed?.sessions.filter(s => s.completed).length ?? 0;
-  const plannedCount   = feed?.blocks.filter(b => b.status === 'PLANNED' && b.dateStr >= today).length ?? 0;
+  const sessionCount   = shown?.sessions.length ?? 0;
+  const completedCount = shown?.sessions.filter(s => s.completed).length ?? 0;
+  const plannedCount   = shown?.blocks.filter(b => b.status === 'PLANNED' && b.dateStr >= today).length ?? 0;
 
   // ── Actions ──
   const pickView = (v: CalView) => {
     hSelection();
-    if (v === 'day')   setWeekStart(mondayOf(selDay));
+    setPicked(null);
+    if (v === 'day') { const d = picked ?? selDay; setSelDay(d); setWeekStart(mondayOf(d)); }
     if (v === 'month') { const d = parseDay(view === 'day' ? selDay : weekStart); setMonth({ y: d.getFullYear(), m: d.getMonth() }); }
     if (v === 'week' && view === 'month') {
       // Back to the week of the month's first day, or this week if it's this month.
@@ -143,14 +176,19 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     setView(v);
   };
 
-  const openDay = (d: string) => {
+  // Tap a day in Week / Month: select it (tap again to show the whole range).
+  // A neighbouring month's day in the month grid moves to that month.
+  const pickDay = (d: string) => {
     hSelection();
+    if (view === 'month' && parseDay(d).getMonth() !== month.m) {
+      const p = parseDay(d);
+      setMonth({ y: p.getFullYear(), m: p.getMonth() });
+    }
+    setPicked(cur => (cur === d ? null : d));
     setSelDay(d);
-    setWeekStart(mondayOf(d));
-    setView('day');
   };
 
-  const shiftWeek  = (n: number) => { hSelection(); setWeekStart(w => addDays(w, 7 * n)); };
+  const shiftWeek  = (n: number) => { hSelection(); setPicked(null); setWeekStart(w => addDays(w, 7 * n)); };
   const shiftDay   = (n: number) => {
     hSelection();
     const d = addDays(selDay, n);
@@ -158,36 +196,51 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     setWeekStart(mondayOf(d));
   };
 
-  // ── Horizontal swipe (Day / Week): previous / next day or week ──
+  // ── Horizontal swipe (Day / Week / Month): previous / next day, week or month ──
   // A short slide: the page follows the finger a little, slides out, the range
   // changes, and it slides back in from the other side. Transforms only (the
   // calendar card is a glass Card). Gestures starting within 24 px of the left
   // edge are left for App's edge swipe (back / drawer).
   const slideX   = useRef(new Animated.Value(0)).current;
+  const sliding  = useRef(false);
+  // Latest step for the current view: the slide's end callback runs after a
+  // re-render, so it must not use the view captured when the slide started.
+  const stepRef  = useRef<(dir: 1 | -1) => void>(() => {});
+  stepRef.current = (dir) => {
+    if (view === 'day') shiftDay(dir); else if (view === 'week') shiftWeek(dir); else shiftMonth(dir);
+  };
   const swipeRef = useRef<(dir: 1 | -1) => void>(() => {});
+  // Run by both the drag and the ‹ › buttons.
   swipeRef.current = (dir) => {
-    if (view === 'month') return;
+    if (sliding.current) return;
+    sliding.current = true;
     Animated.timing(slideX, { toValue: -dir * 60, duration: 90, useNativeDriver: true }).start(() => {
-      if (view === 'day') shiftDay(dir); else shiftWeek(dir);
+      stepRef.current(dir);
       slideX.setValue(dir * 60);
-      Animated.timing(slideX, { toValue: 0, duration: 140, useNativeDriver: true }).start();
+      Animated.timing(slideX, { toValue: 0, duration: 140, useNativeDriver: true })
+        .start(() => { sliding.current = false; });
     });
   };
+  // Capture phase: claim a clearly horizontal drag before the ScrollView or a
+  // day cell under the finger keeps it. Vertical drags still scroll.
+  const isHorizontal = (g: { x0: number; dx: number; dy: number }) =>
+    g.x0 > 24 && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6;
   const swipe = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) =>
-        g.x0 > 24 && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-      onPanResponderMove: (_e, g) => slideX.setValue(g.dx * 0.35),
+      onMoveShouldSetPanResponderCapture: (_e, g) => isHorizontal(g),
+      onMoveShouldSetPanResponder: (_e, g) => isHorizontal(g),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_e, g) => { if (!sliding.current) slideX.setValue(g.dx * 0.35); },
       onPanResponderRelease: (_e, g) => {
         if (Math.abs(g.dx) > 50 || Math.abs(g.vx) > 0.5) swipeRef.current(g.dx < 0 ? 1 : -1);
         else Animated.spring(slideX, { toValue: 0, useNativeDriver: true }).start();
       },
       onPanResponderTerminate: () => Animated.spring(slideX, { toValue: 0, useNativeDriver: true }).start(),
-      onPanResponderTerminationRequest: () => true,
     }),
   ).current;
   const shiftMonth = (n: number) => {
     hSelection();
+    setPicked(null);
     setMonth(v => { const d = new Date(v.y, v.m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
   };
 
@@ -316,56 +369,34 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     );
   };
 
-  // ── Week strip ──
+  // ── Calendar card: ‹ label › + (Week) one row / (Month) the grid / (Day) label only ──
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  const weekStrip = (
-    <>
+  const rangeLabel =
+    view === 'day'  ? longDay(selDay).replace(',', '')                       // "Tuesday 1 Dec"
+    : view === 'week' ? `${dayMonth(weekDays[0])} – ${dayMonth(weekDays[6])}`  // "30 Nov – 6 Dec"
+    : monthLabel(month.y, month.m);                                          // "December 2026"
+  const unit = view === 'day' ? 'day' : view === 'week' ? 'week' : 'month';
+  const calendarCard = (
+    <Card flat padding={0} style={styles.calCard}>
       <View style={styles.navRow}>
-        <TouchableOpacity style={styles.roundBtn} onPress={() => shiftWeek(-1)} accessibilityLabel="Previous week">
+        <TouchableOpacity style={styles.roundBtn} onPress={() => swipeRef.current(-1)} accessibilityLabel={`Previous ${unit}`}>
           <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
         </TouchableOpacity>
-        <Text style={styles.navLabel}>{dayMonth(weekDays[0])} – {dayMonth(weekDays[6])}</Text>
-        <TouchableOpacity style={styles.roundBtn} onPress={() => shiftWeek(1)} accessibilityLabel="Next week">
+        <Text style={styles.navLabel} numberOfLines={1}>{rangeLabel}</Text>
+        <TouchableOpacity style={styles.roundBtn} onPress={() => swipeRef.current(1)} accessibilityLabel={`Next ${unit}`}>
           <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
         </TouchableOpacity>
       </View>
-      <View style={styles.weekRow}>
-        {weekDays.map(d => {
-          const sel = view === 'day' && d === selDay;
-          const isToday = d === today;
-          const done = !!marksFor(d).done;
-          return (
-            <TouchableOpacity
-              key={d}
-              style={[styles.weekCell, sel && styles.weekCellSel]}
-              onPress={() => openDay(d)}
-              accessibilityLabel={longDay(d)}
-              accessibilityState={{ selected: sel }}
-            >
-              <View style={[styles.weekNum, done && styles.weekNumDone, isToday && (done ? styles.weekNumTodayOnDone : styles.weekNumToday)]}>
-                <Text style={[styles.weekNumText, done && styles.weekNumTextDone]}>{parseDay(d).getDate()}</Text>
-              </View>
-              <DayMarkers marks={marksFor(d)} size={6} />
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </>
-  );
-
-  const monthBlock = (
-    <>
-      <View style={styles.navRow}>
-        <TouchableOpacity style={styles.roundBtn} onPress={() => shiftMonth(-1)} accessibilityLabel="Previous month">
-          <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
-        </TouchableOpacity>
-        <Text style={styles.navLabel}>{monthLabel(month.y, month.m)}</Text>
-        <TouchableOpacity style={styles.roundBtn} onPress={() => shiftMonth(1)} accessibilityLabel="Next month">
-          <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-        </TouchableOpacity>
-      </View>
-      <MonthGrid year={month.y} month={month.m} today={today} marks={marksFor} onPick={openDay} />
-    </>
+      {view === 'week' && (
+        <>
+          <WeekdayHeader />
+          <DayRow days={weekDays} today={today} selected={picked} marks={marksFor} onPick={pickDay} />
+        </>
+      )}
+      {view === 'month' && (
+        <MonthGrid year={month.y} month={month.m} today={today} selected={picked} marks={marksFor} onPick={pickDay} />
+      )}
+    </Card>
   );
 
   return (
@@ -393,17 +424,15 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         ))}
       </View>
 
-      <Animated.View style={styles.swipeArea} {...(view === 'month' ? {} : swipe.panHandlers)}>
+      <Animated.View style={styles.swipeArea} {...swipe.panHandlers}>
       <Animated.View style={[styles.swipeArea, { transform: [{ translateX: slideX }] }]}>
       <ScrollView
         contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />}
       >
-        <Card flat padding={0} style={styles.calCard}>
-          {view === 'month' ? monthBlock : weekStrip}
-          <MarkerLegend />
-        </Card>
+        {calendarCard}
+        <CalendarLegend />
 
         <View style={styles.statsRow}>
           {[
@@ -436,7 +465,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         {feed && !error && sections.length === 0 && (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>
-              Nothing {view === 'day' ? 'on this day' : view === 'week' ? 'this week' : 'this month'}. Tap + to add a quiz, exam or assignment.
+              Nothing {view === 'day' || picked ? 'on this day' : view === 'week' ? 'this week' : 'this month'}. Tap + to add a quiz, exam or assignment.
             </Text>
           </View>
         )}
@@ -471,39 +500,26 @@ const styles = StyleSheet.create({
   headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...ui.type.title, color: C.ink },
 
+  // Day / Week / Month: #E1E4EA track (radius 12, 3-px padding), white active segment.
   segment: {
-    flexDirection: 'row', gap: ui.space.xs, padding: ui.space.xs,
-    backgroundColor: C.segment, borderRadius: ui.radius.pill,
+    flexDirection: 'row', padding: 3,
+    backgroundColor: C.segment, borderRadius: ui.radius.md,
   },
-  segBtn:    { flex: 1, height: 36, borderRadius: ui.radius.pill, alignItems: 'center', justifyContent: 'center' },
-  segBtnOn:  { backgroundColor: C.inkStrong },
-  segText:   { ...ui.type.buttonSm, color: C.ink },
-  segTextOn: { color: C.onDark },
+  segBtn:    { flex: 1, height: 34, borderRadius: ui.radius.sm, alignItems: 'center', justifyContent: 'center' },
+  segBtnOn:  { backgroundColor: C.surface },
+  segText:   { fontSize: 14, fontWeight: '600', color: C.textMuted },
+  segTextOn: { color: C.ink },
 
   body: { paddingTop: ui.space.xl, paddingBottom: 40, gap: ui.space.lg },
 
-  calCard:     { paddingTop: ui.space.xxl, paddingHorizontal: ui.space.xxl, paddingBottom: ui.space.xl },
-
-  navRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: ui.space.xl },
-  navLabel: { ...ui.type.buttonSm, color: C.ink },
+  // One white card: radius 16, padding 12 vertical / 10 horizontal.
+  calCard:  { borderRadius: ui.radius.xl, paddingVertical: ui.space.xl, paddingHorizontal: ui.space.lg },
+  navRow:   { flexDirection: 'row', alignItems: 'center', gap: ui.space.md },
+  navLabel: { flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '600', color: C.ink },
   roundBtn: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: C.ground,
+    width: 32, height: 32, borderRadius: 16, backgroundColor: C.neutral.bg,
     alignItems: 'center', justifyContent: 'center',
   },
-
-  weekRow:  { flexDirection: 'row', gap: ui.space.xs, marginTop: ui.space.lg },
-  weekCell: { flex: 1, height: 58, alignItems: 'center', gap: 5, paddingTop: 3 },
-  weekCellSel: { backgroundColor: C.ground, borderRadius: ui.radius.lg },   // the day shown in Day view
-  // Done day: filled dark, white bold number. Today: thin ring (white inside a filled day).
-  weekNum: {
-    width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: 'transparent',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  weekNumDone:        { backgroundColor: C.inkStrong },
-  weekNumToday:       { borderColor: C.inkStrong },
-  weekNumTodayOnDone: { borderColor: C.onDark },
-  weekNumText:        { fontSize: 12, fontWeight: '700', color: C.ink },
-  weekNumTextDone:    { color: C.onDark, fontWeight: '800' },
 
   swipeArea: { flex: 1 },
 

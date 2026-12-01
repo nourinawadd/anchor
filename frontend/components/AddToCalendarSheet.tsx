@@ -1,8 +1,8 @@
 // "Add to calendar" bottom sheet from the "AI Insights + Study" design:
-// pick a type (quiz / exam / assignment), a course and a date, then add it as
+// pick a type (quiz / exam / assignment / custom), a course and a date, then add it as
 // a study task (POST /planner/tasks). Used by the Calendar and AI Insights.
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
 import BottomSheet from './BottomSheet';
@@ -11,10 +11,13 @@ import { createTasks, DEFAULT_TASK_MINUTES, type StudyTask, type TaskKind } from
 import { addDays, parseDay, monthLabel, shortDayMonth } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 
-const TYPES: { kind: TaskKind; label: string }[] = [
-  { kind: 'QUIZ',       label: 'Quiz' },
-  { kind: 'EXAM',       label: 'Exam' },
-  { kind: 'ASSIGNMENT', label: 'Assignment' },
+// "Custom" has no kind of its own: it's saved as a STUDY task under the name typed.
+type TypeId = 'QUIZ' | 'EXAM' | 'ASSIGNMENT' | 'CUSTOM';
+const TYPES: { id: TypeId; kind: TaskKind; label: string }[] = [
+  { id: 'QUIZ',       kind: 'QUIZ',       label: 'Quiz' },
+  { id: 'EXAM',       kind: 'EXAM',       label: 'Exam' },
+  { id: 'ASSIGNMENT', kind: 'ASSIGNMENT', label: 'Assignment' },
+  { id: 'CUSTOM',     kind: 'STUDY',      label: 'Custom' },
 ];
 
 type Props = {
@@ -28,7 +31,8 @@ type Props = {
 };
 
 export default function AddToCalendarSheet({ visible, onClose, onAdded, token, categories, today, marks }: Props) {
-  const [kind,     setKind]     = useState<TaskKind>('QUIZ');
+  const [typeId,   setTypeId]   = useState<TypeId>('QUIZ');
+  const [name,     setName]     = useState('');
   const [courseId, setCourseId] = useState<string | null>(categories[0]?.id ?? null);
   const [date,     setDate]     = useState(addDays(today, 1));
   const [view,     setView]     = useState(() => { const d = parseDay(addDays(today, 1)); return { y: d.getFullYear(), m: d.getMonth() }; });
@@ -39,7 +43,8 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
     if (!visible) return;
     const tomorrow = addDays(today, 1);
     const d = parseDay(tomorrow);
-    setKind('QUIZ');
+    setTypeId('QUIZ');
+    setName('');
     setCourseId(categories[0]?.id ?? null);
     setDate(tomorrow);
     setView({ y: d.getFullYear(), m: d.getMonth() });
@@ -48,8 +53,13 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
   }, [visible]);
 
   const course   = categories.find(c => c.id === courseId) ?? null;
-  const typeName = TYPES.find(t => t.kind === kind)!.label;
-  const title    = course ? `${course.name} ${typeName.toLowerCase()}` : typeName;
+  const type     = TYPES.find(t => t.id === typeId)!;
+  const kind     = type.kind;
+  const custom   = typeId === 'CUSTOM';
+  const title    = custom
+    ? name.trim()
+    : course ? `${course.name} ${type.label.toLowerCase()}` : type.label;
+  const canAdd   = !!course && !busy && title.length > 0;
 
   // Months before the current one have nothing to pick.
   const t = parseDay(today);
@@ -60,7 +70,7 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
   };
 
   const add = async () => {
-    if (!course || busy) return;
+    if (!course || !canAdd) return;
     setBusy(true);
     try {
       const res = await createTasks([{
@@ -90,11 +100,23 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
               <Text style={styles.fieldLabel}>TYPE</Text>
               <View style={styles.chipRow}>
                 {TYPES.map(o => (
-                  <TouchableOpacity key={o.kind} style={chip(o.kind === kind)} onPress={() => { hSelection(); setKind(o.kind); }}>
-                    <Text style={chipText(o.kind === kind)}>{o.label}</Text>
+                  <TouchableOpacity key={o.id} style={chip(o.id === typeId)} onPress={() => { hSelection(); setTypeId(o.id); }}>
+                    <Text style={chipText(o.id === typeId)}>{o.label}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
+              {custom && (
+                <TextInput
+                  style={styles.input}
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Name, e.g. Lab report or Presentation"
+                  placeholderTextColor={ui.color.textDisabled}
+                  maxLength={80}
+                  returnKeyType="done"
+                  autoFocus
+                />
+              )}
             </View>
 
             <View>
@@ -140,21 +162,20 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
                 minDate={today}
                 marks={marks}
                 onPick={d => { hSelection(); setDate(d); }}
-                cellHeight={40}
               />
             </View>
 
             <Text style={styles.hint}>Update your study plan afterwards to fit study time in before it.</Text>
 
             <TouchableOpacity
-              style={[styles.addBtn, (!course || busy) && styles.addBtnOff]}
+              style={[styles.addBtn, !canAdd && styles.addBtnOff]}
               onPress={() => { hLight(); add(); }}
-              disabled={!course || busy}
+              disabled={!canAdd}
               activeOpacity={0.85}
             >
               {busy
                 ? <ActivityIndicator color={ui.color.onDark} />
-                : <Text style={styles.addBtnText} numberOfLines={1}>Add {title} · {shortDayMonth(date)}</Text>}
+                : <Text style={styles.addBtnText} numberOfLines={1}>Add {title || 'custom'} · {shortDayMonth(date)}</Text>}
             </TouchableOpacity>
     </BottomSheet>
   );
@@ -173,6 +194,11 @@ const styles = StyleSheet.create({
   chipOn:     { backgroundColor: C.inkStrong, borderColor: C.inkStrong },
   chipText:   { ...ui.type.buttonSm, color: C.ink },
   chipTextOn: { color: C.onDark },
+  input: {
+    height: 44, marginTop: ui.space.md, paddingHorizontal: ui.space.xl,
+    borderRadius: ui.radius.lg, borderWidth: 1, borderColor: C.border,
+    backgroundColor: C.surfaceSunk, color: C.ink, fontSize: 15,
+  },
 
   dateHead:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   monthNav:   { flexDirection: 'row', alignItems: 'center', gap: ui.space.xxs, marginBottom: ui.space.sm },

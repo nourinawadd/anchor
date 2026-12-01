@@ -427,7 +427,6 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
               selected={dateCard.deadline}
               minDate={today}
               onPick={d => { hSelection(); update(dateCard.key, { deadline: d }); setDateFor(null); }}
-              cellHeight={40}
             />
           </>
         )}
