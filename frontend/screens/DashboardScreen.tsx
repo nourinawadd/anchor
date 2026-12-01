@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
@@ -147,9 +148,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
       {/* ── Header ────────────────────────────────────────────────────────── */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <TouchableOpacity style={styles.menuBtn} onPress={nav.openDrawer} hitSlop={8}>
-            <Ionicons name="menu" size={26} color={colors.ink} />
-          </TouchableOpacity>
+          <HeaderLeft nav={nav} style={styles.menuBtn} size={26} color={colors.ink} />
           <View>
             <Text style={styles.focusDay}>{focusDay}</Text>
             <Text style={styles.dashTitle}>Dashboard</Text>

@@ -13,6 +13,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import Card from '../components/Card';
 import PillBadge from '../components/PillBadge';
 import AssistantChooserSheet, { type AssistantKind } from '../components/AssistantChooserSheet';
@@ -169,9 +170,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
 
   const header = (
     <View style={styles.header}>
-      <TouchableOpacity style={styles.headerBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
-        <Ionicons name="menu" size={22} color={ui.color.ink} />
-      </TouchableOpacity>
+      <HeaderLeft nav={nav} style={styles.headerBtn} />
       <Text style={styles.headerTitle}>AI Insights</Text>
       <TouchableOpacity style={styles.avatar} onPress={() => nav.navigate('Settings')} accessibilityLabel="Account and settings">
         <Text style={styles.avatarText}>{initial}</Text>

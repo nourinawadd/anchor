@@ -4,8 +4,8 @@ import {
   Platform, Modal, TextInput, ActivityIndicator, Alert, Animated, Easing,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps, UserTag } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
 import { apiFetch } from '../api/client';
@@ -28,17 +28,8 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
   const [editLabel, setEditLabel] = useState('');
   const [editBusy,  setEditBusy]  = useState(false);
 
-  // Where Back returns, by where the screen was opened from:
-  //   • New Session ("Add an NFC tag") → New Session (also after a successful save)
-  //   • Settings                       → Settings
-  //   • the drawer (or anywhere else)  → reopen the drawer menu
+  // Opened from New Session ("Add an NFC tag"): a saved tag returns there.
   const cameFromNewSession = nav.params.from === 'CreateSession';
-  const handleBack = () => {
-    if (cameFromNewSession)            nav.navigate('CreateSession');
-    else if (nav.params.from === 'Settings') nav.navigate('Settings');
-    else                               nav.openDrawer();
-  };
-  useBackHandler(nav, handleBack);
 
   // Pulsing ring animation for the scan modal
   const pulse1  = useRef(new Animated.Value(1)).current;
@@ -135,7 +126,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
       setScanPhase('idle');
       setScannedUid('');
       setLabelInput('');
-      if (cameFromNewSession) nav.navigate('CreateSession');
+      if (cameFromNewSession) nav.backTo('CreateSession');
     } catch (e: any) {
       setScanPhase('naming');
       hError();
@@ -203,9 +194,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
     <View style={s.screen}>
       <GlassBackdrop />
       <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={handleBack} hitSlop={8}>
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={s.backBtn} size={26} color={colors.ink} />
         <Text style={s.title}>Hardware Setup</Text>
         <View style={s.headerSpacer} />
       </View>

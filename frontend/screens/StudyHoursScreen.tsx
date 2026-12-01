@@ -7,8 +7,8 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
 import { ui } from '../constants/theme';
@@ -45,7 +45,6 @@ const windowsFrom = (days: Day[]) =>
   days.flatMap((d, wd) => (d.on ? [{ weekday: wd, start: d.range.start, end: d.range.end }] : []));
 
 export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
-  useBackHandler(nav, () => nav.navigate('Planner'));
   const { sidePadding } = useResponsive();
   const [saved,  setSaved]  = useState<PlannerSettings | null>(null);
   const [days,   setDays]   = useState<Day[]>([]);
@@ -103,13 +102,13 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
 
   const save = async () => {
     if (saving || noDays) return;
-    if (Object.keys(patch).length === 0) { nav.navigate('Planner'); return; }
+    if (Object.keys(patch).length === 0) { nav.backTo('Planner'); return; }
     hLight();
     setSaving(true);
     try {
       await savePlannerSettings(patch, nav.token);
       hSuccess();
-      nav.navigate('Planner');
+      nav.backTo('Planner');
     } catch (e: any) {
       setSaving(false);
       if (e?.status === 401) { nav.signOut(); return; }
@@ -130,9 +129,7 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => nav.navigate('Planner')} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <Text style={styles.headerTitle}>When can you study?</Text>
       </View>
 

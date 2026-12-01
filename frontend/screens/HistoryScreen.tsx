@@ -9,6 +9,7 @@ import {
   ActivityIndicator, RefreshControl, Animated, PanResponder,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import AddToCalendarSheet from '../components/AddToCalendarSheet';
@@ -402,9 +403,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
-          <Ionicons name="menu" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} />
         <Text style={styles.headerTitle}>Calendar</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={() => { hLight(); setAddOpen(true); }} accessibilityLabel="Add quiz, exam or assignment">
           <Ionicons name="add" size={24} color={ui.color.ink} />

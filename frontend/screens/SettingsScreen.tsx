@@ -6,6 +6,7 @@ import {
   Modal, TextInput, ActivityIndicator, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps, UserProfile } from '../App';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
@@ -150,9 +151,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
       <ScrollView style={s.screen} contentContainerStyle={[s.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
 
       <View style={s.header}>
-        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
-          <Ionicons name="menu" size={24} color={colors.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={s.menuBtn} size={24} color={colors.ink} />
         <Text style={s.title}>Settings</Text>
         <View style={s.menuBtn} />
       </View>
@@ -316,7 +315,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
 
       {!isPadDevice && (<>
       <Text style={s.sectionLabel}>CONNECTED HARDWARE</Text>
-      <TouchableOpacity onPress={() => nav.navigate('NFCSetup', { from: 'Settings' })} activeOpacity={0.75}>
+      <TouchableOpacity onPress={() => nav.navigate('NFCSetup')} activeOpacity={0.75}>
         <Card padding={0} style={s.card}>
         <View style={s.linkRow}>
           <View style={s.rowInfo}>

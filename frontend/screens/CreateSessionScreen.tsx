@@ -6,7 +6,6 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps, NavParams } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import SectionLabel from '../components/SectionLabel';
 import WheelPicker from '../components/WheelPicker';
@@ -497,19 +496,15 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     nav.navigate(screen, startParams);
   };
 
-  // Same targets as the header buttons: the details step goes back to the
-  // category list, otherwise close to the Dashboard.
-  useBackHandler(nav, () => {
-    if (!nav.hasLiveSession && screenState === 'session-create' && selectedCategory) setScreenState('category-select');
-    else nav.navigate('Dashboard');
-  });
+  // ✕: back to where New Session was opened from (the Dashboard if nothing is below).
+  const close = () => { if (nav.canGoBack) nav.goBack(); else nav.reset('Dashboard'); };
 
   // Only one session at a time: while one runs in the background, offer the way back.
   if (nav.hasLiveSession) {
     return (
       <View style={styles.screen}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => nav.navigate('Dashboard')} accessibilityLabel="Close">
+          <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Close">
             <Ionicons name="close" size={24} color={colors.ink} />
           </TouchableOpacity>
           <Text style={styles.title}>New Session</Text>
@@ -539,7 +534,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     return (
       <View style={styles.screen}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => nav.navigate('Dashboard')} accessibilityLabel="Close">
+          <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Close">
             <Ionicons name="close" size={24} color={colors.ink} />
           </TouchableOpacity>
           <Text style={styles.title}>Session Categories</Text>

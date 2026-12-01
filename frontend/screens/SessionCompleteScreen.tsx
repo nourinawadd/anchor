@@ -125,7 +125,7 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
         {/* ── Primary button ────────────────────────────────────────────────── */}
         <TouchableOpacity
           style={styles.primaryBtn}
-          onPress={() => nav.navigate('Dashboard')}
+          onPress={() => nav.reset('Dashboard')}
           activeOpacity={0.85}
         >
           <Text style={styles.primaryBtnText}>Back to Dashboard</Text>

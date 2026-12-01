@@ -8,6 +8,7 @@ import {
   ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
@@ -215,9 +216,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
-          <Ionicons name="menu" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} />
         <Text style={styles.headerTitle}>Study Planner</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={() => { hLight(); nav.navigate('StudyHours'); }} accessibilityLabel="Study hours">
           <Ionicons name="time-outline" size={22} color={ui.color.ink} />

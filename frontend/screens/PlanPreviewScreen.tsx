@@ -8,8 +8,8 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -75,7 +75,6 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
   const courseName = (id: string) => categories.find(c => c.id === id)?.name ?? 'Study';
 
   const editTasks = () => { hLight(); nav.navigate('PlanReview', { reviewMode: 'saved' }); };
-  useBackHandler(nav, plan ? editTasks : () => nav.navigate('Planner'));
 
   const approve = async () => {
     if (!plan || approving) return;
@@ -85,13 +84,13 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
       await approvePlan(plan.id, nav.token);
       hSuccess();
       // The Planner shows "Plan saved" for a fresh timestamp only.
-      nav.navigate('Planner', { planSaved: String(Date.now()) });
+      nav.backTo('Planner', { planSaved: String(Date.now()) });
     } catch (e: any) {
       setApproving(false);
       if (e?.status === 401) { nav.signOut(); return; }
       if (e?.status === 404) {
         Alert.alert('This draft is gone', 'It was replaced or approved elsewhere. Make a new plan.', [
-          { text: 'OK', onPress: () => nav.navigate('Planner') },
+          { text: 'OK', onPress: () => nav.backTo('Planner') },
         ]);
         return;
       }
@@ -128,9 +127,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={plan ? editTasks : () => nav.navigate('Planner')} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <Text style={styles.headerTitle}>Your new plan</Text>
       </View>
 

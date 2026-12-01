@@ -10,8 +10,8 @@ import {
   ActivityIndicator, KeyboardAvoidingView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import BottomSheet from '../components/BottomSheet';
 import { MonthGrid } from '../components/CalendarGrid';
 import { ui } from '../constants/theme';
@@ -82,7 +82,6 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
   });
 
   const savedMode = nav.params.reviewMode === 'saved';
-  useBackHandler(nav, () => nav.navigate(savedMode ? 'PlanPreview' : 'PlanInput'));
 
   // From P2: the AI's draft tasks (or none for "Add manually"), its questions and notice.
   // In saved mode the cards load from the server below.
@@ -224,7 +223,8 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
         setSavedOnce(true);
       }
       await previewPlan(nav.token);
-      nav.navigate('PlanPreview');
+      if (savedMode) nav.backTo('PlanPreview');
+      else nav.navigate('PlanPreview');
     } catch (e: any) {
       if (e?.status === 401) { nav.signOut(); return; }
       const msg: string = e?.message || 'Something went wrong. Please try again.';
@@ -343,13 +343,7 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.headerBtn}
-          onPress={() => nav.navigate(savedMode ? 'PlanPreview' : 'PlanInput')}
-          accessibilityLabel="Back"
-        >
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <Text style={styles.headerTitle}>{savedMode ? 'Edit your tasks' : 'Check your tasks'}</Text>
       </View>
 

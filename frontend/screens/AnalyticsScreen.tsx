@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Animated } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import GlassBackdrop from '../components/GlassBackdrop';
@@ -132,9 +132,7 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
       <GlassBackdrop />
 
       <View style={s.header}>
-        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer} activeOpacity={0.7} accessibilityLabel="Open menu">
-          <Ionicons name="menu" size={24} color={colors.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={s.menuBtn} size={24} color={colors.ink} />
         <Text style={s.title}>Analytics</Text>
         <View style={s.avatar}>
           <Text style={s.avatarText}>{initial}</Text>

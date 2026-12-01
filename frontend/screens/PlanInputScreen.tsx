@@ -9,8 +9,8 @@ import {
   KeyboardAvoidingView, ScrollView, Keyboard,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import { ui } from '../constants/theme';
 import { parseStudyText, MAX_PARSE_TEXT, type ParseResult } from '../api/planner';
 import { hLight } from '../utils/haptics';
@@ -38,7 +38,6 @@ export function reviewParams(result: ParseResult | null): Record<string, string>
 }
 
 export default function PlanInputScreen({ nav }: { nav: NavProps }) {
-  useBackHandler(nav, () => nav.navigate('Planner'));
   const [text,  setText]  = useState('');
   const [busy,  setBusy]  = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,9 +71,7 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => nav.navigate('Planner')} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <Text style={styles.headerTitle}>Plan my study</Text>
       </View>
 

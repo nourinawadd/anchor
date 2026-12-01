@@ -8,16 +8,14 @@ import {
   View, Text, TextInput, TouchableOpacity, Alert,
   StyleSheet, KeyboardAvoidingView, Platform, ScrollView,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch, setTokens } from '../api/client';
 
 const MIN_PASSWORD = 8;
 
 export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
-  useBackHandler(nav, () => nav.navigate('Settings'));
   const { sidePadding } = useResponsive();
   const [current, setCurrent] = useState('');
   const [next,    setNext]    = useState('');
@@ -44,7 +42,7 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
       await setTokens({ accessToken, refreshToken });
       nav.setToken(accessToken);
       Alert.alert('Password changed', 'Your password has been updated. Other devices have been signed out.');
-      nav.navigate('Settings');
+      nav.backTo('Settings');
     } catch (e: any) {
       setError(e.message ?? 'Could not change your password. Try again.');
     } finally {
@@ -57,9 +55,7 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
       <ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: 28 + sidePadding }]} keyboardShouldPersistTaps="handled">
 
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => nav.navigate('Settings')}>
-            <Ionicons name="chevron-back" size={24} color="#313852" />
-          </TouchableOpacity>
+          <HeaderLeft nav={nav} style={styles.backBtn} size={26} color="#313852" />
           <Text style={styles.title}>Change Password</Text>
           <View style={styles.headerSpacer} />
         </View>

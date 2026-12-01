@@ -10,8 +10,8 @@ import {
   KeyboardAvoidingView, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import { ui, courseColor } from '../constants/theme';
 import { askAssistant, type AssistantReply, type AssistantPart } from '../api/assistant';
 import { hLight } from '../utils/haptics';
@@ -43,7 +43,6 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   const courseId = nav.params.courseId;
   const course = categories.find(c => c.id === courseId) ?? null;
   const name = course?.name ?? 'this course';
-  useBackHandler(nav, () => nav.navigate('Course', { courseId: courseId ?? '' }));
 
   const [items,   setItems]   = useState<Item[]>([]);
   const [draft,   setDraft]   = useState('');
@@ -162,13 +161,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.headerBtn}
-          onPress={() => nav.navigate('Course', { courseId: courseId ?? '' })}
-          accessibilityLabel="Back to course"
-        >
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <View style={[styles.headerTile, { backgroundColor: courseColor(courseId, categories) }]}>
           <Text style={styles.headerTileText}>{name.charAt(0).toUpperCase()}</Text>
         </View>

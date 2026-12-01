@@ -10,8 +10,8 @@ import {
   TextInput, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
-import { useBackHandler } from '../utils/useBackHandler';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
 import { ui, courseColor } from '../constants/theme';
@@ -70,10 +70,9 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
 
   // The course was deleted (here or elsewhere): back to the list.
   useEffect(() => {
-    if (!course) nav.navigate('Subjects');
+    if (!course) nav.backTo('Subjects');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course]);
-  useBackHandler(nav, () => nav.navigate('Subjects'));
 
   if (!course) return <View style={styles.screen} />;
 
@@ -137,9 +136,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => nav.navigate('Subjects')} accessibilityLabel="Back to courses">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <View style={styles.headerTitleRow}>
           <View style={[styles.headerTile, { backgroundColor: courseColor(course.id, categories) }]}>
             <Text style={styles.headerTileText}>{course.name.charAt(0).toUpperCase()}</Text>

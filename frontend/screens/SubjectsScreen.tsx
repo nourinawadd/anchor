@@ -9,6 +9,7 @@ import {
   TextInput, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
@@ -99,9 +100,7 @@ export default function SubjectsScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={nav.openDrawer} accessibilityLabel="Open menu">
-          <Ionicons name="menu" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} />
         <Text style={styles.headerTitle}>Subject Assistant</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={openAdd} accessibilityLabel="Add course">
           <Ionicons name="add" size={24} color={ui.color.ink} />

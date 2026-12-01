@@ -1052,7 +1052,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         <View style={styles.topLeft}>
           {/* Minimise: browse the app while the session keeps running. */}
           <TouchableOpacity
-            onPress={() => { hLight(); nav.navigate('Dashboard'); }}
+            onPress={() => { hLight(); if (nav.canGoBack) nav.goBack(); else nav.reset('Dashboard'); }}
             hitSlop={10}
             accessibilityLabel="Minimise session"
           >

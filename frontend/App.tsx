@@ -4,7 +4,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs, isFirstCompletedOfDay, toDateStr } from './store/sessions';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
-import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions } from 'react-native';
+import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
 import { StatusBar } from 'expo-status-bar';
 import { hLight } from './utils/haptics';
@@ -56,13 +56,22 @@ export type ScreenName =
   | 'Planner' | 'PlanInput' | 'PlanReview' | 'PlanPreview' | 'StudyHours';
 
 export type NavParams = Record<string, string>;
+type NavEntry = { screen: ScreenName; params: NavParams };
 export type NavProps = {
+  /** Pushes (resets from the drawer or auth screens; replaces the same screen). */
   navigate:         (screen: ScreenName, params?: NavParams) => void;
+  /** Replaces the top history entry. */
   replace:          (screen: ScreenName, params?: NavParams) => void;
+  /** Clears the history down to just this screen. */
+  reset:            (screen: ScreenName, params?: NavParams) => void;
+  /** Back one entry, restoring that screen's own params. */
+  goBack:           () => void;
+  /** Back to the nearest entry for `screen` (pushes it if there's none). */
+  backTo:           (screen: ScreenName, params?: NavParams) => void;
+  /** There's a screen below this one in the history. */
+  canGoBack:        boolean;
   params:           NavParams;
   openDrawer:       () => void;
-  /** Pushed screens register what their header back button does; the left-edge swipe calls it. */
-  registerBack:     (handler: (() => void) | null) => void;
   sessions:         SessionRecord[];
   addSession:       (s: SessionRecord) => void;
   deleteSession:    (id: string) => void;
@@ -98,10 +107,11 @@ export type { SessionRecord, UserProfile, UserTag };
 const COMING_SOON: ScreenName[] = [];
 const NO_DRAWER:   ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'ForgotPassword', 'ChangePassword', 'OnboardingScreenTime', 'OnboardingCalendar', 'NFCScan', 'ActiveSession', 'SessionComplete'];
 const DARK_STATUS: ScreenName[] = ['Onboarding', 'ActiveSession'];
-// Screens pushed on top of another: they slide in from the right, and slide
-// back out when the user returns to a screen below them. Everything else swaps
-// instantly. Transforms only — animating opacity over a Card breaks its blur.
-const PUSHED: ScreenName[] = ['Course', 'CourseChat', 'PlanInput', 'PlanReview', 'PlanPreview', 'StudyHours', 'NFCSetup', 'ChangePassword', 'CreateSession'];
+// Entering or leaving these resets the history.
+const AUTH: ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'ForgotPassword', 'OnboardingScreenTime', 'OnboardingCalendar'];
+// Dropped from the history when a session starts.
+const SESSION_SETUP: ScreenName[] = ['CreateSession', 'NFCScan', 'SessionComplete', 'ActiveSession'];
+const MAX_STACK = 20;
 const SLIDE_MS = 220;
 
 // TEMP — set to true to always open on the intro onboarding while developing.
@@ -132,30 +142,8 @@ export default function App() {
   const paramsRef      = useRef<NavParams>({});
   const currentRef     = useRef(current);
   useEffect(() => { currentRef.current = current; }, [current]);
-
-  // What the current pushed screen's back button does (see registerBack).
-  const backRef = useRef<(() => void) | null>(null);
-  const registerBack = useCallback((h: (() => void) | null) => { backRef.current = h; }, []);
-
-  // Swipe from the left edge: goes back on a pushed screen, opens the drawer
-  // otherwise. The thin strip on the left claims the gesture only once it's a
-  // clear rightward drag (so vertical scrolls and taps pass straight through
-  // to the screen underneath).
-  const edgeSwipe = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_e, g) =>
-        g.dx > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-      onPanResponderRelease: (_e, g) => {
-        if (g.dx > 45 && g.vx >= 0) {
-          hLight();
-          if (backRef.current) backRef.current();
-          else setDrawerOpen(true);
-        }
-      },
-      onPanResponderTerminationRequest: () => true,
-    }),
-  ).current;
+  const drawerOpenRef  = useRef(drawerOpen);
+  useEffect(() => { drawerOpenRef.current = drawerOpen; }, [drawerOpen]);
 
   // Token persistence lives in api/client (it owns the access+refresh pair and
   // the rotation logic). App only mirrors the access token into state to gate
@@ -171,16 +159,16 @@ export default function App() {
       try {
         if (FORCE_ONBOARDING) {
           await AsyncStorage.removeItem(INTRO_ONBOARDING_KEY).catch(() => {});
-          setCurrent('Onboarding');
+          reset('Onboarding');
           return;
         }
         const { accessToken } = await loadTokens();
         if (accessToken) {
           setTokenState(accessToken);
-          setCurrent('Dashboard');
+          reset('Dashboard');
         } else {
           const seen = await AsyncStorage.getItem(INTRO_ONBOARDING_KEY);
-          if (!seen) setCurrent('Onboarding');
+          if (!seen) reset('Onboarding');
         }
       } catch (e) {
         console.error(e);
@@ -188,6 +176,7 @@ export default function App() {
         setHydrated(true);
       }
     })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const addSession = useCallback(
@@ -203,91 +192,183 @@ export default function App() {
     [],
   );
 
-  // Horizontal offset of the screen layer, for the push/back slides.
-  const slideX   = useRef(new Animated.Value(0)).current;
-  // Screens the user came through to reach a pushed screen (bottom first), so
-  // navigating to one of them is a "back".
-  const stackRef = useRef<ScreenName[]>([]);
+  // ── Navigation history ──
+  // A stack of { screen, params } entries, bottom first. Each entry keeps its
+  // own params snapshot, so going back restores exactly what that screen had
+  // (a later screen's params never leak back into it).
+  const slideX   = useRef(new Animated.Value(0)).current;   // screen layer offset, for push/back slides
+  const stackRef = useRef<NavEntry[]>([{ screen: 'SignUp', params: {} }]);
+  const [canGoBack, setCanGoBack] = useState(false);
   const navSeq   = useRef(0);
 
-  const navigate = useCallback((screen: ScreenName, p?: NavParams) => {
+  // Params for a new entry: the current params merged with the ones passed,
+  // minus keys that must not carry over.
+  const paramsFor = (screen: ScreenName, p?: NavParams): NavParams => {
+    // Params merge across navigations, so stale resume keys from an earlier
+    // resumed session would make a brand-new session adopt the old session
+    // id. Drop them on every ActiveSession entry unless explicitly passed.
+    // Same for breakPlan: a plan from an earlier session must never carry
+    // into a new session that has no breaks. It's cleared when setting up a
+    // session and when entering it (CreateSession / NFCScan pass it again).
+    const prev = paramsRef.current;
+    let base = prev;
+    // Same for planBlockId / riskPredictionId (they'd link a later session to
+    // the wrong block or prediction), and for Create Session's pre-fill keys,
+    // which only survive the round trip to NFC setup / NFC scan and back.
+    if (screen === 'ActiveSession') {
+      const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, planBlockId, riskPredictionId, ...rest } = prev;
+      base = rest;
+    } else if (screen === 'CreateSession') {
+      const { breakPlan, ...rest } = prev;
+      const from = currentRef.current;
+      if (from === 'NFCSetup' || from === 'NFCScan') base = rest;
+      else {
+        const { categoryId, customName, minutes, planBlockId, planTime, prefillFrom, ...clean } = rest;
+        base = clean;
+      }
+    }
+    return p ? { ...base, ...p } : base;
+  };
+
+  // Puts the top of `stack` on screen.
+  const show = useCallback((stack: NavEntry[]) => {
+    let s = stack;
+    const top = s[s.length - 1];
+    // An ended session is dropped as we leave it — that unmounts its screen,
+    // which runs its usual cleanup (shield, alert, Live Activity) — and so is
+    // its entry, so back never returns to a finished session.
+    if (endingRef.current && top.screen !== 'ActiveSession') {
+      endingRef.current      = false;
+      liveSessionRef.current = null;
+      setLiveSession(null);
+      setLiveInfo(null);
+      s = s.filter(e => e.screen !== 'ActiveSession');
+    }
+    // Entering ActiveSession with no session running starts one with a frozen
+    // copy of the params; with one running, it just brings it back on screen.
+    if (top.screen === 'ActiveSession' && !liveSessionRef.current) {
+      const ls = { key: Date.now(), params: top.params };
+      liveSessionRef.current = ls;
+      setLiveSession(ls);
+    }
+    s = s.slice(-MAX_STACK);
+    stackRef.current   = s;
+    paramsRef.current  = top.params;
+    currentRef.current = top.screen;   // before the re-render, for back-to-back navigates
+    setParams(top.params);
+    setCurrent(top.screen);
+    setCanGoBack(s.length > 1);
+    setDrawerOpen(false);
+  }, []);
+
+  // 'push' slides the new screen in from the right, 'back' slides the current
+  // one out to the right; 'swap' (drawer, resets, replace) is instant.
+  // Transforms only — animating opacity over a Card breaks its blur.
+  const transition = useCallback((stack: NavEntry[], kind: 'push' | 'back' | 'swap') => {
     const seq = ++navSeq.current;
     slideX.stopAnimation();
-    const commit = () => {
-      // Params merge across navigations, so stale resume keys from an earlier
-      // resumed session would make a brand-new session adopt the old session
-      // id. Drop them on every ActiveSession entry unless explicitly passed.
-      // Same for breakPlan: a plan from an earlier session must never carry
-      // into a new session that has no breaks. It's cleared when setting up a
-      // session and when entering it (CreateSession / NFCScan pass it again).
-      const prev = paramsRef.current;
-      let base = prev;
-      // Same for planBlockId / riskPredictionId (they'd link a later session to
-      // the wrong block or prediction), and for Create Session's pre-fill keys,
-      // which only survive the round trip to NFC setup / NFC scan and back.
-      if (screen === 'ActiveSession') {
-        const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, planBlockId, riskPredictionId, ...rest } = prev;
-        base = rest;
-      } else if (screen === 'CreateSession') {
-        const { breakPlan, ...rest } = prev;
-        const from = currentRef.current;
-        if (from === 'NFCSetup' || from === 'NFCScan') base = rest;
-        else {
-          const { categoryId, customName, minutes, planBlockId, planTime, prefillFrom, ...clean } = rest;
-          base = clean;
-        }
-      }
-      const next = p ? { ...base, ...p } : base;
-      paramsRef.current = next;
-      setParams(next);
-
-      // An ended session is dropped as we leave it — that unmounts its screen,
-      // which runs its usual cleanup (shield, alert, Live Activity).
-      if (endingRef.current && screen !== 'ActiveSession') {
-        endingRef.current      = false;
-        liveSessionRef.current = null;
-        setLiveSession(null);
-        setLiveInfo(null);
-      }
-      // Entering ActiveSession with no session running starts one with a frozen
-      // copy of the params; with one running, it just brings it back on screen.
-      if (screen === 'ActiveSession' && !liveSessionRef.current) {
-        const ls = { key: Date.now(), params: next };
-        liveSessionRef.current = ls;
-        setLiveSession(ls);
-      }
-      backRef.current    = null;     // the next screen registers its own
-      currentRef.current = screen;   // before the re-render, for back-to-back navigates
-      setCurrent(screen);
-      setDrawerOpen(false);
-    };
-
+    stackRef.current = stack;   // right away, so a second back pops the next entry
     const width = Dimensions.get('window').width;
-    const from  = currentRef.current;
-    const stack = stackRef.current;
-    const below = stack.lastIndexOf(screen);
-
-    if (screen !== from && below >= 0 && below < stack.length - 1) {
-      // Back: slide the pushed screen out to the right, then show the one below.
-      stackRef.current = stack.slice(0, below + 1);
+    if (kind === 'back') {
       Animated.timing(slideX, { toValue: width, duration: SLIDE_MS, useNativeDriver: true }).start(() => {
-        if (seq !== navSeq.current) return;   // superseded by a newer navigate
-        commit();
+        if (seq !== navSeq.current) return;   // superseded by a newer navigation
+        show(stack);
         slideX.setValue(0);
       });
-    } else if (screen !== from && PUSHED.includes(screen)) {
-      // Push: show it right away, sliding in from the right.
-      stackRef.current = stack[stack.length - 1] === from ? [...stack, screen] : [from, screen];
+    } else if (kind === 'push') {
       slideX.setValue(width);
-      commit();
+      show(stack);
       Animated.timing(slideX, { toValue: 0, duration: SLIDE_MS, useNativeDriver: true }).start();
     } else {
-      // Drawer and flow screens swap instantly (the drawer slides shut over it).
-      if (screen !== from) stackRef.current = [screen];
       slideX.setValue(0);
-      commit();
+      show(stack);
     }
-  }, [slideX]);
+  }, [slideX, show]);
+
+  /**
+   * Opening from the Drawer ({ from: 'drawer' }) and entering or leaving the
+   * auth / onboarding screens reset the history; navigating to the screen
+   * already on top replaces it; anything else pushes.
+   */
+  const navigate = useCallback((screen: ScreenName, p?: NavParams) => {
+    const stack = stackRef.current;
+    const from  = currentRef.current;
+    const entry = { screen, params: paramsFor(screen, p) };
+    if (p?.from === 'drawer' || AUTH.includes(screen) || AUTH.includes(from)) {
+      transition([entry], 'swap');
+    } else if (screen === from) {
+      transition([...stack.slice(0, -1), entry], 'swap');
+    } else {
+      // A session that starts drops its setup screens (and a previous
+      // summary, or an older entry for the session) from the history.
+      const base = screen === 'ActiveSession'
+        ? stack.filter(e => !SESSION_SETUP.includes(e.screen))
+        : stack;
+      transition([...base, entry], 'push');
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transition]);
+
+  const replace = useCallback((screen: ScreenName, p?: NavParams) => {
+    transition([...stackRef.current.slice(0, -1), { screen, params: paramsFor(screen, p) }], 'swap');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transition]);
+
+  const reset = useCallback((screen: ScreenName, p?: NavParams) => {
+    transition([{ screen, params: paramsFor(screen, p) }], 'swap');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transition]);
+
+  // Pop one entry and restore the one below with its own params snapshot.
+  const goBack = useCallback(() => {
+    const stack = stackRef.current;
+    if (stack.length <= 1) return;
+    transition(stack.slice(0, -1), 'back');
+  }, [transition]);
+
+  // Back to the nearest `screen` in the history (a flow's finish, e.g. a saved
+  // plan returning to the Planner), with `p` merged into its params; pushes it
+  // if it isn't there.
+  const backTo = useCallback((screen: ScreenName, p?: NavParams) => {
+    const stack = stackRef.current;
+    const i = stack.map(e => e.screen).lastIndexOf(screen);
+    if (i < 0 || i === stack.length - 1) { navigate(screen, p); return; }
+    const target = stack[i];
+    transition([...stack.slice(0, i), { screen, params: p ? { ...target.params, ...p } : target.params }], 'back');
+  }, [navigate, transition]);
+
+  // Swipe from the left edge: back when there's history, otherwise opens the
+  // drawer. The thin strip on the left claims the gesture only once it's a
+  // clear rightward drag (so vertical scrolls and taps pass straight through
+  // to the screen underneath).
+  const edgeSwipe = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_e, g) =>
+        g.dx > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      onPanResponderRelease: (_e, g) => {
+        if (g.dx > 45 && g.vx >= 0) {
+          hLight();
+          if (stackRef.current.length > 1) goBack();
+          else setDrawerOpen(true);
+        }
+      },
+      onPanResponderTerminationRequest: () => true,
+    }),
+  ).current;
+
+  // Android hardware back: closes the drawer if it's open, then the same as
+  // the edge swipe. On a screen with neither (sign-in, onboarding) the system
+  // handles it.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (drawerOpenRef.current) { setDrawerOpen(false); return true; }
+      if (stackRef.current.length > 1) { goBack(); return true; }
+      if (!NO_DRAWER.includes(currentRef.current)) { setDrawerOpen(true); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  }, [goBack]);
 
   const signOut = useCallback(() => {
     unregisterPush().catch(console.error);   // drop this device's push token (uses current token)
@@ -306,8 +387,8 @@ export default function App() {
     setLiveInfo(null);
     setDrawerOpen(false);
     clearApiCache();
-    navigate('Login');
-  }, [navigate]);
+    reset('Login');
+  }, [reset]);
 
   // From the Sign Out buttons: never sign out from under a running session,
   // which would leave apps blocked.
@@ -348,10 +429,10 @@ export default function App() {
         if (currentRef.current !== 'ActiveSession') navigate('ActiveSession');
         return;
       }
-      navigate('Dashboard');
+      reset('Dashboard');
     });
     return () => sub?.remove?.();
-  }, [navigate]);
+  }, [navigate, reset]);
 
   // The streak the server computes (Statistics.computeStreak, in the user's
   // timezone, over every day): the same number /end returns to SessionComplete.
@@ -601,10 +682,13 @@ export default function App() {
 
   const nav: NavProps = {
     navigate,
-    replace:          navigate,
+    replace,
+    reset,
+    goBack,
+    backTo,
+    canGoBack,
     params,
     openDrawer:       () => setDrawerOpen(true),
-    registerBack,
     sessions,
     addSession,
     deleteSession,
@@ -668,7 +752,7 @@ export default function App() {
         {COMING_SOON.includes(current) && <ComingSoonScreen nav={nav} screen={current} />}
       </Animated.View>
 
-      {(!NO_DRAWER.includes(current) || PUSHED.includes(current)) && !drawerOpen && (
+      {(canGoBack || !NO_DRAWER.includes(current)) && !drawerOpen && (
         <View
           {...edgeSwipe.panHandlers}
           style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 24 }}
