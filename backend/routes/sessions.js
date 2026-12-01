@@ -12,7 +12,7 @@ import { invalidateSuggestion } from '../services/aiSuggestionService.js';
 import { assertStartableBlock, linkSessionToBlock, onPlannedSessionEnded } from '../services/planner/planService.js';
 import { linkPredictionToSession } from '../services/focusRisk/service.js';
 import { sendPush } from '../utils/push.js';
-import { resolveTimezone, isValidTimezone, localDayOf, diffDays } from '../utils/datetime.js';
+import { resolveTimezone, isValidTimezone, localDayOf, diffDays, userTodayStr } from '../utils/datetime.js';
 import {
   FOCUS_EVENT, CLIENT_LOGGABLE_EVENTS, normalizeEventMetadata,
 } from '../constants/focusEvents.js';
@@ -561,6 +561,39 @@ router.get('/:id/logs', asyncHandler(async (req, res) => {
     .find({ sessionId: req.params.id, userId: req.user._id })
     .sort({ timestamp: 1 });
   res.json(logs);
+}));
+
+// ─── DELETE /api/sessions ─────────────────────────────────────────────────────
+// Deletes every finished (COMPLETED / ABANDONED) session of the user in one
+// request, with their focus logs, then rebuilds the stats of each affected
+// day and the streak once. A running or not-yet-started session is never
+// touched. The body must be { confirm: 'DELETE_ALL' }, so a stray call can't
+// wipe a history.
+const FINISHED = ['COMPLETED', 'ABANDONED'];
+
+router.delete('/', asyncHandler(async (req, res) => {
+  if (req.body?.confirm !== 'DELETE_ALL') {
+    throw badRequest("Send { confirm: 'DELETE_ALL' } to delete all finished sessions");
+  }
+
+  const userId = req.user._id;
+  const filter = { userId, status: { $in: FINISHED } };
+  const sessions = await Session.find(filter, { _id: 1, dateStr: 1 }).lean();
+  if (sessions.length === 0) return res.json({ deleted: 0 });
+
+  const ids = sessions.map(s => s._id);
+  await Session.deleteMany({ userId, _id: { $in: ids } });
+  await FocusLog.deleteMany({ sessionId: { $in: ids } });
+
+  const tz = resolveTimezone(req.user);
+  const days = [...new Set(sessions.map(s => s.dateStr).filter(Boolean))];
+  for (const day of days) await Statistics.rebuildForDay(userId, day, tz);
+  const { current, longest } = await Statistics.computeStreak(userId, tz);
+  await Statistics.setStreak(userId, userTodayStr(tz), current, longest);
+
+  invalidateSuggestion(userId);
+
+  res.json({ deleted: sessions.length, streak: current, longestStreak: longest });
 }));
 
 // ─── DELETE /api/sessions/:id ─────────────────────────────────────────────────

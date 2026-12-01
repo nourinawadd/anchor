@@ -118,6 +118,43 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     }
   };
 
+  // Delete every finished session in one request (DELETE /sessions). A
+  // running session is kept; the server rebuilds stats and the streak.
+  const [wiping, setWiping] = useState(false);
+  const deleteAllSessions = () => {
+    if (wiping) return;
+    hLight();
+    Alert.alert(
+      'Delete all sessions?',
+      'Every completed and abandoned session is removed, with its stats. Your streak starts again. A session that is running now is kept. This can\'t be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete all', style: 'destructive', onPress: async () => {
+            setWiping(true);
+            try {
+              const res = await apiFetch<{ deleted: number }>('/sessions', token, {
+                method: 'DELETE',
+                body: JSON.stringify({ confirm: 'DELETE_ALL' }),
+              });
+              nav.refreshSessions();   // Dashboard, Calendar and the streak
+              Alert.alert(
+                res.deleted === 0 ? 'Nothing to delete' : 'Sessions deleted',
+                res.deleted === 0
+                  ? 'You have no finished sessions.'
+                  : `${res.deleted} session${res.deleted === 1 ? '' : 's'} deleted.`,
+              );
+            } catch (e: any) {
+              Alert.alert("Couldn't delete your sessions", e?.message || 'Please try again.');
+            } finally {
+              setWiping(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
   // Row values
   const sessionDefaults = `${user.preferredDuration} min · ${user.pomodoroEnabled ? 'Pomodoro' : 'Countdown'}`;
   const tagCount = nav.userTags.length;
@@ -211,6 +248,13 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
         {/* 5. Sign out / delete */}
         <SettingsSection>
           <SettingsRow label="Sign out" labelStyle={s.signOut} onPress={nav.requestSignOut} chevron={false} />
+          <SettingsRow
+            label="Delete all sessions"
+            labelStyle={s.deleteLabel}
+            onPress={deleteAllSessions}
+            chevron={false}
+            right={wiping ? <ActivityIndicator size="small" color={C.textMuted} /> : undefined}
+          />
           <SettingsRow
             label="Delete account"
             labelStyle={s.deleteLabel}

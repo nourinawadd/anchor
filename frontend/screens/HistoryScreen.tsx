@@ -125,8 +125,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const [openRow,    setOpenRow]    = useState<string | null>(null);   // the one row showing Delete
   const [collapsing, setCollapsing] = useState<string | null>(null);   // the row shrinking away
   const [hidden,     setHidden]     = useState<string[]>([]);          // deleted (pending or done): not shown
-  const [undoFor,    setUndoFor]    = useState<SessionRecord | null>(null);   // the toast
-  const pending    = useRef<{ s: SessionRecord; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const [undoFor,    setUndoFor]    = useState<SessionRecord[] | null>(null);   // the toast
+  const pending    = useRef<{ list: SessionRecord[]; timer: ReturnType<typeof setTimeout> } | null>(null);
   const rowTouch   = useRef<string | null>(null);   // session row the current touch started on
   const openRowRef = useRef(openRow);
   openRowRef.current = openRow;
@@ -309,10 +309,16 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
 
   const onCollapsed = (s: SessionRecord) => {
     setCollapsing(null);
+    hideForUndo([s]);
+  };
+
+  // Hide these sessions and show the undo toast; deleted when it runs out.
+  const hideForUndo = (list: SessionRecord[]) => {
     commitRef.current();   // a previous pending delete goes through now
-    setHidden(h => [...h, s.id]);
-    pending.current = { s, timer: setTimeout(() => commitRef.current(), 4000) };
-    setUndoFor(s);
+    const ids = list.map(s => s.id);
+    setHidden(h => [...h, ...ids]);
+    pending.current = { list, timer: setTimeout(() => commitRef.current(), 4000) };
+    setUndoFor(list);
   };
 
   const undoDelete = () => {
@@ -321,32 +327,67 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     hSelection();
     clearTimeout(p.timer);
     pending.current = null;
-    setHidden(h => h.filter(id => id !== p.s.id));
+    const ids = new Set(p.list.map(s => s.id));
+    setHidden(h => h.filter(id => !ids.has(id)));
     setUndoFor(null);
   };
 
   // Runs from a timer (and on leaving the screen), so it's read through a ref
-  // to always use the latest props.
+  // to always use the latest props. There's no bulk endpoint, so a batch is
+  // one DELETE per session; the ones that fail come back.
   const commitRef = useRef<() => void>(() => {});
   commitRef.current = () => {
     const p = pending.current;
     if (!p) return;
     clearTimeout(p.timer);
     pending.current = null;
-    const s = p.s;
-    setUndoFor(u => (u?.id === s.id ? null : u));
-    nav.deleteSession(s.id);
-    apiFetch(`/sessions/${s.id}`, nav.token, { method: 'DELETE' })
-      .then(() => {
-        setFeed(f => (f ? { ...f, sessions: f.sessions.filter(x => x.id !== s.id) } : f));
+    const list = p.list;
+    setUndoFor(u => (u === list ? null : u));
+    list.forEach(s => nav.deleteSession(s.id));
+    Promise.allSettled(list.map(s => apiFetch(`/sessions/${s.id}`, nav.token, { method: 'DELETE' })))
+      .then(results => {
+        const failed = list.filter((_, i) => results[i].status === 'rejected');
+        const done   = new Set(list.filter((_, i) => results[i].status === 'fulfilled').map(s => s.id));
+        setFeed(f => (f ? { ...f, sessions: f.sessions.filter(x => !done.has(x.id)) } : f));
+        if (failed.length > 0) {
+          const back = new Set(failed.map(s => s.id));
+          failed.forEach(s => nav.addSession(s));
+          setHidden(h => h.filter(id => !back.has(id)));
+          const first = results.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined;
+          Alert.alert(
+            failed.length === 1 && list.length === 1
+              ? "Couldn't delete the session"
+              : `Couldn't delete ${failed.length} of ${list.length} sessions`,
+            first?.reason?.message || 'Please try again.',
+          );
+        }
         nav.refreshSessions();   // Dashboard's streak and goal
-      })
-      .catch((e: any) => {
-        nav.addSession(s);
-        setHidden(h => h.filter(id => id !== s.id));
-        nav.refreshSessions();
-        Alert.alert("Couldn't delete the session", e?.message || 'Please try again.');
       });
+  };
+
+  // ── Delete every finished session in view (the trash button) ──
+  // Completed and abandoned sessions of the day / week / month shown (or of
+  // the tapped day), never the live one. Confirmed first, then the same
+  // hide-with-undo flow as a swipe.
+  const deletableInView = sections.flatMap(sec =>
+    sec.rows.flatMap(r => (r.type === 'done' && r.session.status !== 'ACTIVE' ? [r.session] : [])));
+  const viewName =
+    view === 'day' || picked ? 'this day'
+    : view === 'week' ? 'this week'
+    : 'this month';
+  const confirmDeleteAll = () => {
+    const list = deletableInView;
+    if (list.length === 0) return;
+    hLight();
+    setOpenRow(null);
+    Alert.alert(
+      `Delete ${list.length} session${list.length === 1 ? '' : 's'}?`,
+      `All completed and abandoned sessions from ${viewName} will be removed. Your stats and streak are recalculated.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => hideForUndo(list) },
+      ],
+    );
   };
   // Leaving the screen doesn't cancel a delete the user didn't undo.
   useEffect(() => () => commitRef.current(), []);
@@ -519,10 +560,23 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     <View style={styles.screen}>
       <View style={styles.header}>
         <HeaderLeft nav={nav} style={styles.headerBtn} />
-        <Text style={styles.headerTitle}>Calendar</Text>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => { hLight(); setAddOpen(true); }} accessibilityLabel="Add quiz, exam or assignment">
-          <Ionicons name="add" size={24} color={ui.color.ink} />
-        </TouchableOpacity>
+        {/* Centred on the screen, whatever sits left and right of it. */}
+        <View style={styles.headerTitleWrap} pointerEvents="none">
+          <Text style={styles.headerTitle}>Calendar</Text>
+        </View>
+        <View style={styles.headerRight}>
+          <TouchableOpacity
+            style={[styles.headerBtn, deletableInView.length === 0 && styles.headerBtnOff]}
+            onPress={confirmDeleteAll}
+            disabled={deletableInView.length === 0}
+            accessibilityLabel={`Delete all finished sessions from ${viewName}`}
+          >
+            <Ionicons name="trash-outline" size={21} color={ui.color.ink} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.headerBtn} onPress={() => { hLight(); setAddOpen(true); }} accessibilityLabel="Add quiz, exam or assignment">
+            <Ionicons name="add" size={24} color={ui.color.ink} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={[styles.segment, { marginHorizontal: ui.space.l3 + sidePadding }]}>
@@ -599,7 +653,9 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       {undoFor && (
         // Above the floating session pill when a session is running.
         <View style={[styles.toast, { bottom: (Platform.OS === 'ios' ? 34 : 20) + (nav.hasLiveSession ? 64 : 0) }]}>
-          <Text style={styles.toastText}>Session deleted</Text>
+          <Text style={styles.toastText}>
+            {undoFor.length === 1 ? 'Session deleted' : `${undoFor.length} sessions deleted`}
+          </Text>
           <Text style={styles.toastSep}>·</Text>
           <TouchableOpacity onPress={undoDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Undo delete">
             <Text style={styles.toastUndo}>Undo</Text>
@@ -633,6 +689,12 @@ const styles = StyleSheet.create({
   },
   headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...ui.type.title, color: C.ink },
+  headerTitleWrap: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, top: Platform.OS === 'ios' ? 50 : 30,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  headerRight:  { flexDirection: 'row', alignItems: 'center' },
+  headerBtnOff: { opacity: 0.35 },
 
   // Day / Week / Month: #E1E4EA track (radius 12, 3-px padding), white active segment.
   segment: {
