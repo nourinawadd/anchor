@@ -13,6 +13,7 @@ import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import AddToCalendarSheet from '../components/AddToCalendarSheet';
+import SwipeToDelete from '../components/SwipeToDelete';
 import { WeekdayHeader, DayRow, MonthGrid, CalendarLegend, type DayMarks } from '../components/CalendarGrid';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -99,18 +100,29 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, nav.token]);
 
+  // ── Swipe-to-delete state (session rows) ──
+  const [openRow,    setOpenRow]    = useState<string | null>(null);   // the one row showing Delete
+  const [collapsing, setCollapsing] = useState<string | null>(null);   // the row shrinking away
+  const [hidden,     setHidden]     = useState<string[]>([]);          // deleted (pending or done): not shown
+  const [undoFor,    setUndoFor]    = useState<SessionRecord | null>(null);   // the toast
+  const pending    = useRef<{ s: SessionRecord; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const rowTouch   = useRef<string | null>(null);   // session row the current touch started on
+  const openRowRef = useRef(openRow);
+  openRowRef.current = openRow;
+
   // Until the new range arrives, the previous feed may cover other days:
-  // show only what falls inside the range on screen.
+  // show only what falls inside the range on screen. Deleted sessions are
+  // left out (also from the done fill and the counts).
   const shown = useMemo<Feed | null>(() => {
     if (!feed) return null;
     const inRange = (d: string) => d >= from && d <= to;
     return {
       ...feed,
-      sessions:  feed.sessions.filter(s => inRange(s.dateStr)),
+      sessions:  feed.sessions.filter(s => inRange(s.dateStr) && !hidden.includes(s.id)),
       deadlines: feed.deadlines.filter(t => inRange(t.deadline)),
       blocks:    feed.blocks.filter(b => inRange(b.dateStr)),
     };
-  }, [feed, from, to]);
+  }, [feed, from, to, hidden]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -226,10 +238,15 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   // day cell under the finger keeps it. Vertical drags still scroll.
   const isHorizontal = (g: { x0: number; dx: number; dy: number }) =>
     g.x0 > 24 && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6;
+  // A left drag that starts on a session row is the row's swipe-to-delete,
+  // and so is any drag on the row that's open; a right drag on a closed row
+  // still moves the range.
+  const rowOwns = (g: { dx: number }) =>
+    rowTouch.current !== null && (g.dx < 0 || rowTouch.current === openRowRef.current);
   const swipe = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_e, g) => isHorizontal(g),
-      onMoveShouldSetPanResponder: (_e, g) => isHorizontal(g),
+      onMoveShouldSetPanResponderCapture: (_e, g) => !rowOwns(g) && isHorizontal(g),
+      onMoveShouldSetPanResponder: (_e, g) => !rowOwns(g) && isHorizontal(g),
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_e, g) => { if (!sliding.current) slideX.setValue(g.dx * 0.35); },
       onPanResponderRelease: (_e, g) => {
@@ -256,18 +273,60 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       },
     ]);
 
-  const deleteSession = (s: SessionRecord) =>
-    Alert.alert('Delete Session', 'Remove this session from history?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete', style: 'destructive', onPress: () => {
-          nav.deleteSession(s.id);
-          setFeed(f => (f ? { ...f, sessions: f.sessions.filter(x => x.id !== s.id) } : f));
-          apiFetch(`/sessions/${s.id}`, nav.token, { method: 'DELETE' })
-            .catch(() => { nav.addSession(s); load(); });
-        },
-      },
-    ]);
+  // ── Delete a session, with undo ──
+  // Swipe, the Delete button or a long-press collapse the row; the session is
+  // then hidden and "Session deleted · Undo" shows for 4 s. Only when that
+  // runs out is it really deleted (the backend recalculates stats and streak).
+  const requestDelete = (s: SessionRecord) => {
+    if (s.status === 'ACTIVE' || collapsing) return;   // never the live session
+    hLight();
+    setOpenRow(null);
+    setCollapsing(s.id);
+  };
+
+  const onCollapsed = (s: SessionRecord) => {
+    setCollapsing(null);
+    commitRef.current();   // a previous pending delete goes through now
+    setHidden(h => [...h, s.id]);
+    pending.current = { s, timer: setTimeout(() => commitRef.current(), 4000) };
+    setUndoFor(s);
+  };
+
+  const undoDelete = () => {
+    const p = pending.current;
+    if (!p) return;
+    hSelection();
+    clearTimeout(p.timer);
+    pending.current = null;
+    setHidden(h => h.filter(id => id !== p.s.id));
+    setUndoFor(null);
+  };
+
+  // Runs from a timer (and on leaving the screen), so it's read through a ref
+  // to always use the latest props.
+  const commitRef = useRef<() => void>(() => {});
+  commitRef.current = () => {
+    const p = pending.current;
+    if (!p) return;
+    clearTimeout(p.timer);
+    pending.current = null;
+    const s = p.s;
+    setUndoFor(u => (u?.id === s.id ? null : u));
+    nav.deleteSession(s.id);
+    apiFetch(`/sessions/${s.id}`, nav.token, { method: 'DELETE' })
+      .then(() => {
+        setFeed(f => (f ? { ...f, sessions: f.sessions.filter(x => x.id !== s.id) } : f));
+        nav.refreshSessions();   // Dashboard's streak and goal
+      })
+      .catch((e: any) => {
+        nav.addSession(s);
+        setHidden(h => h.filter(id => id !== s.id));
+        nav.refreshSessions();
+        Alert.alert("Couldn't delete the session", e?.message || 'Please try again.');
+      });
+  };
+  // Leaving the screen doesn't cancel a delete the user didn't undo.
+  useEffect(() => () => commitRef.current(), []);
 
   // Start a planned block: Create Session prefilled (docs/planner-frontend.md §3.6).
   const startBlock = (b: PlanBlock) => {
@@ -340,13 +399,13 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     const live = s.status === 'ACTIVE';
     const scored = s.completed && s.focusScore !== null;
     const breaks = s.breaksTaken > 0 ? ` · ${s.breaksTaken} break${s.breaksTaken === 1 ? '' : 's'}` : '';
-    return (
+    const row = (
       <TouchableOpacity
-        key={r.key}
+        key={live ? r.key : undefined}
         style={[styles.row, styles.rowDone]}
-        onLongPress={live ? undefined : () => deleteSession(s)}
+        onLongPress={live ? undefined : () => requestDelete(s)}
         activeOpacity={0.85}
-        accessibilityHint={live ? undefined : 'Long-press to delete'}
+        accessibilityHint={live ? undefined : 'Swipe left or long-press to delete'}
       >
         <View style={styles.rowText}>
           <View style={styles.rowTitleLine}>
@@ -367,6 +426,22 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
           <View style={styles.pillOutline}><Text style={styles.pillOutlineText}>Abandoned</Text></View>
         )}
       </TouchableOpacity>
+    );
+    // The live, in-progress session can't be deleted.
+    if (live) return row;
+    return (
+      <SwipeToDelete
+        key={r.key}
+        open={openRow === s.id}
+        onOpenChange={o => setOpenRow(cur => (o ? s.id : cur === s.id ? null : cur))}
+        collapsing={collapsing === s.id}
+        onRequestDelete={() => requestDelete(s)}
+        onCollapsed={() => onCollapsed(s)}
+        onTouchStart={() => { rowTouch.current = s.id; }}
+        radius={ui.radius.xl}
+      >
+        {row}
+      </SwipeToDelete>
     );
   };
 
@@ -423,11 +498,20 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         ))}
       </View>
 
-      <Animated.View style={styles.swipeArea} {...swipe.panHandlers}>
+      <Animated.View
+        style={styles.swipeArea}
+        {...swipe.panHandlers}
+        // A row's onTouchStart runs first (touches bubble up), so a touch
+        // anywhere but the open row closes it.
+        onTouchStart={() => { if (openRowRef.current && rowTouch.current !== openRowRef.current) setOpenRow(null); }}
+        onTouchEnd={() => { rowTouch.current = null; }}
+        onTouchCancel={() => { rowTouch.current = null; }}
+      >
       <Animated.View style={[styles.swipeArea, { transform: [{ translateX: slideX }] }]}>
       <ScrollView
         contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
         showsVerticalScrollIndicator={false}
+        onScrollBeginDrag={() => setOpenRow(null)}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />}
       >
         {calendarCard}
@@ -471,6 +555,17 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       </ScrollView>
       </Animated.View>
       </Animated.View>
+
+      {undoFor && (
+        // Above the floating session pill when a session is running.
+        <View style={[styles.toast, { bottom: (Platform.OS === 'ios' ? 34 : 20) + (nav.hasLiveSession ? 64 : 0) }]}>
+          <Text style={styles.toastText}>Session deleted</Text>
+          <Text style={styles.toastSep}>·</Text>
+          <TouchableOpacity onPress={undoDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Undo delete">
+            <Text style={styles.toastUndo}>Undo</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <AddToCalendarSheet
         visible={addOpen}
@@ -567,4 +662,15 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
   },
   emptyText: { ...ui.type.bodySm, color: C.textMuted, textAlign: 'center' },
+
+  // "Session deleted · Undo"
+  toast: {
+    position: 'absolute', alignSelf: 'center',
+    flexDirection: 'row', alignItems: 'center', gap: ui.space.md,
+    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xxl,
+    borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
+  },
+  toastText: { fontSize: 13, fontWeight: '600', color: C.onDark },
+  toastSep:  { fontSize: 13, color: C.onDark, opacity: 0.6 },
+  toastUndo: { fontSize: 13, fontWeight: '700', color: C.onDark, textDecorationLine: 'underline' },
 });
