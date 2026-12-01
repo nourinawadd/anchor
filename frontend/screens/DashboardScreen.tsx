@@ -4,7 +4,6 @@ import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
-import GlassBackdrop from '../components/GlassBackdrop';
 import SectionLabel from '../components/SectionLabel';
 import { colors, spacing, fontSize, radii, ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -145,7 +144,6 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
 
   return (
     <View style={styles.root}>
-      <GlassBackdrop />
       <ScrollView style={styles.screen} contentContainerStyle={[styles.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
 
       {/* ── Header ────────────────────────────────────────────────────────── */}
@@ -241,7 +239,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
 
 
 const styles = StyleSheet.create({
-  root:       { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: 'transparent' },
   screen:     { flex: 1, backgroundColor: 'transparent' },
   container:  { padding: spacing.xl, paddingTop: Platform.OS === 'ios' ? 78 : 58, paddingBottom: 52 },
 

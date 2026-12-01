@@ -102,7 +102,7 @@ export default function NotificationSettingsScreen({ nav }: { nav: NavProps }) {
 }
 
 const s = StyleSheet.create({
-  root:      { flex: 1, backgroundColor: ui.color.ground },
+  root:      { flex: 1, backgroundColor: 'transparent' },
   container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 48, gap: ui.space.lg },
   header:    { flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, marginBottom: ui.space.lg },
   headerBtn: { width: 40, height: 40, justifyContent: 'center' },

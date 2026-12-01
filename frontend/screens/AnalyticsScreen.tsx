@@ -3,7 +3,6 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Animate
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
-import GlassBackdrop from '../components/GlassBackdrop';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { cachedFetch, peekCached } from '../api/client';
@@ -129,7 +128,6 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
 
   return (
     <View style={s.screen}>
-      <GlassBackdrop />
 
       <View style={s.header}>
         <HeaderLeft nav={nav} style={s.menuBtn} size={24} color={colors.ink} />
@@ -233,7 +231,7 @@ const bc = StyleSheet.create({
 });
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1, backgroundColor: 'transparent' },
 
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

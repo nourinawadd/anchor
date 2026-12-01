@@ -957,7 +957,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
 }
 
 const styles = StyleSheet.create({
-  screen:  { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1, backgroundColor: 'transparent' },
   header:  {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: spacing.xl,

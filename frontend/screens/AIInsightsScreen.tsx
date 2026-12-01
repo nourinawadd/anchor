@@ -367,7 +367,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  screen:      { flex: 1, backgroundColor: C.ground },
+  screen: { flex: 1, backgroundColor: 'transparent' },
   container:   { paddingTop: 0, paddingBottom: 120, gap: ui.space.xl },
   loadingFill: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   loadingText: { ...ui.type.bodySm, marginTop: ui.space.md, color: C.textMuted },

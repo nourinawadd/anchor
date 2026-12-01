@@ -37,6 +37,7 @@ import StudyHoursScreen from './screens/StudyHoursScreen';
 import ComingSoonScreen from './screens/ComingSoonScreen';
 import NFCSetupScreen from './screens/NFCSetupScreen';
 import Drawer from './components/Drawer';
+import GlassBackdrop from './components/GlassBackdrop';
 import { apiFetch, loadTokens, logout as clearAuth, setOnAuthExpired, clearApiCache } from './api/client';
 import { registerForPush, unregisterPush, cancelLegacyDailyNudge } from './notifications';
 import {
@@ -713,6 +714,11 @@ export default function App() {
   return (
     <View style={{ flex: 1, backgroundColor: '#F6F7F1' }}>
       <StatusBar style={DARK_STATUS.includes(current) ? 'light' : 'dark'} />
+
+      {/* Shared background behind every screen: the Liquid Glass cards tint
+          and refract it. Screens with a backdrop of their own (sign-in,
+          onboarding, the running session) cover it. */}
+      <GlassBackdrop />
 
       <Animated.View style={{ flex: 1, transform: [{ translateX: slideX }] }}>
         {current === 'Onboarding'      && <OnboardingScreen nav={nav} />}

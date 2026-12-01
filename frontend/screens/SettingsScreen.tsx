@@ -379,7 +379,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
 const C = ui.color;
 
 const s = StyleSheet.create({
-  root:      { flex: 1, backgroundColor: C.ground },
+  root:      { flex: 1, backgroundColor: 'transparent' },
   container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 48, gap: ui.space.lg },
   header:    { flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, marginBottom: ui.space.lg },
   headerBtn: { width: 40, height: 40, justifyContent: 'center' },

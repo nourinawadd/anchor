@@ -679,7 +679,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.ground },
+  screen: { flex: 1, backgroundColor: 'transparent' },
 
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

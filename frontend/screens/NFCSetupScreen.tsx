@@ -7,7 +7,6 @@ import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps, UserTag } from '../App';
 import Card from '../components/Card';
-import GlassBackdrop from '../components/GlassBackdrop';
 import { apiFetch } from '../api/client';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
 import { hMedium, hSuccess, hWarning, hError } from '../utils/haptics';
@@ -192,7 +191,6 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
 
   return (
     <View style={s.screen}>
-      <GlassBackdrop />
       <View style={s.header}>
         <HeaderLeft nav={nav} style={s.backBtn} size={26} color={colors.ink} />
         <Text style={s.title}>Hardware Setup</Text>
@@ -364,7 +362,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
 }
 
 const s = StyleSheet.create({
-  screen:  { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1, backgroundColor: 'transparent' },
   header:  {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: spacing.xl,

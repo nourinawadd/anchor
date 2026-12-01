@@ -104,7 +104,7 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
 }
 
 const styles = StyleSheet.create({
-  flex:           { flex: 1, backgroundColor: '#F6F7F1' },
+  flex: { flex: 1, backgroundColor: 'transparent' },
   container:      { padding: 28, paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 40 },
   header:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
   backBtn:        { width: 40, height: 40, justifyContent: 'center' },

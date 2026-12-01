@@ -6,7 +6,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
-import GlassBackdrop from '../components/GlassBackdrop';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
@@ -75,7 +74,6 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   // ─── Render ──────────────────────────────────────────────────────────────────
   return (
     <View style={styles.root}>
-      <GlassBackdrop />
       <ScrollView
       style={styles.screen}
       contentContainerStyle={[styles.container, { paddingHorizontal: spacing.xl + sidePadding }]}
@@ -147,7 +145,7 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  root:      { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: 'transparent' },
   screen:    { flex: 1, backgroundColor: 'transparent' },
   container: {
     alignItems: 'center',
