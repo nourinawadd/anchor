@@ -3,12 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, Switch, TouchableOpacity, StyleSheet, ScrollView, Platform,
-  Modal, TextInput, ActivityIndicator, Alert,
+  Modal, TextInput, ActivityIndicator, Alert, AppState, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps, UserProfile } from '../App';
 import Card from '../components/Card';
+import BottomSheet from '../components/BottomSheet';
 import GlassBackdrop from '../components/GlassBackdrop';
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
@@ -16,6 +17,7 @@ import { isPadDevice, useResponsive } from '../utils/responsive';
 import { apiFetch } from '../api/client';
 import {
   isCalendarSupported, isCalendarSyncEnabled, setCalendarSyncEnabled, requestCalendarPermission,
+  detectGoogleCalendars, isGoogleIncluded, setGoogleIncluded,
 } from '../utils/calendar';
 import { hSelection, hLight } from '../utils/haptics';
 
@@ -55,8 +57,8 @@ function ChipRow<T extends string | number>({
   );
 }
 
-function ToggleRow({ label, desc, value, onChange }: {
-  label: string; desc: string; value: boolean; onChange: (v: boolean) => void;
+function ToggleRow({ label, desc, value, onChange, disabled }: {
+  label: string; desc: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean;
 }) {
   return (
     <View style={s.toggleRow}>
@@ -64,7 +66,7 @@ function ToggleRow({ label, desc, value, onChange }: {
         <Text style={s.rowLabel}>{label}</Text>
         <Text style={s.rowDesc}>{desc}</Text>
       </View>
-      <Switch value={value} onValueChange={v => { hLight(); onChange(v); }}
+      <Switch value={value} onValueChange={v => { hLight(); onChange(v); }} disabled={disabled}
         trackColor={{ false: colors.border, true: colors.ink }} thumbColor={colors.white} />
     </View>
   );
@@ -91,6 +93,38 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     isCalendarSyncEnabled().then(setCalendarSyncEnabledState);
   }, []);
 
+  // Google Calendar, read through the iPhone's Calendar (no Google sign-in):
+  // found when a Google account is added in iOS Settings. Checked again
+  // whenever the app comes back, e.g. from adding the account in Settings.
+  const [googleCount,   setGoogleCount]   = useState(0);
+  const [includeGoogle, setIncludeGoogleState] = useState(true);
+  const [connectOpen,   setConnectOpen]   = useState(false);
+
+  useEffect(() => {
+    if (!isCalendarSupported()) return;
+    const check = () => detectGoogleCalendars().then(({ calendars }) => {
+      setGoogleCount(calendars.length);
+      if (calendars.length > 0) setConnectOpen(false);
+    });
+    check();
+    isGoogleIncluded().then(setIncludeGoogleState);
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') check(); });
+    return () => sub.remove();
+  }, []);
+
+  const onToggleGoogle = async (next: boolean) => {
+    await setGoogleIncluded(next);
+    setIncludeGoogleState(next);
+  };
+
+  // Opens Anchor's page in iOS Settings (Calendar access lives there too).
+  // There's no public URL for Settings → Calendar → Accounts: the "App-prefs:"
+  // scheme is private API and gets apps rejected.
+  const openIOSSettings = () => {
+    hLight();
+    Linking.openSettings().catch(() => {});
+  };
+
   const onToggleCalendarSync = async (next: boolean) => {
     if (next) {
       const granted = await requestCalendarPermission();
@@ -104,6 +138,8 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     }
     await setCalendarSyncEnabled(next);
     setCalendarSyncEnabledState(next);
+    // Access may have just been granted: look for Google calendars now.
+    if (next) detectGoogleCalendars().then(({ calendars }) => setGoogleCount(calendars.length));
   };
 
   const deleteAccount = async () => {
@@ -223,15 +259,65 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
 
       {isCalendarSupported() && (
         <>
-          <Text style={s.sectionLabel}>INTEGRATIONS</Text>
+          <Text style={s.sectionLabel}>CALENDARS</Text>
           <Card padding={0} style={s.card}>
             <ToggleRow
-              label="Sync with Calendar"
-              desc="Show today's calendar events on your Dashboard and add completed sessions to a dedicated Anchor calendar"
+              label="Apple Calendar"
+              desc="Show your iPhone's calendar events in Anchor and add completed sessions to a dedicated Anchor calendar"
               value={calendarSyncEnabled}
               onChange={onToggleCalendarSync}
             />
+            <View style={s.rowDivider} />
+            {googleCount > 0 ? (
+              <ToggleRow
+                label="Google Calendar"
+                desc={calendarSyncEnabled
+                  ? `Connected via iPhone · ${googleCount} calendar${googleCount === 1 ? '' : 's'}. Show its events in Anchor`
+                  : 'Connected via iPhone. Turn on Apple Calendar to show its events'}
+                value={calendarSyncEnabled && includeGoogle}
+                onChange={onToggleGoogle}
+                disabled={!calendarSyncEnabled}
+              />
+            ) : (
+              <View style={s.toggleRow}>
+                <View style={s.rowInfo}>
+                  <Text style={s.rowLabel}>Google Calendar</Text>
+                  <Text style={s.rowDesc}>Add your Google account on your iPhone to see its events here</Text>
+                </View>
+                <TouchableOpacity
+                  style={s.connectBtn}
+                  onPress={() => { hLight(); setConnectOpen(true); }}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Connect Google Calendar"
+                >
+                  <Text style={s.connectTxt}>Connect</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </Card>
+
+          <BottomSheet visible={connectOpen} onClose={() => setConnectOpen(false)} title="Connect Google Calendar">
+            <Text style={s.sheetIntro}>
+              Anchor reads Google Calendar through your iPhone, so there's nothing to sign in to here.
+            </Text>
+            {[
+              'Open the Settings app and go to Apps → Calendar → Calendar Accounts (on iOS 17 or earlier: Calendar → Accounts).',
+              'Tap Add Account → Google and sign in.',
+              'Make sure Calendars is switched on for that account.',
+              calendarSyncEnabled
+                ? 'Come back to Anchor. Your Google calendars show up here.'
+                : 'Come back to Anchor and turn on Apple Calendar so Anchor can read them.',
+            ].map((step, i) => (
+              <View key={i} style={s.stepRow}>
+                <View style={s.stepNum}><Text style={s.stepNumTxt}>{i + 1}</Text></View>
+                <Text style={s.stepTxt}>{step}</Text>
+              </View>
+            ))}
+            <TouchableOpacity style={s.sheetBtn} onPress={openIOSSettings} activeOpacity={0.85}>
+              <Text style={s.sheetBtnTxt}>Open Settings</Text>
+            </TouchableOpacity>
+            <Text style={s.sheetNote}>Settings opens on Anchor's page. Go back to the main list to find Apps → Calendar.</Text>
+          </BottomSheet>
         </>
       )}
 
@@ -435,6 +521,18 @@ const s = StyleSheet.create({
   chipOn:       { backgroundColor: colors.ink, borderColor: colors.ink },
   chipTxt:      { fontSize: fontSize.sm, color: colors.muted, fontWeight: '500' },
   chipTxtOn:    { color: colors.white, fontWeight: '600' },
+
+  // Google Calendar row + "Connect" sheet
+  connectBtn:   { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderRadius: radii.full, backgroundColor: colors.ink },
+  connectTxt:   { fontSize: fontSize.sm, fontWeight: '600', color: colors.white },
+  sheetIntro:   { fontSize: fontSize.sm, color: colors.muted, lineHeight: 20 },
+  stepRow:      { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  stepNum:      { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  stepNumTxt:   { fontSize: 12, fontWeight: '700', color: colors.white },
+  stepTxt:      { flex: 1, fontSize: fontSize.md, color: colors.ink, lineHeight: 21 },
+  sheetBtn:     { height: 52, borderRadius: radii.lg, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  sheetBtnTxt:  { fontSize: fontSize.md, fontWeight: '700', color: colors.white },
+  sheetNote:    { fontSize: fontSize.xs + 1, color: colors.muted, textAlign: 'center' },
 
   // Account deletion
   dangerLabel:     { color: '#ff0000' },

@@ -14,6 +14,7 @@ import { cachedFetch, peekCached } from '../api/client';
 import { getCalendar, peekCalendar, type CalendarFeed, type PlanBlock } from '../api/planner';
 import { addDays, shortDay, clock12 } from '../utils/dates';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
+import GoogleBadge from '../components/GoogleBadge';
 
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
 const DEADLINE_DAYS = 14;   // how far ahead "next deadline" looks
@@ -32,6 +33,7 @@ type TodayRow = {
   dot:   string;
   onStart?:   () => void;
   inProgress?: boolean;
+  google?:    boolean;                    // a Google Calendar event: "G" badge
 };
 
 const hhmm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
@@ -83,6 +85,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     rows.push({
       key: `ev${i}`, min: d.getHours() * 60 + d.getMinutes(), kind: 'event',
       title: ev.title, meta: `${fmtHHMM(ev.startDate)}–${fmtHHMM(ev.endDate)}`, dot: ui.color.textMuted,
+      google: ev.google,
     });
   });
   (feed?.blocks ?? [])
@@ -201,6 +204,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
                   <View style={styles.rowTitleLine}>
                     <View style={[styles.rowDot, { backgroundColor: r.dot }]} />
                     <Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text>
+                    {r.google && <GoogleBadge />}
                   </View>
                   <Text style={styles.rowMeta} numberOfLines={1}>{r.meta}</Text>
                 </View>

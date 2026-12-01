@@ -14,6 +14,8 @@ import { NavProps } from '../App';
 import Card from '../components/Card';
 import AddToCalendarSheet from '../components/AddToCalendarSheet';
 import SwipeToDelete from '../components/SwipeToDelete';
+import GoogleBadge from '../components/GoogleBadge';
+import { getEvents, type CalendarEvent } from '../utils/calendar';
 import { WeekdayHeader, DayRow, MonthGrid, CalendarLegend, type DayMarks } from '../components/CalendarGrid';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -43,6 +45,7 @@ const toFeed = (f: CalendarFeed): Feed => ({
 
 type Row =
   | { type: 'due';  key: string; task: StudyTask }
+  | { type: 'event'; key: string; event: CalendarEvent }
   | { type: 'plan'; key: string; block: PlanBlock }
   | { type: 'done'; key: string; session: SessionRecord };
 
@@ -100,6 +103,24 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, nav.token]);
 
+  // ── The iPhone's calendar events for the range (when Calendar sync is on) ──
+  // By day of their start. The Anchor calendar is left out: those are the
+  // sessions already listed here.
+  const [events,     setEvents]     = useState<Record<string, CalendarEvent[]>>({});
+  const [eventsTick, setEventsTick] = useState(0);   // bumped by pull-to-refresh
+  useEffect(() => {
+    let alive = true;
+    const start = parseDay(from); start.setHours(0, 0, 0, 0);
+    const end   = parseDay(to);   end.setHours(23, 59, 59, 999);
+    getEvents(start, end, { excludeAnchor: true }).then(list => {
+      if (!alive) return;
+      const byDay: Record<string, CalendarEvent[]> = {};
+      list.forEach(e => { (byDay[toDateStr(e.startDate)] ??= []).push(e); });
+      setEvents(byDay);
+    });
+    return () => { alive = false; };
+  }, [from, to, eventsTick]);
+
   // ── Swipe-to-delete state (session rows) ──
   const [openRow,    setOpenRow]    = useState<string | null>(null);   // the one row showing Delete
   const [collapsing, setCollapsing] = useState<string | null>(null);   // the row shrinking away
@@ -143,6 +164,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     const rows: Row[] = [];
     shown.deadlines.filter(t => t.deadline === d)
       .forEach(t => rows.push({ type: 'due', key: `t${t.id}`, task: t }));
+    (events[d] ?? [])
+      .forEach((e, i) => rows.push({ type: 'event', key: `e${d}-${i}`, event: e }));
     // DONE blocks are already shown as their session.
     shown.blocks.filter(b => b.dateStr === d && b.status !== 'DONE')
       .forEach(b => rows.push({ type: 'plan', key: `b${b.id}`, block: b }));
@@ -342,6 +365,23 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
 
   // ── Row rendering ──
   const renderRow = (r: Row) => {
+    if (r.type === 'event') {
+      const e = r.event;
+      const hm = (d: Date) => clock12(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`);
+      return (
+        <View key={r.key} style={[styles.row, styles.rowEvent]}>
+          <View style={styles.rowText}>
+            <View style={styles.rowTitleLine}>
+              <View style={[styles.rowDot, { backgroundColor: ui.color.textMuted }]} />
+              <Text style={styles.rowTitle} numberOfLines={1}>{e.title}</Text>
+              {e.google && <GoogleBadge />}
+            </View>
+            <Text style={styles.rowMeta}>{e.allDay ? 'All day' : `${hm(e.startDate)}–${hm(e.endDate)}`}</Text>
+          </View>
+        </View>
+      );
+    }
+
     if (r.type === 'due') {
       const t = r.task;
       return (
@@ -512,7 +552,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => setOpenRow(null)}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setEventsTick(t => t + 1); }} tintColor={ui.color.inkStrong} />}
       >
         {calendarCard}
         <CalendarLegend />
@@ -635,6 +675,7 @@ const styles = StyleSheet.create({
   rowDue:  { backgroundColor: C.due.bg, borderColor: C.due.border },
   rowPlan: { backgroundColor: C.surface, borderColor: C.plan.border, borderStyle: 'dashed' },
   rowDone: { backgroundColor: C.surface, borderColor: C.surface },
+  rowEvent: { backgroundColor: C.neutral.bg, borderColor: C.neutral.bg },
   rowText:      { flex: 1, minWidth: 0 },
   rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm },
   rowDot:       { width: 8, height: 8, borderRadius: 4 },
