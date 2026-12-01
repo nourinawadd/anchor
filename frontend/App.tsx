@@ -18,6 +18,7 @@ import OnboardingScreenTimeScreen from './screens/OnboardingScreenTimeScreen';
 import OnboardingCalendarScreen from './screens/OnboardingCalendarScreen';
 import DashboardScreen from './screens/DashboardScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import NotificationSettingsScreen from './screens/NotificationSettingsScreen';
 import CreateSessionScreen from './screens/CreateSessionScreen';
 import NFCScreen from './screens/NFCScreen';
 import ActiveSessionScreen from './screens/ActiveSessionScreen';
@@ -49,7 +50,7 @@ import * as Notifications from 'expo-notifications';
 export type ScreenName =
   | 'Onboarding' | 'SignUp' | 'Login' | 'VerifyEmail' | 'ForgotPassword'
   | 'OnboardingScreenTime' | 'OnboardingCalendar'
-  | 'Dashboard' | 'Settings' | 'ChangePassword'
+  | 'Dashboard' | 'Settings' | 'ChangePassword' | 'NotificationSettings'
   | 'CreateSession' | 'NFCScan' | 'ActiveSession' | 'SessionComplete'
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
   | 'Subjects' | 'Course' | 'CourseChat'
@@ -724,6 +725,7 @@ export default function App() {
         {current === 'OnboardingCalendar'      && <OnboardingCalendarScreen nav={nav} />}
         {current === 'Dashboard'       && <DashboardScreen nav={nav} />}
         {current === 'Settings'        && <SettingsScreen nav={nav} />}
+        {current === 'NotificationSettings' && <NotificationSettingsScreen nav={nav} />}
         {current === 'CreateSession'   && <CreateSessionScreen nav={nav} />}
         {current === 'NFCScan'         && <NFCScreen nav={nav} />}
         {/* Mounted for the whole session; hidden (still running) on other screens. */}

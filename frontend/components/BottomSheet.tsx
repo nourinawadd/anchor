@@ -1,11 +1,13 @@
 // Bottom sheet from the "AI Insights + Study" design: dimmed backdrop, white
 // sheet with 24-pt top corners, grabber, bold title and a round close button.
+// Swipe down anywhere on the card to close it, as in iOS (useSheetDrag).
 import React from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, KeyboardAvoidingView, Platform,
+  View, Text, TouchableOpacity, StyleSheet, Modal, KeyboardAvoidingView, Platform, Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
+import { useSheetDrag } from './useSheetDrag';
 
 type Props = {
   visible: boolean;
@@ -18,33 +20,33 @@ type Props = {
 // it doesn't fit, so an input and its button are never hidden behind the
 // keyboard. Taps on buttons work while the keyboard is up ("handled").
 export default function BottomSheet({ visible, onClose, title, children }: Props) {
-  const body = (
-    <>
-      <View style={styles.grabber} />
-      <View style={styles.titleRow}>
-        <Text style={styles.title}>{title}</Text>
-        <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close">
-          <Ionicons name="close" size={18} color={ui.color.ink} />
-        </TouchableOpacity>
-      </View>
-      {children}
-    </>
-  );
+  const drag = useSheetDrag(visible, onClose);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" activeOpacity={1} />
-        <View style={styles.sheet}>
-          <ScrollView
+        <Animated.View style={[styles.sheet, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
+          <View style={styles.head} {...drag.handleHandlers}>
+            <View style={styles.grabber} />
+            <View style={styles.titleRow}>
+              <Text style={styles.title}>{title}</Text>
+              <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close">
+                <Ionicons name="close" size={18} color={ui.color.ink} />
+              </TouchableOpacity>
+            </View>
+          </View>
+          <Animated.ScrollView
+            style={{ transform: [{ translateY: drag.scrollShift }] }}
             contentContainerStyle={styles.body}
             showsVerticalScrollIndicator={false}
-            bounces={false}
             keyboardShouldPersistTaps="handled"
+            {...drag.scrollProps}
           >
-            {body}
-          </ScrollView>
-        </View>
+            {children}
+          </Animated.ScrollView>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -53,12 +55,14 @@ export default function BottomSheet({ visible, onClose, title, children }: Props
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: C.scrim, justifyContent: 'flex-end' },
+  wrap:  { flex: 1, justifyContent: 'flex-end' },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: C.scrim },
   sheet: {
     maxHeight: '94%', backgroundColor: C.surface,
     borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet,
   },
-  body:     { paddingTop: ui.space.lg, paddingHorizontal: ui.space.l5, paddingBottom: 36, gap: ui.space.xl },
+  head:     { paddingTop: ui.space.lg, paddingHorizontal: ui.space.l5, gap: ui.space.xl },
+  body:     { paddingTop: ui.space.xl, paddingHorizontal: ui.space.l5, paddingBottom: 36, gap: ui.space.xl },
   grabber:  { width: 40, height: 4, borderRadius: 2, backgroundColor: C.border, alignSelf: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title:    { ...ui.type.sheetTitle, color: C.ink },

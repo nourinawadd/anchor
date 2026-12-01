@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, TextInput,
-  KeyboardAvoidingView, Platform, ActivityIndicator, Animated, PanResponder, Dimensions,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
@@ -14,6 +14,7 @@ import {
   type CoachMessage, type CoachAssistantMessage,
 } from '../api/coach';
 import { hLight, hSelection } from '../utils/haptics';
+import { useSheetDrag } from './useSheetDrag';
 
 const SUGGESTIONS = [
   'Why was my focus low this week?',
@@ -44,25 +45,9 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   // Swipe down on the grabber / header to close. Only that area has the pan
   // handlers, so scrolling the chat never moves the sheet. Taps (the close
   // button) pass through: the pan claims only a clear downward drag.
-  const dragY = useRef(new Animated.Value(0)).current;
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => { if (visible) dragY.setValue(0); }, [visible, dragY]);
-  const dragToClose = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
-      onPanResponderMove: (_e, g) => dragY.setValue(Math.max(0, g.dy)),
-      onPanResponderRelease: (_e, g) => {
-        if (g.dy > 120 || g.vy > 1) {
-          Animated.timing(dragY, { toValue: Dimensions.get('window').height, duration: 180, useNativeDriver: true })
-            .start(() => onCloseRef.current());
-        } else {
-          Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
-        }
-      },
-      onPanResponderTerminate: () => Animated.spring(dragY, { toValue: 0, useNativeDriver: true }).start(),
-    }),
-  ).current;
+  // Swipe down anywhere on the card to close it, as in iOS: on the
+  // conversation, once it's scrolled to the top.
+  const drag = useSheetDrag(visible, onClose);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -170,10 +155,11 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.scrim}>
-        <Animated.View style={[styles.dragWrap, { transform: [{ translateY: dragY }] }]}>
+      <View style={styles.wrap}>
+        <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
+        <Animated.View style={[styles.dragWrap, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
         <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View {...dragToClose.panHandlers}>
+          <View {...drag.handleHandlers}>
           <View style={styles.grabber} />
           <View style={styles.header}>
             <View style={styles.headerIcon}>
@@ -189,12 +175,13 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
           </View>
           </View>
 
-          <ScrollView
+          <Animated.ScrollView
             ref={scrollRef}
-            style={styles.thread}
+            style={[styles.thread, { transform: [{ translateY: drag.scrollShift }] }]}
             contentContainerStyle={styles.threadBody}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            {...drag.scrollProps}
           >
             {thread.length === 0 && (
               <Text style={styles.intro}>
@@ -207,7 +194,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
                 <ActivityIndicator size="small" color={ui.color.textMuted} />
               </View>
             )}
-          </ScrollView>
+          </Animated.ScrollView>
 
           <ScrollView
             horizontal
@@ -254,7 +241,8 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: C.scrim, justifyContent: 'flex-end' },
+  wrap:  { flex: 1, justifyContent: 'flex-end' },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: C.scrim },
   dragWrap: { flex: 1 },
   sheet: {
     flex: 1, marginTop: Platform.OS === 'ios' ? 96 : 64, backgroundColor: C.surface,
