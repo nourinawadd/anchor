@@ -15,6 +15,10 @@ import {
 } from '../api/coach';
 import { hLight, hSelection } from '../utils/haptics';
 import { useSheetDrag } from './useSheetDrag';
+import { GlassButton, GlassFill, glassAvailable } from './Glass';
+
+// The sheet is glass tinted with the sheet white (see BottomSheet).
+const SHEET_GLASS = 0.82;
 
 const SUGGESTIONS = [
   'Why was my focus low this week?',
@@ -113,10 +117,10 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
         <View key={item.id} style={styles.noticeBubble}>
           <Text style={styles.noticeText}>{item.text}</Text>
           {item.retry && (
-            <TouchableOpacity style={styles.retryBtn} onPress={() => send(item.retry!)}>
+            <GlassButton style={styles.retryBtn} onPress={() => send(item.retry!)}>
               <Ionicons name="refresh" size={13} color={ui.color.onDark} />
               <Text style={styles.retryText}>Try again</Text>
-            </TouchableOpacity>
+            </GlassButton>
           )}
         </View>
       );
@@ -158,7 +162,8 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
       <View style={styles.wrap}>
         <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <Animated.View style={[styles.dragWrap, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
-        <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={[styles.sheet, glassAvailable() && styles.sheetGlass]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <GlassFill color={C.surface} alpha={SHEET_GLASS} radius={styles.sheetRadius} />
           <View {...drag.handleHandlers}>
           <View style={styles.grabber} />
           <View style={styles.header}>
@@ -169,9 +174,9 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
               <Text style={styles.headerTitle}>Focus Coach</Text>
               <Text style={styles.headerSub}>Answers use your focus data only</Text>
             </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close coach">
+            <GlassButton style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close coach">
               <Ionicons name="close" size={18} color={ui.color.ink} />
-            </TouchableOpacity>
+            </GlassButton>
           </View>
           </View>
 
@@ -204,9 +209,9 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
             keyboardShouldPersistTaps="handled"
           >
             {SUGGESTIONS.map(q => (
-              <TouchableOpacity key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
+              <GlassButton key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
                 <Text style={styles.chipText}>{q}</Text>
-              </TouchableOpacity>
+              </GlassButton>
             ))}
           </ScrollView>
 
@@ -222,14 +227,14 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
               onSubmitEditing={() => send(draft)}
               accessibilityLabel="Ask about your focus"
             />
-            <TouchableOpacity
+            <GlassButton
               style={[styles.sendBtn, !canSend && styles.sendBtnOff]}
               onPress={() => send(draft)}
               disabled={!canSend}
               accessibilityLabel="Send"
             >
               <Ionicons name="paper-plane-outline" size={18} color={ui.color.onDark} />
-            </TouchableOpacity>
+            </GlassButton>
           </View>
         </KeyboardAvoidingView>
         </Animated.View>
@@ -248,6 +253,8 @@ const styles = StyleSheet.create({
     flex: 1, marginTop: Platform.OS === 'ios' ? 96 : 64, backgroundColor: C.surface,
     borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet,
   },
+  sheetGlass:  { backgroundColor: 'transparent' },   // iOS 26: the GlassFill draws the surface
+  sheetRadius: { borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet },
   grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: C.border, alignSelf: 'center', marginTop: ui.space.lg },
 
   header: {

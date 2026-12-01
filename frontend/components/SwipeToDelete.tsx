@@ -8,7 +8,7 @@
 // sets `collapsing`, the row shrinks to nothing, then calls onCollapsed.
 import React, { useEffect, useRef } from 'react';
 import {
-  View, Text, TouchableOpacity, Animated, PanResponder, StyleSheet, type LayoutChangeEvent,
+  Text, TouchableOpacity, Animated, PanResponder, StyleSheet, type LayoutChangeEvent,
 } from 'react-native';
 import { ui } from '../constants/theme';
 
@@ -33,6 +33,7 @@ export default function SwipeToDelete({
   const tx     = useRef(new Animated.Value(0)).current;   // row offset (native driver)
   const height = useRef(new Animated.Value(0)).current;   // wrapper height while collapsing (JS driver)
   const width  = useRef(0);
+  const widthV = useRef(new Animated.Value(0)).current;   // row width, for the action layer's slide
   const start  = useRef(0);
   const props  = useRef({ open, collapsing, onOpenChange, onRequestDelete });
   props.current = { open, collapsing, onOpenChange, onRequestDelete };
@@ -89,23 +90,24 @@ export default function SwipeToDelete({
 
   const onLayout = (e: LayoutChangeEvent) => {
     width.current = e.nativeEvent.layout.width;
+    widthV.setValue(e.nativeEvent.layout.width);
     if (!collapsing) height.setValue(e.nativeEvent.layout.height);
   };
 
-  // The red layer shows only once the row has moved (it would peek round the
-  // row's rounded corners otherwise).
-  const actionOpacity = tx.interpolate({ inputRange: [-1, 0], outputRange: [1, 0], extrapolate: 'clamp' });
+  // The red layer sits just right of the row and slides in with it, so it's
+  // never behind the row (rows are see-through Liquid Glass on iOS 26).
+  const actionX = Animated.add(tx, widthV);
 
   return (
     <Animated.View
       onLayout={onLayout}
       onTouchStart={onTouchStart}
-      style={collapsing ? { height, overflow: 'hidden' } : undefined}
+      style={[{ borderRadius: radius, overflow: 'hidden' }, collapsing && { height }]}
       accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
       onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'delete') onRequestDelete(); }}
       {...pan.panHandlers}
     >
-      <Animated.View style={[styles.action, { borderRadius: radius, opacity: actionOpacity }]}>
+      <Animated.View style={[styles.action, { transform: [{ translateX: actionX }] }]}>
         <TouchableOpacity style={styles.actionBtn} onPress={onRequestDelete} accessibilityLabel="Delete session">
           <Text style={styles.actionText}>Delete</Text>
         </TouchableOpacity>
@@ -129,7 +131,7 @@ export default function SwipeToDelete({
 const styles = StyleSheet.create({
   action: {
     ...StyleSheet.absoluteFillObject,
-    flexDirection: 'row', justifyContent: 'flex-end',
+    flexDirection: 'row', justifyContent: 'flex-start',
     backgroundColor: ui.color.danger.solid,
   },
   actionBtn:  { width: ACTION_W, alignItems: 'center', justifyContent: 'center' },

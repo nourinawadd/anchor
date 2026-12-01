@@ -8,6 +8,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
 import { useSheetDrag } from './useSheetDrag';
+import { GlassButton, GlassFill, glassAvailable } from './Glass';
+
+// Sheets are glass tinted with the sheet white, more opaque than a card so
+// their text stays crisp over the dimmed screen.
+const SHEET_GLASS = 0.82;
 
 type Props = {
   visible: boolean;
@@ -27,14 +32,18 @@ export default function BottomSheet({ visible, onClose, title, children }: Props
       <KeyboardAvoidingView style={styles.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" activeOpacity={1} />
-        <Animated.View style={[styles.sheet, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
+        <Animated.View
+          style={[styles.sheet, glassAvailable() && styles.sheetGlass, { transform: [{ translateY: drag.sheetY }] }]}
+          {...drag.sheetProps}
+        >
+          <GlassFill color={C.surface} alpha={SHEET_GLASS} radius={styles.sheetRadius} />
           <View style={styles.head} {...drag.handleHandlers}>
             <View style={styles.grabber} />
             <View style={styles.titleRow}>
               <Text style={styles.title}>{title}</Text>
-              <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close">
+              <GlassButton style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close">
                 <Ionicons name="close" size={18} color={ui.color.ink} />
-              </TouchableOpacity>
+              </GlassButton>
             </View>
           </View>
           <Animated.ScrollView
@@ -61,6 +70,8 @@ const styles = StyleSheet.create({
     maxHeight: '94%', backgroundColor: C.surface,
     borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet,
   },
+  sheetGlass:  { backgroundColor: 'transparent' },   // iOS 26: the GlassFill draws the surface
+  sheetRadius: { borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet },
   head:     { paddingTop: ui.space.lg, paddingHorizontal: ui.space.l5, gap: ui.space.xl },
   body:     { paddingTop: ui.space.xl, paddingHorizontal: ui.space.l5, paddingBottom: 36, gap: ui.space.xl },
   grabber:  { width: 40, height: 4, borderRadius: 2, backgroundColor: C.border, alignSelf: 'center' },
