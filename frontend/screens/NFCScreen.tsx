@@ -117,7 +117,7 @@ export default function NFCScreen({ nav }: { nav: NavProps }) {
     <View style={styles.screen}>
       <View style={styles.header}>
         {(phase === 'scanning' || phase === 'unregistered' || phase === 'error') && (
-          <TouchableOpacity style={styles.backBtn} onPress={() => { cancelScan(); nav.navigate('CreateSession'); }}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => { cancelScan(); nav.goBack(); }}>
             <Ionicons name="arrow-back" size={24} color="#313852" />
           </TouchableOpacity>
         )}
@@ -177,7 +177,7 @@ export default function NFCScreen({ nav }: { nav: NavProps }) {
               <TouchableOpacity style={styles.retryBtn} onPress={startScan}>
                 <Text style={styles.retryBtnText}>Try Again</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.setupBtn} onPress={() => { cancelScan(); nav.navigate('NFCSetup', { from: 'CreateSession' }); }}>
+              <TouchableOpacity style={styles.setupBtn} onPress={() => { cancelScan(); nav.replace('NFCSetup', { from: 'CreateSession' }); }}>
                 <Text style={styles.setupBtnText}>Set Up Tags</Text>
               </TouchableOpacity>
             </View>

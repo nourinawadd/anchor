@@ -8,6 +8,7 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import { ui, courseColor } from '../constants/theme';
@@ -16,6 +17,7 @@ import { toDateStr } from '../store/sessions';
 import { getDraft, approvePlan, type PlanBlock, type StudyPlan } from '../api/planner';
 import { addDays, shortDay } from '../utils/dates';
 import { hLight, hSuccess } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const STATUS_PILL: Partial<Record<PlanBlock['status'], { label: string; bg: string; fg: string }>> = {
   DONE:    { label: 'Done',    bg: ui.color.success.bg, fg: ui.color.success.text },
@@ -83,13 +85,13 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
       await approvePlan(plan.id, nav.token);
       hSuccess();
       // The Planner shows "Plan saved" for a fresh timestamp only.
-      nav.navigate('Planner', { planSaved: String(Date.now()) });
+      nav.backTo('Planner', { planSaved: String(Date.now()) });
     } catch (e: any) {
       setApproving(false);
       if (e?.status === 401) { nav.signOut(); return; }
       if (e?.status === 404) {
         Alert.alert('This draft is gone', 'It was replaced or approved elsewhere. Make a new plan.', [
-          { text: 'OK', onPress: () => nav.navigate('Planner') },
+          { text: 'OK', onPress: () => nav.backTo('Planner') },
         ]);
         return;
       }
@@ -126,9 +128,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={plan ? editTasks : () => nav.navigate('Planner')} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <Text style={styles.headerTitle}>Your new plan</Text>
       </View>
 
@@ -199,7 +199,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
           <TouchableOpacity style={styles.editBtn} onPress={editTasks} disabled={approving}>
             <Text style={styles.editBtnText}>Edit tasks</Text>
           </TouchableOpacity>
-          <TouchableOpacity
+          <GlassButton
             style={[styles.approveBtn, approving && styles.btnOff]}
             onPress={approve}
             disabled={approving}
@@ -213,7 +213,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
                 <Text style={styles.approveBtnText}>Approve plan</Text>
               </>
             )}
-          </TouchableOpacity>
+          </GlassButton>
         </View>
       )}
     </View>
@@ -223,7 +223,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.ground },
+  screen: { flex: 1, backgroundColor: 'transparent' },
 
   header: {
     flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,

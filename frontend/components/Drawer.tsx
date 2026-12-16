@@ -4,29 +4,26 @@ import {
   StyleSheet, useWindowDimensions, Platform, Pressable,
 } from 'react-native';
 import { ScreenName, NavProps } from '../App';
-import { hSelection, hLight } from '../utils/haptics';
-import { isPadDevice } from '../utils/responsive';
+import { hSelection } from '../utils/haptics';
 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
   currentScreen: ScreenName;
   nav: NavProps;
-  onSignOut: () => void;
 };
 
 const NAV_ITEMS: { label: string; screen: ScreenName }[] = [
-  { label: 'Dashboard',      screen: 'Dashboard'     },
-  { label: 'Create Session', screen: 'CreateSession' },
-  { label: 'Calendar',       screen: 'History'       },
-  { label: 'Study Planner',  screen: 'Planner'       },
-  { label: 'Analytics',      screen: 'Analytics'     },
-  { label: 'AI Insights',    screen: 'AIInsights'    },
-  { label: 'NFC Setup',      screen: 'NFCSetup'      },
-  { label: 'Settings',       screen: 'Settings'      },
+  { label: 'Dashboard',         screen: 'Dashboard'  },
+  { label: 'Calendar',          screen: 'History'    },
+  { label: 'Study Planner',     screen: 'Planner'    },
+  { label: 'Subject Assistant', screen: 'Subjects'   },
+  { label: 'Analytics',         screen: 'Analytics'  },
+  { label: 'AI Insights',       screen: 'AIInsights' },
+  { label: 'Settings',          screen: 'Settings'   },
 ];
 
-export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut }: Props) {
+export default function Drawer({ isOpen, onClose, currentScreen, nav }: Props) {
   // Width tracks the live window (reacts to rotation / Split View) and is capped
   // so the panel never grows absurdly wide on a tablet.
   const { width } = useWindowDimensions();
@@ -46,8 +43,8 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
       ]).start();
     } else {
       Animated.parallel([
-        Animated.timing(translateX, { toValue: -W, duration: 240, useNativeDriver: true }),
-        Animated.timing(overlayOpacity, { toValue: 0, duration: 240, useNativeDriver: true }),
+        Animated.timing(translateX, { toValue: -W, duration: 200, useNativeDriver: true }),
+        Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
       ]).start(() => setVisible(false));
     }
   }, [isOpen]);
@@ -55,7 +52,6 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
   if (!visible) return null;
 
   const name = nav.user.name;
-  const email = nav.user.email;
   const initial = name.charAt(0).toUpperCase();
 
   return (
@@ -68,10 +64,10 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
       {/* Drawer panel */}
       <Animated.View style={[styles.drawer, { width: W, transform: [{ translateX }] }]}>
 
-        {/* User info — tap to open Profile */}
+        {/* User info — tap to open Settings (account lives there) */}
         <TouchableOpacity
           style={styles.userRow}
-          onPress={() => { hSelection(); nav.navigate('Profile', { from: 'drawer' }); }}
+          onPress={() => { hSelection(); nav.navigate('Settings', { from: 'drawer' }); }}
           activeOpacity={0.7}
         >
           <View style={styles.avatar}>
@@ -79,16 +75,15 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
           </View>
           <View style={styles.userInfo}>
             <Text style={styles.userName}>{name}</Text>
-            {email ? <Text style={styles.userEmail}>{email}</Text> : null}
+            <Text style={styles.userEmail}>Account & settings</Text>
           </View>
         </TouchableOpacity>
 
         <View style={styles.divider} />
 
-        {/* Nav links — no icons, plain text. NFC Setup is hidden on iPad
-            (no NFC hardware). */}
+        {/* Nav links — no icons, plain text. */}
         <View style={styles.navList}>
-          {NAV_ITEMS.filter(item => !(isPadDevice && item.screen === 'NFCSetup')).map(item => {
+          {NAV_ITEMS.map(item => {
             const active = currentScreen === item.screen;
             return (
               <TouchableOpacity
@@ -104,11 +99,6 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav, onSignOut 
             );
           })}
         </View>
-
-        {/* Sign out — fixed at bottom, plain text */}
-        <TouchableOpacity style={styles.signOut} onPress={() => { hLight(); onSignOut(); }}>
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
 
       </Animated.View>
     </View>
@@ -146,9 +136,4 @@ const styles = StyleSheet.create({
   navItemActive: { backgroundColor: '#313852' },
   navLabel: { fontSize: 17, color: '#2F2F2F', fontWeight: '500' },
   navLabelActive: { color: '#fff', fontWeight: '600' },
-  signOut: {
-    paddingHorizontal: 28, paddingVertical: 18,
-    borderTopWidth: 1, borderTopColor: '#C3CAD4',
-  },
-  signOutText: { fontSize: 16, color: '#ff0000', fontWeight: '600' },
 });

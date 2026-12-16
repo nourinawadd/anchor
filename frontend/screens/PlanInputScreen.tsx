@@ -9,10 +9,12 @@ import {
   KeyboardAvoidingView, ScrollView, Keyboard,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import { ui } from '../constants/theme';
 import { parseStudyText, MAX_PARSE_TEXT, type ParseResult } from '../api/planner';
 import { hLight } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const EXAMPLES = ['"exam Thursday"', '"chapter 4 is hard"', '"about 3 hours"'];
 
@@ -70,9 +72,7 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => nav.navigate('Planner')} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
         <Text style={styles.headerTitle}>Plan my study</Text>
       </View>
 
@@ -108,7 +108,7 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
       </ScrollView>
 
       <View style={styles.footer}>
-        <TouchableOpacity
+        <GlassButton
           style={[styles.primaryBtn, !canContinue && styles.btnOff]}
           onPress={onContinue}
           disabled={!canContinue}
@@ -125,7 +125,7 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
               <Text style={styles.primaryBtnText}>Continue</Text>
             </>
           )}
-        </TouchableOpacity>
+        </GlassButton>
         <TouchableOpacity style={styles.linkBtn} onPress={onManual} disabled={busy}>
           <Text style={styles.linkBtnText}>Add manually instead</Text>
         </TouchableOpacity>
@@ -137,7 +137,7 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.ground },
+  screen: { flex: 1, backgroundColor: 'transparent' },
 
   header: {
     flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,

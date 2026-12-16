@@ -183,3 +183,59 @@ describe('focus score formula', () => {
     expect(await scoreFor({ actual: 0 })).toBe(20);                // 0 + 12 → clamped up to 20
   });
 });
+
+describe('DELETE /api/sessions (all finished sessions)', () => {
+  const end = (token, id, status) => request(app)
+    .patch(`/api/sessions/${id}/end`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ status, timerState: { actualDuration: 25 } });
+
+  it('refuses without the confirm body', async () => {
+    const { token } = await makeUser();
+    const res = await request(app).delete('/api/sessions').set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(400);
+  });
+
+  it('deletes completed and abandoned sessions, keeps the running one, and rebuilds stats and streak', async () => {
+    const { token } = await makeUser();
+    const a = await createSession(token);
+    await end(token, a.body.id, 'COMPLETED');
+    const b = await createSession(token);
+    await end(token, b.body.id, 'ABANDONED');
+    const live = await createSession(token);   // still ACTIVE
+
+    const res = await request(app)
+      .delete('/api/sessions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ confirm: 'DELETE_ALL' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ deleted: 2, streak: 0 });
+
+    const left = await request(app).get('/api/sessions').set('Authorization', `Bearer ${token}`);
+    expect(left.body.map(s => s.id)).toEqual([live.body.id]);
+
+    const logs = await request(app).get(`/api/sessions/${a.body.id}/logs`).set('Authorization', `Bearer ${token}`);
+    expect(logs.body).toHaveLength(0);
+
+    const stats = await request(app)
+      .get(`/api/analytics/statistics?from=${today}&to=${today}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(stats.body[0]).toMatchObject({ sessionsCompleted: 0, sessionsAbandoned: 0, totalFocusMinutes: 0, currentStreak: 0 });
+  });
+
+  it("never touches another user's sessions", async () => {
+    const me    = await makeUser();
+    const other = await makeUser();
+    const theirs = await createSession(other.token);
+    await end(other.token, theirs.body.id, 'COMPLETED');
+
+    const res = await request(app)
+      .delete('/api/sessions')
+      .set('Authorization', `Bearer ${me.token}`)
+      .send({ confirm: 'DELETE_ALL' });
+    expect(res.body).toEqual({ deleted: 0 });
+
+    const left = await request(app).get('/api/sessions').set('Authorization', `Bearer ${other.token}`);
+    expect(left.body).toHaveLength(1);
+  });
+});

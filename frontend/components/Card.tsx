@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleProp, ViewStyle, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
-import { colors, radii, ui } from '../constants/theme';
+import { radii, ui } from '../constants/theme';
+import { glassTint } from './Glass';
 
 type Props = {
   children: React.ReactNode;
@@ -14,7 +15,36 @@ type Props = {
   flat?: boolean;
 };
 
+// Liquid Glass tints from the app palette, the same as every other glass
+// surface (components/Glass): light cards are tinted with the card white,
+// dark cards with the dark-card ink.
+const GLASS_TINT_LIGHT = glassTint(ui.color.surface);
+const GLASS_TINT_DARK  = glassTint(ui.color.inkStrong);
+
 export default function Card({ children, dark = false, style, padding = 16, flat = false }: Props) {
+  // iOS 26+: every card is tinted Liquid Glass — the solid "flat" ones too
+  // (they keep their 16-pt radius). Never drop opacity below 1 on the
+  // GlassView itself: that breaks the effect.
+  if (isGlassEffectAPIAvailable()) {
+    return (
+      <GlassView
+        glassEffectStyle="regular"
+        tintColor={dark ? GLASS_TINT_DARK : GLASS_TINT_LIGHT}
+        style={[
+          styles.base,
+          styles.rim,
+          dark && styles.rimDark,
+          { padding },
+          flat && { borderRadius: ui.radius.xl },
+          style,
+        ]}
+      >
+        {children}
+      </GlassView>
+    );
+  }
+
+  // Older iOS / Android: a solid card for "flat", frosted blur otherwise.
   if (flat) {
     return (
       <View
@@ -35,21 +65,7 @@ export default function Card({ children, dark = false, style, padding = 16, flat
     borderColor: dark ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.7)',
   };
 
-  // iOS 26+: real Liquid Glass. Light cards stay untinted; dark cards get the
-  // Twilight Indigo tint. Never drop opacity below 1 on the GlassView itself.
-  if (isGlassEffectAPIAvailable()) {
-    return (
-      <GlassView
-        glassEffectStyle="regular"
-        tintColor={dark ? colors.darkCard : undefined}
-        style={[styles.base, border, { padding }, style]}
-      >
-        {children}
-      </GlassView>
-    );
-  }
-
-  // Android / older iOS fallback: blur with a translucent fill behind it.
+  // Blur with a translucent fill behind it.
   return (
     <BlurView
       intensity={40}
@@ -72,4 +88,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     overflow: 'hidden',
   },
+  // Hairline light rim on the glass edge.
+  rim:     { borderWidth: 1, borderColor: 'rgba(255,255,255,0.7)' },
+  rimDark: { borderColor: 'rgba(255,255,255,0.28)' },
 });

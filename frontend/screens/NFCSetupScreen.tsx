@@ -4,14 +4,15 @@ import {
   Platform, Modal, TextInput, ActivityIndicator, Alert, Animated, Easing,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps, UserTag } from '../App';
 import Card from '../components/Card';
-import GlassBackdrop from '../components/GlassBackdrop';
 import { apiFetch } from '../api/client';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
 import { hMedium, hSuccess, hWarning, hError } from '../utils/haptics';
 import { colors, spacing, radii, fontSize } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
+import { GlassButton } from '../components/Glass';
 
 type ScanPhase = 'idle' | 'scanning' | 'naming' | 'saving';
 
@@ -27,16 +28,8 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
   const [editLabel, setEditLabel] = useState('');
   const [editBusy,  setEditBusy]  = useState(false);
 
-  // Where Back returns, by where the screen was opened from:
-  //   • New Session ("Add an NFC tag") → New Session (also after a successful save)
-  //   • Settings                       → Settings
-  //   • the drawer (or anywhere else)  → reopen the drawer menu
+  // Opened from New Session ("Add an NFC tag"): a saved tag returns there.
   const cameFromNewSession = nav.params.from === 'CreateSession';
-  const handleBack = () => {
-    if (cameFromNewSession)            nav.navigate('CreateSession');
-    else if (nav.params.from === 'Settings') nav.navigate('Settings');
-    else                               nav.openDrawer();
-  };
 
   // Pulsing ring animation for the scan modal
   const pulse1  = useRef(new Animated.Value(1)).current;
@@ -133,7 +126,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
       setScanPhase('idle');
       setScannedUid('');
       setLabelInput('');
-      if (cameFromNewSession) nav.navigate('CreateSession');
+      if (cameFromNewSession) nav.backTo('CreateSession');
     } catch (e: any) {
       setScanPhase('naming');
       hError();
@@ -199,11 +192,8 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
 
   return (
     <View style={s.screen}>
-      <GlassBackdrop />
       <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={handleBack} hitSlop={8}>
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={s.backBtn} size={26} color={colors.ink} />
         <Text style={s.title}>Hardware Setup</Text>
         <View style={s.headerSpacer} />
       </View>
@@ -238,7 +228,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
       </ScrollView>
 
       <View style={s.footer}>
-        <TouchableOpacity
+        <GlassButton
           style={[s.registerBtn, !nfcReady && s.registerBtnDisabled]}
           onPress={openScanModal}
           activeOpacity={0.85}
@@ -247,7 +237,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
           <Text style={s.registerBtnText}>
             {nfcReady ? 'Register New Tag' : 'NFC Not Available'}
           </Text>
-        </TouchableOpacity>
+        </GlassButton>
       </View>
 
       {/* Scan / Name modal (register a new tag) */}
@@ -265,9 +255,9 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
                 </View>
                 <Text style={s.modalTitle}>Hold tag to iPhone</Text>
                 <Text style={s.modalSub}>Bring your NFC tag close to the top of your phone.</Text>
-                <TouchableOpacity style={s.cancelBtn} onPress={cancelModal}>
+                <GlassButton style={s.cancelBtn} onPress={cancelModal}>
                   <Text style={s.cancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
+                </GlassButton>
               </>
             )}
 
@@ -294,16 +284,16 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
                   onSubmitEditing={saveTag}
                 />
                 <View style={s.modalActions}>
-                  <TouchableOpacity style={s.cancelBtn} onPress={cancelModal}>
+                  <GlassButton style={s.cancelBtn} onPress={cancelModal}>
                     <Text style={s.cancelBtnText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
+                  </GlassButton>
+                  <GlassButton
                     style={[s.saveBtn, !labelInput.trim() && s.saveBtnDisabled]}
                     onPress={saveTag}
                     disabled={!labelInput.trim()}
                   >
                     <Text style={s.saveBtnText}>Save Tag</Text>
-                  </TouchableOpacity>
+                  </GlassButton>
                 </View>
               </>
             )}
@@ -343,10 +333,10 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
             />
 
             <View style={s.modalActions}>
-              <TouchableOpacity style={s.cancelBtn} onPress={closeEdit} disabled={editBusy}>
+              <GlassButton style={s.cancelBtn} onPress={closeEdit} disabled={editBusy}>
                 <Text style={s.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </GlassButton>
+              <GlassButton
                 style={[s.saveBtn, (!editLabel.trim() || editBusy) && s.saveBtnDisabled]}
                 onPress={saveRename}
                 disabled={!editLabel.trim() || editBusy}
@@ -354,7 +344,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
                 {editBusy
                   ? <ActivityIndicator size="small" color={colors.white} />
                   : <Text style={s.saveBtnText}>Save</Text>}
-              </TouchableOpacity>
+              </GlassButton>
             </View>
 
             <TouchableOpacity
@@ -373,7 +363,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
 }
 
 const s = StyleSheet.create({
-  screen:  { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1, backgroundColor: 'transparent' },
   header:  {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: spacing.xl,

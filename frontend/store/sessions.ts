@@ -41,6 +41,8 @@ export type SessionRecord = {
   pomodoroWork?: number | null;     // minutes per focus phase
   pomodoroBreak?: number | null;    // minutes per break phase
   blockedApps?: string[];
+  /** Blocked attempts in this session — not sent yet; see utils/blocked.blockedAttemptsSupported. */
+  blockedAttempts?: number | null;
 
   // Custom Breaks — always present after normalizeBreakFields().
   breakPlan: BreakPlan | null;
@@ -152,6 +154,16 @@ export function computeStreak(sessions: SessionRecord[]): number {
     d.setDate(d.getDate() - 1);
   }
   return streak;
+}
+
+/**
+ * Whether completing this session grew the streak: it did exactly when no
+ * other session was completed on its day (the server's computeStreak counts a
+ * day once, and keeps yesterday's streak alive until today has a session).
+ * Pass the session list from before this session ended.
+ */
+export function isFirstCompletedOfDay(sessions: SessionRecord[], sessionId: string, dateStr: string): boolean {
+  return !sessions.some(s => s.completed && s.dateStr === dateStr && s.id !== sessionId);
 }
 
 /** Longest ever consecutive-day streak across all completed sessions */

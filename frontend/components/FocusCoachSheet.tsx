@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, TextInput,
-  KeyboardAvoidingView, Platform, ActivityIndicator,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
@@ -14,6 +14,11 @@ import {
   type CoachMessage, type CoachAssistantMessage,
 } from '../api/coach';
 import { hLight, hSelection } from '../utils/haptics';
+import { useSheetDrag } from './useSheetDrag';
+import { GlassButton, GlassFill, glassAvailable } from './Glass';
+
+// The sheet is glass tinted with the sheet white (see BottomSheet).
+const SHEET_GLASS = 0.82;
 
 const SUGGESTIONS = [
   'Why was my focus low this week?',
@@ -40,6 +45,13 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   const [draft,   setDraft]   = useState('');
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+
+  // Swipe down on the grabber / header to close. Only that area has the pan
+  // handlers, so scrolling the chat never moves the sheet. Taps (the close
+  // button) pass through: the pan claims only a clear downward drag.
+  // Swipe down anywhere on the card to close it, as in iOS: on the
+  // conversation, once it's scrolled to the top.
+  const drag = useSheetDrag(visible, onClose);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -105,10 +117,10 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
         <View key={item.id} style={styles.noticeBubble}>
           <Text style={styles.noticeText}>{item.text}</Text>
           {item.retry && (
-            <TouchableOpacity style={styles.retryBtn} onPress={() => send(item.retry!)}>
+            <GlassButton style={styles.retryBtn} onPress={() => send(item.retry!)}>
               <Ionicons name="refresh" size={13} color={ui.color.onDark} />
               <Text style={styles.retryText}>Try again</Text>
-            </TouchableOpacity>
+            </GlassButton>
           )}
         </View>
       );
@@ -147,8 +159,12 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.scrim}>
-        <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={styles.wrap}>
+        <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
+        <Animated.View style={[styles.dragWrap, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
+        <KeyboardAvoidingView style={[styles.sheet, glassAvailable() && styles.sheetGlass]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <GlassFill color={C.surface} alpha={SHEET_GLASS} radius={styles.sheetRadius} />
+          <View {...drag.handleHandlers}>
           <View style={styles.grabber} />
           <View style={styles.header}>
             <View style={styles.headerIcon}>
@@ -158,17 +174,19 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
               <Text style={styles.headerTitle}>Focus Coach</Text>
               <Text style={styles.headerSub}>Answers use your focus data only</Text>
             </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close coach">
+            <GlassButton style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close coach">
               <Ionicons name="close" size={18} color={ui.color.ink} />
-            </TouchableOpacity>
+            </GlassButton>
+          </View>
           </View>
 
-          <ScrollView
+          <Animated.ScrollView
             ref={scrollRef}
-            style={styles.thread}
+            style={[styles.thread, { transform: [{ translateY: drag.scrollShift }] }]}
             contentContainerStyle={styles.threadBody}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            {...drag.scrollProps}
           >
             {thread.length === 0 && (
               <Text style={styles.intro}>
@@ -181,7 +199,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
                 <ActivityIndicator size="small" color={ui.color.textMuted} />
               </View>
             )}
-          </ScrollView>
+          </Animated.ScrollView>
 
           <ScrollView
             horizontal
@@ -191,9 +209,9 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
             keyboardShouldPersistTaps="handled"
           >
             {SUGGESTIONS.map(q => (
-              <TouchableOpacity key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
+              <GlassButton key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
                 <Text style={styles.chipText}>{q}</Text>
-              </TouchableOpacity>
+              </GlassButton>
             ))}
           </ScrollView>
 
@@ -209,16 +227,17 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
               onSubmitEditing={() => send(draft)}
               accessibilityLabel="Ask about your focus"
             />
-            <TouchableOpacity
+            <GlassButton
               style={[styles.sendBtn, !canSend && styles.sendBtnOff]}
               onPress={() => send(draft)}
               disabled={!canSend}
               accessibilityLabel="Send"
             >
               <Ionicons name="paper-plane-outline" size={18} color={ui.color.onDark} />
-            </TouchableOpacity>
+            </GlassButton>
           </View>
         </KeyboardAvoidingView>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -227,11 +246,15 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: C.scrim, justifyContent: 'flex-end' },
+  wrap:  { flex: 1, justifyContent: 'flex-end' },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: C.scrim },
+  dragWrap: { flex: 1 },
   sheet: {
     flex: 1, marginTop: Platform.OS === 'ios' ? 96 : 64, backgroundColor: C.surface,
     borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet,
   },
+  sheetGlass:  { backgroundColor: 'transparent' },   // iOS 26: the GlassFill draws the surface
+  sheetRadius: { borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet },
   grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: C.border, alignSelf: 'center', marginTop: ui.space.lg },
 
   header: {

@@ -30,7 +30,7 @@
           "UIInterfaceOrientationLandscapeRight"
         ]
       },
-      "buildNumber": "55",
+      "buildNumber": "56",
       "usesAppleSignIn": true,
       "entitlements": {
         "com.apple.developer.family-controls": true
@@ -69,6 +69,14 @@
         "@react-native-google-signin/google-signin",
         {
           "iosUrlScheme": "com.googleusercontent.apps.129531586894-j4idsokok0s7nvlb3lifbhkpvh4dmg9j"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Anchor uses your photos so you can upload pictures of your notes to a course.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ],
       [
