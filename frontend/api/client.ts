@@ -142,13 +142,15 @@ async function realApiFetch<T = unknown>(
   _retried = false,
 ): Promise<T> {
   const authToken = accessToken ?? token;
+  // File uploads: let fetch set multipart/form-data with its boundary.
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
       ...options,
       headers: {
-        'Content-Type': 'application/json',
+        ...(isForm ? {} : { 'Content-Type': 'application/json' }),
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         ...((options.headers as Record<string, string>) ?? {}),
       },
