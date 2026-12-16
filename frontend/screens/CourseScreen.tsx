@@ -219,6 +219,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
             token={nav.token}
             onAuthError={nav.signOut}
             onNeedMaterials={() => setTab('materials')}
+            onOpenSet={setId => nav.navigate('Quiz', { courseId: course.id, setId })}
           />
         ))}
 

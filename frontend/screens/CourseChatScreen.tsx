@@ -13,12 +13,13 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
-import BottomSheet from '../components/BottomSheet';
+import PageSheet, { type PageRef } from '../components/course/PageSheet';
+import StudyAnswer from '../components/course/StudyAnswer';
 import { NavProps } from '../App';
 import { ui, courseColor } from '../constants/theme';
 import {
-  courseForCategory, createChat, getChat, sendMessage, rateMessage, getPages,
-  type ChatMessage, type Citation, type MaterialPage, type Rating,
+  courseForCategory, createChat, getChat, sendMessage, rateMessage,
+  type ChatMessage, type Citation, type Rating,
 } from '../api/study';
 import { setCourseTab } from './CourseScreen';
 import { hLight, hSelection } from '../utils/haptics';
@@ -36,17 +37,6 @@ const SUGGESTIONS = [
   'What should I review first?',
 ];
 
-// [p. 4] or [lecture.pdf, p. 4] in an answer.
-const MARKER = /\[(?:([^\[\]]+?),\s*)?p\.\s*(\d+)\]/g;
-
-/** The citation a [p. N] marker points to (same page, and same file if named). */
-function citationFor(cits: Citation[], page: number, fileName: string | null): Citation | undefined {
-  return cits.find(c => c.page === page && (!fileName || c.fileName === fileName))
-      ?? cits.find(c => c.page === page);
-}
-
-const citeLabel = (c: Citation) => `p. ${c.page}${c.fileName ? ` · ${c.fileName}` : ''}`;
-
 export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   const categories = nav.user.categories ?? [];
   const courseId = nav.params.courseId;
@@ -62,9 +52,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   const [draft,    setDraft]    = useState('');
   const [sending,  setSending]  = useState(false);
   // Page viewer (tapping a citation).
-  const [viewCite, setViewCite] = useState<Citation | null>(null);
-  const [page,     setPage]     = useState<MaterialPage | null>(null);
-  const [pageErr,  setPageErr]  = useState(false);
+  const [viewCite, setViewCite] = useState<PageRef | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -148,18 +136,9 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
     catch { if (alive.current) set(m.feedback ?? null); }
   };
 
-  const openCite = async (c: Citation) => {
+  const openCite = (c: Citation) => {
     hLight();
-    setViewCite(c);
-    setPage(null);
-    setPageErr(false);
-    try {
-      const { pages } = await getPages(c.materialId, c.page, c.page, nav.token);
-      if (!alive.current) return;
-      if (pages[0]) setPage(pages[0]); else setPageErr(true);
-    } catch {
-      if (alive.current) setPageErr(true);
-    }
+    setViewCite({ materialId: c.materialId, fileName: c.fileName, page: c.page, quote: c.quote });
   };
 
   const goUpload = () => {
@@ -175,75 +154,18 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
     setItems([]);
   };
 
-  /** Answer text with [p. N] markers as tappable page chips. */
-  const renderAnswerText = (m: ChatMessage) => {
-    const cits = m.citations ?? [];
-    const parts: React.ReactNode[] = [];
-    let last = 0;
-    for (const match of m.content.matchAll(MARKER)) {
-      const at = match.index ?? 0;
-      if (at > last) parts.push(m.content.slice(last, at));
-      const c = citationFor(cits, Number(match[2]), match[1] ?? null);
-      parts.push(
-        <Text
-          key={at}
-          style={styles.inlineCite}
-          onPress={c ? () => openCite(c) : undefined}
-          accessibilityRole={c ? 'link' : undefined}
-        >
-          {` p. ${match[2]} `}
-        </Text>,
-      );
-      last = at + match[0].length;
-    }
-    if (last < m.content.length) parts.push(m.content.slice(last));
-    return <Text style={styles.aiText}>{parts}</Text>;
-  };
-
   const renderAssistant = (m: ChatMessage) => {
-    const status = m.status ?? 'answered';
-    const pill =
-      status === 'answered' ? { label: 'From your notes', own: true }
-      : status === 'general' ? { label: 'General explanation', own: false }
-      : null;
     return (
       <View style={styles.aiGroup}>
         <View style={styles.aiBubble}>
-          {pill && (
-            <View style={[styles.srcPill, pill.own ? styles.srcOwn : styles.srcOther]}>
-              <Text style={[styles.srcText, pill.own ? styles.srcOwnText : styles.srcOtherText]}>{pill.label}</Text>
-            </View>
-          )}
-
-          {/* Required: a general answer must say it isn't from the student's notes. */}
-          {status === 'general' && (
-            <View style={styles.generalLabel}>
-              <Ionicons name="information-circle-outline" size={15} color={C.neutral.text} />
-              <Text style={styles.generalText}>{m.notice || 'Not from your notes — a general explanation.'}</Text>
-            </View>
-          )}
-
-          {status === 'answered' ? renderAnswerText(m)
-            : status === 'unavailable' ? <Text style={styles.aiMuted}>{m.content || "Couldn't answer right now."}</Text>
-            : <Text style={styles.aiText}>{m.content}</Text>}
-
-          {status === 'answered' && (m.citations?.length ?? 0) > 0 && (
-            <View style={styles.cites}>
-              {m.citations!.map(c => (
-                <TouchableOpacity key={c.n} style={styles.citeChip} onPress={() => openCite(c)} accessibilityLabel={`Open ${citeLabel(c)}`}>
-                  <Ionicons name="document-text-outline" size={12} color={C.plan.text} />
-                  <Text style={styles.citeText} numberOfLines={1}>{citeLabel(c)}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          {status === 'not_found' && (
-            <GlassButton style={styles.smallBtn} onPress={goUpload}>
-              <Ionicons name="cloud-upload-outline" size={13} color={C.onDark} />
-              <Text style={styles.smallBtnText}>Upload notes</Text>
-            </GlassButton>
-          )}
+          <StudyAnswer
+            status={m.status ?? 'answered'}
+            text={m.content}
+            citations={m.citations}
+            notice={m.notice}
+            onOpenCite={openCite}
+            onUpload={goUpload}
+          />
         </View>
 
         {chatId && (
@@ -382,21 +304,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
         </GlassButton>
       </View>
 
-      <BottomSheet visible={!!viewCite} onClose={() => setViewCite(null)} title={viewCite ? citeLabel(viewCite) : ''}>
-        {!page && !pageErr && <ActivityIndicator color={C.textMuted} style={styles.spinner} />}
-        {pageErr && <Text style={styles.aiMuted}>Couldn't open this page. The file may have been deleted.</Text>}
-        {page && (
-          <View style={styles.pageBody}>
-            {viewCite?.quote ? (
-              <View style={styles.quote}>
-                <Text style={styles.quoteLabel}>QUOTED</Text>
-                <Text style={styles.quoteText}>{viewCite.quote}{viewCite.quote.length >= 200 ? '…' : ''}</Text>
-              </View>
-            ) : null}
-            <Text style={styles.pageText}>{page.text || '(This page has no text.)'}</Text>
-          </View>
-        )}
-      </BottomSheet>
+      <PageSheet pageRef={viewCite} token={nav.token} onClose={() => setViewCite(null)} />
     </KeyboardAvoidingView>
   );
 }
@@ -446,31 +354,6 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: ui.radius.xxl, borderBottomLeftRadius: 4,
   },
   typing:       { paddingHorizontal: ui.space.l4 },
-  srcPill:      { alignSelf: 'flex-start', paddingVertical: 3, paddingHorizontal: ui.space.md, borderRadius: ui.radius.pill },
-  srcOwn:       { backgroundColor: C.plan.bg },
-  srcOther:     { backgroundColor: C.neutral.bg },
-  srcText:      { fontSize: 11, fontWeight: '700' },
-  srcOwnText:   { color: C.plan.text },
-  srcOtherText: { color: C.neutral.text },
-  aiText:       { fontSize: 14, lineHeight: 21, color: C.ink },
-  aiMuted:      { ...ui.type.bodySm, color: C.textMuted },
-
-  inlineCite: {
-    fontSize: 12, fontWeight: '700', color: C.plan.text, backgroundColor: C.plan.bg,
-  },
-  cites:    { flexDirection: 'row', flexWrap: 'wrap', gap: ui.space.sm },
-  citeChip: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, maxWidth: '100%',
-    paddingVertical: 4, paddingHorizontal: ui.space.md, borderRadius: ui.radius.pill,
-    backgroundColor: C.plan.bg, borderWidth: 1, borderColor: C.plan.border,
-  },
-  citeText: { fontSize: 12, fontWeight: '600', color: C.plan.text, flexShrink: 1 },
-
-  generalLabel: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.sm,
-    padding: ui.space.lg, borderRadius: ui.radius.md, backgroundColor: C.neutral.bg,
-  },
-  generalText: { ...ui.type.caption, color: C.neutral.text, flex: 1 },
 
   rateRow: { flexDirection: 'row', gap: ui.space.xs, paddingLeft: ui.space.sm },
   rateBtn: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
@@ -505,10 +388,4 @@ const styles = StyleSheet.create({
   },
   sendBtn:    { width: 46, height: 46, borderRadius: 23, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
   sendBtnOff: { opacity: 0.5 },
-
-  pageBody:   { gap: ui.space.l3, paddingBottom: ui.space.l3 },
-  quote:      { padding: ui.space.xl, borderRadius: ui.radius.md, backgroundColor: C.plan.bg, gap: ui.space.xs },
-  quoteLabel: { ...ui.type.capsLabel, color: C.plan.text },
-  quoteText:  { ...ui.type.bodySm, color: C.plan.text, lineHeight: 20 },
-  pageText:   { fontSize: 14, lineHeight: 21, color: C.ink },
 });

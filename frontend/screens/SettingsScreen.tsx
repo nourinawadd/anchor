@@ -196,6 +196,11 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
           <SettingsRow label="Session defaults" value={sessionDefaults} onPress={() => setSheet('session')} />
         </SettingsSection>
 
+        {/* Study: what the AI remembers about how the student studies */}
+        <SettingsSection label="STUDY">
+          <SettingsRow label="My memory" onPress={() => nav.navigate('Memory')} />
+        </SettingsSection>
+
         {/* 3. Calendars */}
         {isCalendarSupported() && (
           <SettingsSection
