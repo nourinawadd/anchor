@@ -1,9 +1,10 @@
 // frontend/screens/CourseScreen.tsx
 // Screen 6 of the "AI Insights + Study" design: one course's space, with
-// Chats / Materials / Quizzes / Plan tabs. The Plan tab is real (deadlines and
-// planned focus sessions from GET /planner/calendar); chats, materials and
-// quizzes aren't in the backend yet, so those tabs say so. The ⋯ menu renames
-// or deletes the course (the user's category).
+// Chats / Materials / Quizzes / Plan tabs. The course here is the user's
+// category; chats, materials and quizzes belong to the study course linked to
+// it (GET /study/courses/by-category, created on first open — see
+// docs/study-frontend.md §1). The Plan tab shows deadlines and planned focus
+// sessions from GET /planner/calendar. The ⋯ menu renames or deletes the course.
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert, Modal,
@@ -23,6 +24,10 @@ import { toDateStr } from '../store/sessions';
 import { addDays, longDay, clock12 } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 import { GlassButton } from '../components/Glass';
+import { courseForCategory, deleteStudyCourse, type StudyCourse } from '../api/study';
+import ChatsTab from '../components/course/ChatsTab';
+import MaterialsTab from '../components/course/MaterialsTab';
+import QuizzesTab from '../components/course/QuizzesTab';
 
 type Tab = 'chats' | 'materials' | 'quizzes' | 'plan';
 const TABS: { id: Tab; label: string }[] = [
@@ -32,14 +37,23 @@ const TABS: { id: Tab; label: string }[] = [
 const KIND_LABEL: Record<TaskKind, string> = { EXAM: 'Exam', QUIZ: 'Quiz', ASSIGNMENT: 'Assignment', STUDY: 'Study' };
 const PLAN_DAYS = 60;   // how far ahead the Plan tab looks
 
+// The last tab per course, so coming back from a chat lands on the same tab
+// (the screen remounts on back).
+const lastTab = new Map<string, Tab>();
+/** Open this course on a given tab next time (e.g. a chat's "Upload notes"). */
+export const setCourseTab = (categoryId: string, t: Tab) => { lastTab.set(categoryId, t); };
+
 export default function CourseScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const categories = nav.user.categories ?? [];
   const courseId = nav.params.courseId;
   const course = categories.find(c => c.id === courseId) ?? null;
 
-  // The Plan tab is the one with real content today, so the screen opens on it.
-  const [tab,        setTab]        = useState<Tab>('plan');
+  const [tab,        setTabState]   = useState<Tab>(() => lastTab.get(courseId) ?? 'chats');
+  const setTab = (t: Tab) => { lastTab.set(courseId, t); setTabState(t); };
+  // The linked study course (chats, materials, quizzes). Fetched once per open.
+  const [study,      setStudy]      = useState<StudyCourse | null>(null);
+  const [studyError, setStudyError] = useState(false);
   const [deadlines,  setDeadlines]  = useState<StudyTask[] | null>(null);
   const [blocks,     setBlocks]     = useState<PlanBlock[]>([]);
   const [loadError,  setLoadError]  = useState(false);
@@ -68,6 +82,21 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
   }, [courseId, nav.token]);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadStudy = useCallback(async () => {
+    if (!courseId) return;
+    setStudyError(false);
+    try {
+      const { course: c } = await courseForCategory(courseId, nav.token);
+      setStudy(c);
+    } catch (e: any) {
+      if (e?.status === 401) { nav.signOut(); return; }
+      setStudyError(true);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courseId, nav.token]);
+
+  useEffect(() => { loadStudy(); }, [loadStudy]);
 
   // The course was deleted (here or elsewhere): back to the list.
   useEffect(() => {
@@ -112,6 +141,9 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
     if (busy) return;
     setBusy(true);
     try {
+      // The linked study course first (its notes, chats and quizzes), so it isn't
+      // left behind without a category. A failure here doesn't block the delete.
+      if (study) await deleteStudyCourse(study.id, nav.token).catch(() => {});
       await apiFetch(`/user/categories/${course.id}`, nav.token, { method: 'DELETE' });
       setConfirmDel(false);
       nav.updateUser({ categories: categories.filter(c => c.id !== course.id) });   // → back to the list
@@ -123,16 +155,20 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
 
   const openTasks = deadlines?.length ?? 0;
   const deleteSummary = openTasks > 0 || blocks.length > 0
-    ? `Its ${openTasks} open task${openTasks === 1 ? '' : 's'} and planned study sessions will be removed.`
-    : 'Its tasks and planned study sessions will be removed.';
+    ? `Its ${openTasks} open task${openTasks === 1 ? '' : 's'}, planned study sessions, notes, chats and quizzes will be removed.`
+    : 'Its tasks, planned study sessions, notes, chats and quizzes will be removed.';
 
-  const comingSoon = (icon: keyof typeof Ionicons.glyphMap, title: string, text: string) => (
-    <View style={styles.soonBox}>
-      <View style={styles.soonIcon}><Ionicons name={icon} size={20} color={ui.color.plan.text} /></View>
-      <Text style={styles.soonTitle}>{title}</Text>
-      <Text style={styles.soonText}>{text}</Text>
-    </View>
-  );
+  const openChat = (chatId: string | null) =>
+    nav.navigate('CourseChat', { courseId: course.id, chatId: chatId ?? '' });
+
+  // Chats, materials and quizzes need the study course id first.
+  const studyTab = (render: (studyId: string) => React.ReactNode) =>
+    study ? render(study.id)
+    : studyError ? (
+      <TouchableOpacity style={styles.emptyBox} onPress={loadStudy}>
+        <Text style={styles.emptyText}>Couldn't open this course's study space. Tap to try again.</Text>
+      </TouchableOpacity>
+    ) : <ActivityIndicator color={ui.color.textMuted} style={styles.spinner} />;
 
   return (
     <View style={styles.screen}>
@@ -169,29 +205,22 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
           ? <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />
           : undefined}
       >
-        {tab === 'chats' && (
-          <>
-            <GlassButton
-              style={styles.primaryBtn}
-              onPress={() => { hLight(); nav.navigate('CourseChat', { courseId: course.id }); }}
-              activeOpacity={0.85}
-            >
-              <Ionicons name="add" size={17} color={ui.color.onDark} />
-              <Text style={styles.primaryBtnText}>New chat</Text>
-            </GlassButton>
-            {comingSoon('chatbubble-outline', 'Saved chats are coming soon', `Chats about ${course.name} will be kept here all semester.`)}
-          </>
-        )}
+        {tab === 'chats' && studyTab(id => (
+          <ChatsTab courseId={id} token={nav.token} onAuthError={nav.signOut} onOpenChat={openChat} />
+        ))}
 
-        {tab === 'materials' && comingSoon(
-          'document-text-outline', 'Materials are coming soon',
-          'Upload lecture PDFs and photos so answers can use your own notes.',
-        )}
+        {tab === 'materials' && studyTab(id => (
+          <MaterialsTab courseId={id} token={nav.token} onAuthError={nav.signOut} />
+        ))}
 
-        {tab === 'quizzes' && comingSoon(
-          'sparkles-outline', 'Quizzes are coming soon',
-          'Practice questions and flashcards made from your materials.',
-        )}
+        {tab === 'quizzes' && studyTab(id => (
+          <QuizzesTab
+            courseId={id}
+            token={nav.token}
+            onAuthError={nav.signOut}
+            onNeedMaterials={() => setTab('materials')}
+          />
+        ))}
 
         {tab === 'plan' && (
           <>
@@ -356,14 +385,6 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
   },
   emptyText: { ...ui.type.bodySm, color: C.textMuted },
-
-  soonBox: {
-    alignItems: 'center', gap: ui.space.md, paddingVertical: ui.space.l6, paddingHorizontal: ui.space.l5,
-    borderRadius: ui.radius.xl, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.textSubtle,
-  },
-  soonIcon:  { width: 44, height: 44, borderRadius: ui.radius.md, backgroundColor: C.plan.bg, alignItems: 'center', justifyContent: 'center' },
-  soonTitle: { ...ui.type.itemTitle, color: C.ink },
-  soonText:  { ...ui.type.bodySm, color: C.textMuted, textAlign: 'center' },
 
   primaryBtn: {
     height: 48, borderRadius: ui.radius.lg, backgroundColor: C.inkStrong,
