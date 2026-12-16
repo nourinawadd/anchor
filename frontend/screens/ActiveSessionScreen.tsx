@@ -32,6 +32,7 @@ import {
   updateActivity as updateLiveActivity,
   endActivity as endLiveActivity,
 } from 'anchor-live-activity';
+import { liveActivityName } from '../utils/liveActivityPrivacy';
 
 // Slate background of the focus screen (matches the dark blue-grey mockup).
 const SLATE      = '#313852';
@@ -410,26 +411,55 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     });
   }, []);
 
+  // Set once doEnd has ended the Live Activity, so unmount doesn't dismiss it again.
+  const liveActivityEndedRef = useRef(false);
+
+  /** Whether the phase now running is the session's last, i.e. the session is
+   *  complete when it runs out. The widget uses it to show "Session complete"
+   *  by itself if the app is suspended at that moment. Pomodoro ends after the
+   *  final round's break; Countdown ends with focus once no planned break is
+   *  still to come; a Custom Break is never last. */
+  const phaseEndsSession = (p: 'focus' | 'break', r: number, inCustomBreak: boolean): boolean => {
+    if (inCustomBreak) return false;
+    if (isPomo) return p === 'break' && r >= maxRounds;
+    return nextPlannedIndex() === null;
+  };
+
   // Live Activity (Lock Screen / Dynamic Island timer): started once per mount
   // — which covers resumes too, since a resumed session re-mounts this screen —
   // and ended on unmount. The countdown ticks natively off endDateMs; the sync
   // effect below only sends updates at phase/round/pause transitions.
   // A session awaiting server acceptance starts it once `creating` clears.
+  // The name is replaced by a generic one when the user hides session names
+  // (Settings), since the activity is readable on the Lock Screen and Watch.
   useEffect(() => {
     if (!liveActivitySupported() || initialState.remaining <= 0 || creating) return;
+    let cancelled = false;
     // Resumed inside a Custom Break: start in the break phase, not focus.
-    const inBreak = !!customBreakRef.current;
-    startLiveActivity({
-      sessionName,
-      isPomo,
-      maxRounds,
-      phase:         inBreak ? 'break' : initialState.phase,
-      round:         initialState.round,
-      endDateMs:     Date.now() + (inBreak ? breakRemaining : initialState.remaining) * 1000,
-      paused:        false,
-      remainingSecs: inBreak ? breakRemaining : initialState.remaining,
+    const inBreak  = !!customBreakRef.current;
+    const phase0   = inBreak ? 'break' : initialState.phase;
+    const left     = inBreak ? breakRemaining : initialState.remaining;
+    const endDateMs = Date.now() + left * 1000;
+    liveActivityName(sessionName).then(name => {
+      if (cancelled) return;
+      return startLiveActivity({
+        sessionName:   name,
+        isPomo,
+        maxRounds,
+        phase:         phase0,
+        round:         initialState.round,
+        endDateMs,
+        paused:        false,
+        remainingSecs: left,
+        endsSession:   phaseEndsSession(phase0, initialState.round, inBreak),
+      });
     }).catch(() => {});
-    return () => { endLiveActivity().catch(() => {}); };
+    return () => {
+      cancelled = true;
+      // doEnd already ended it — a completed session's "Session complete" card
+      // must stay up, so don't dismiss it here.
+      if (!liveActivityEndedRef.current) endLiveActivity().catch(() => {});
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creating]);
 
@@ -773,6 +803,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         endDateMs:     running ? breakDeadlineRef.current : Date.now() + breakRemaining * 1000,
         paused:        !running,
         remainingSecs: breakRemaining,
+        endsSession:   false,
       }).catch(() => {});
       return;
     }
@@ -782,6 +813,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       endDateMs:     focusRunning ? deadlineRef.current : Date.now() + remaining * 1000,
       paused:        !focusRunning,
       remainingSecs: remaining,
+      endsSession:   phaseEndsSession(phase, round, false),
     }).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, focusRunning, phase, round, customBreak]);
@@ -847,7 +879,6 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
   // Core end logic — called after NFC scan (with uid) or directly (without).
   const doEnd = async (nfcTagUid: string | null) => {
-    endLiveActivity().catch(() => {});
     if (shieldAppliedRef.current) {
       clearScreenTimeShield().catch(() => {});
       shieldAppliedRef.current = false;
@@ -866,6 +897,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     );
     const endedAt = new Date();
     const finalStatus = remaining === 0 ? 'COMPLETED' : 'ABANDONED';
+    // Completed: leave a "Session complete" card up (Lock Screen, Watch) for a
+    // while. Abandoned: remove it at once.
+    liveActivityEndedRef.current = true;
+    endLiveActivity({ completed: finalStatus === 'COMPLETED' }).catch(() => {});
 
     // Custom Breaks. Ending mid-break just ends the session — the server closes
     // the break itself, so no endBreak call. Clearing the ref stops the break

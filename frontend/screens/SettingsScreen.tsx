@@ -17,6 +17,7 @@ import {
   isCalendarSupported, isCalendarSyncEnabled, setCalendarSyncEnabled, requestCalendarPermission,
 } from '../utils/calendar';
 import { hSelection, hLight } from '../utils/haptics';
+import { isHideSessionNamesEnabled, setHideSessionNamesEnabled } from '../utils/liveActivityPrivacy';
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90];
 
@@ -86,6 +87,19 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   useEffect(() => {
     isCalendarSyncEnabled().then(setCalendarSyncEnabledState);
   }, []);
+
+  // Hide session names on the Live Activity (Lock Screen, Dynamic Island,
+  // Apple Watch) — local device preference, iOS only.
+  const [hideSessionNames, setHideSessionNamesState] = useState(false);
+
+  useEffect(() => {
+    isHideSessionNamesEnabled().then(setHideSessionNamesState);
+  }, []);
+
+  const onToggleHideSessionNames = async (next: boolean) => {
+    setHideSessionNamesState(next);
+    await setHideSessionNamesEnabled(next).catch(() => setHideSessionNamesState(!next));
+  };
 
   const onToggleCalendarSync = async (next: boolean) => {
     if (next) {
@@ -219,6 +233,20 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
               desc="Show today's calendar events on your Dashboard and add completed sessions to a dedicated Anchor calendar"
               value={calendarSyncEnabled}
               onChange={onToggleCalendarSync}
+            />
+          </Card>
+        </>
+      )}
+
+      {Platform.OS === 'ios' && (
+        <>
+          <Text style={s.sectionLabel}>PRIVACY</Text>
+          <Card padding={0} style={s.card}>
+            <ToggleRow
+              label="Hide session names on Lock Screen & Watch"
+              desc="Show 'Focus session' instead of the session name on the Lock Screen, Dynamic Island and Apple Watch. Applies from your next session."
+              value={hideSessionNames}
+              onChange={onToggleHideSessionNames}
             />
           </Card>
         </>
