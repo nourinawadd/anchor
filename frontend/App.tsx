@@ -30,6 +30,8 @@ import SubjectsScreen from './screens/SubjectsScreen';
 import CourseScreen from './screens/CourseScreen';
 import CourseChatScreen from './screens/CourseChatScreen';
 import QuizScreen from './screens/QuizScreen';
+import MemoryScreen from './screens/MemoryScreen';
+import QuizScreen from './screens/QuizScreen';
 import PlannerScreen from './screens/PlannerScreen';
 import PlanInputScreen from './screens/PlanInputScreen';
 import PlanReviewScreen from './screens/PlanReviewScreen';
@@ -752,6 +754,8 @@ export default function App() {
         {current === 'Subjects'        && <SubjectsScreen nav={nav} />}
         {current === 'Course'          && <CourseScreen nav={nav} />}
         {current === 'CourseChat'      && <CourseChatScreen nav={nav} />}
+        {current === 'Quiz'            && <QuizScreen nav={nav} />}
+        {current === 'Memory'          && <MemoryScreen nav={nav} />}
         {current === 'Quiz'            && <QuizScreen nav={nav} />}
         {current === 'Planner'         && <PlannerScreen nav={nav} />}
         {current === 'PlanInput'       && <PlanInputScreen nav={nav} />}
