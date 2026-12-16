@@ -87,6 +87,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
   const pickAssistant = (kind: AssistantKind) => {
     setChooserOpen(false);
     if (kind === 'coach') setTimeout(() => setCoachOpen(true), 350);
+    else if (kind === 'assistant') nav.navigate('Assistant');
     else nav.navigate('Subjects');
   };
 
