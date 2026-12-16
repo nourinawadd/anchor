@@ -29,6 +29,7 @@ import AIInsightsScreen from './screens/AIInsightsScreen';
 import SubjectsScreen from './screens/SubjectsScreen';
 import CourseScreen from './screens/CourseScreen';
 import CourseChatScreen from './screens/CourseChatScreen';
+import QuizScreen from './screens/QuizScreen';
 import PlannerScreen from './screens/PlannerScreen';
 import PlanInputScreen from './screens/PlanInputScreen';
 import PlanReviewScreen from './screens/PlanReviewScreen';
@@ -54,7 +55,7 @@ export type ScreenName =
   | 'Dashboard' | 'Settings' | 'ChangePassword' | 'NotificationSettings'
   | 'CreateSession' | 'NFCScan' | 'ActiveSession' | 'SessionComplete'
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
-  | 'Subjects' | 'Course' | 'CourseChat'
+  | 'Subjects' | 'Course' | 'CourseChat' | 'Quiz'
   | 'Planner' | 'PlanInput' | 'PlanReview' | 'PlanPreview' | 'StudyHours';
 
 export type NavParams = Record<string, string>;
@@ -751,6 +752,7 @@ export default function App() {
         {current === 'Subjects'        && <SubjectsScreen nav={nav} />}
         {current === 'Course'          && <CourseScreen nav={nav} />}
         {current === 'CourseChat'      && <CourseChatScreen nav={nav} />}
+        {current === 'Quiz'            && <QuizScreen nav={nav} />}
         {current === 'Planner'         && <PlannerScreen nav={nav} />}
         {current === 'PlanInput'       && <PlanInputScreen nav={nav} />}
         {current === 'PlanReview'      && <PlanReviewScreen nav={nav} />}
