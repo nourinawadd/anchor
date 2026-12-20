@@ -1,79 +1,48 @@
 // frontend/screens/SettingsScreen.tsx
-// User preferences. Every change is immediately synced to PATCH /user/settings.
+// User preferences, as iOS-style grouped cards. Every change is immediately
+// synced to PATCH /user/settings (utils/userSettings). Goals and session
+// defaults open a bottom sheet; notifications have their own screen.
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, Switch, TouchableOpacity, StyleSheet, ScrollView, Platform,
-  Modal, TextInput, ActivityIndicator, Alert,
+  View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform,
+  Modal, TextInput, ActivityIndicator, Alert, AppState, Linking,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { NavProps, UserProfile } from '../App';
+import HeaderLeft from '../components/HeaderLeft';
+import { NavProps } from '../App';
 import Card from '../components/Card';
-import GlassBackdrop from '../components/GlassBackdrop';
+import BottomSheet from '../components/BottomSheet';
+import {
+  SettingsSection, SettingsRow, SwitchRow, ChipRow, SheetSubtitle, SheetFieldLabel,
+} from '../components/SettingsList';
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
-import { colors, fontSize, spacing, radii } from '../constants/theme';
-import { useResponsive } from '../utils/responsive';
+import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
+import { isPadDevice, useResponsive } from '../utils/responsive';
 import { apiFetch } from '../api/client';
+import { updateAndSync } from '../utils/userSettings';
 import {
   isCalendarSupported, isCalendarSyncEnabled, setCalendarSyncEnabled, requestCalendarPermission,
+  detectGoogleCalendars, isGoogleIncluded, setGoogleIncluded,
 } from '../utils/calendar';
-import { hSelection, hLight } from '../utils/haptics';
+import { hLight } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 import { isHideSessionNamesEnabled, setHideSessionNamesEnabled } from '../utils/liveActivityPrivacy';
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90];
 
-function fmtHour(v: number) {
-  const h = v % 12 || 12;
-  return `${h} ${v < 12 ? 'AM' : 'PM'}`;
-}
+/** 120 → "2h", 90 → "1.5h". */
+const fmtGoal = (min: number) => `${Math.round((min / 60) * 10) / 10}h`;
 
-function ChipRow<T extends string | number>({
-  options, active, onSelect, labelOf,
-}: {
-  options: T[];
-  active: T;
-  onSelect: (v: T) => void;
-  labelOf?: (v: T) => string;
-}) {
-  return (
-    <View style={s.chipsRow}>
-      {options.map(opt => {
-        const on = opt === active;
-        return (
-          <TouchableOpacity
-            key={String(opt)}
-            style={[s.chip, on && s.chipOn]}
-            onPress={() => { hSelection(); onSelect(opt); }}
-            activeOpacity={0.75}
-          >
-            <Text style={[s.chipTxt, on && s.chipTxtOn]}>
-              {labelOf ? labelOf(opt) : String(opt)}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
-}
-
-function ToggleRow({ label, desc, value, onChange }: {
-  label: string; desc: string; value: boolean; onChange: (v: boolean) => void;
-}) {
-  return (
-    <View style={s.toggleRow}>
-      <View style={s.rowInfo}>
-        <Text style={s.rowLabel}>{label}</Text>
-        <Text style={s.rowDesc}>{desc}</Text>
-      </View>
-      <Switch value={value} onValueChange={v => { hLight(); onChange(v); }}
-        trackColor={{ false: colors.border, true: colors.ink }} thumbColor={colors.white} />
-    </View>
-  );
-}
+type Sheet = 'daily' | 'weekly' | 'session' | null;
 
 export default function SettingsScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const { user, token } = nav;
+  const save = (updates: Parameters<typeof updateAndSync>[1]) => updateAndSync(nav, updates);
   const initial = user.name.charAt(0).toUpperCase();
+  const memberSince = user.createdAt
+    ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+    : null;
+  const [sheet, setSheet] = useState<Sheet>(null);
 
   // Account deletion modal: the button stays disabled until "DELETE" is typed.
   const [deleteModal, setDeleteModal] = useState(false);
@@ -101,6 +70,38 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     await setHideSessionNamesEnabled(next).catch(() => setHideSessionNamesState(!next));
   };
 
+  // Google Calendar, read through the iPhone's Calendar (no Google sign-in):
+  // found when a Google account is added in iOS Settings. Checked again
+  // whenever the app comes back, e.g. from adding the account in Settings.
+  const [googleCount,   setGoogleCount]   = useState(0);
+  const [includeGoogle, setIncludeGoogleState] = useState(true);
+  const [connectOpen,   setConnectOpen]   = useState(false);
+
+  useEffect(() => {
+    if (!isCalendarSupported()) return;
+    const check = () => detectGoogleCalendars().then(({ calendars }) => {
+      setGoogleCount(calendars.length);
+      if (calendars.length > 0) setConnectOpen(false);
+    });
+    check();
+    isGoogleIncluded().then(setIncludeGoogleState);
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') check(); });
+    return () => sub.remove();
+  }, []);
+
+  const onToggleGoogle = async (next: boolean) => {
+    await setGoogleIncluded(next);
+    setIncludeGoogleState(next);
+  };
+
+  // Opens Anchor's page in iOS Settings (Calendar access lives there too).
+  // There's no public URL for Settings → Calendar → Accounts: the "App-prefs:"
+  // scheme is private API and gets apps rejected.
+  const openIOSSettings = () => {
+    hLight();
+    Linking.openSettings().catch(() => {});
+  };
+
   const onToggleCalendarSync = async (next: boolean) => {
     if (next) {
       const granted = await requestCalendarPermission();
@@ -114,6 +115,8 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     }
     await setCalendarSyncEnabled(next);
     setCalendarSyncEnabledState(next);
+    // Access may have just been granted: look for Google calendars now.
+    if (next) detectGoogleCalendars().then(({ calendars }) => setGoogleCount(calendars.length));
   };
 
   const deleteAccount = async () => {
@@ -130,240 +133,235 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     }
   };
 
-  // Updates local state instantly and fires a background sync to the backend.
-  const updateAndSync = async (updates: Partial<UserProfile>) => {
-    nav.updateUser(updates);
-    if (!token) return;
-
-    const backendUpdates: Record<string, unknown> = {};
-    if (updates.dailyGoalMinutes    !== undefined) backendUpdates.dailyGoalMinutes    = updates.dailyGoalMinutes;
-    if (updates.weeklyGoalMinutes   !== undefined) backendUpdates.weeklyGoalMinutes   = updates.weeklyGoalMinutes;
-    if (updates.preferredDuration   !== undefined) backendUpdates.defaultDuration     = updates.preferredDuration;
-    if (updates.pomodoroEnabled     !== undefined) backendUpdates.defaultTimerMode    = updates.pomodoroEnabled ? 'POMODORO' : 'COUNTDOWN';
-    if (updates.notificationsEnabled !== undefined) backendUpdates.notificationsEnabled = updates.notificationsEnabled;
-    if (updates.reminderHour         !== undefined) backendUpdates.reminderHour         = updates.reminderHour;
-    if (updates.nudgeHour            !== undefined) backendUpdates.nudgeHour            = updates.nudgeHour;
-    if (updates.notify               !== undefined) backendUpdates.notify               = updates.notify;
-
-    try {
-      await apiFetch('/user/settings', token, {
-        method: 'PATCH',
-        body: JSON.stringify(backendUpdates),
-      });
-    } catch {
-      // Local state is already updated; silently ignore transient network failures.
-    }
+  // Delete every finished session in one request (DELETE /sessions). A
+  // running session is kept; the server rebuilds stats and the streak.
+  const [wiping, setWiping] = useState(false);
+  const deleteAllSessions = () => {
+    if (wiping) return;
+    hLight();
+    Alert.alert(
+      'Delete all sessions?',
+      'Every completed and abandoned session is removed, with its stats. Your streak starts again. A session that is running now is kept. This can\'t be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete all', style: 'destructive', onPress: async () => {
+            setWiping(true);
+            try {
+              const res = await apiFetch<{ deleted: number }>('/sessions', token, {
+                method: 'DELETE',
+                body: JSON.stringify({ confirm: 'DELETE_ALL' }),
+              });
+              nav.refreshSessions();   // Dashboard, Calendar and the streak
+              Alert.alert(
+                res.deleted === 0 ? 'Nothing to delete' : 'Sessions deleted',
+                res.deleted === 0
+                  ? 'You have no finished sessions.'
+                  : `${res.deleted} session${res.deleted === 1 ? '' : 's'} deleted.`,
+              );
+            } catch (e: any) {
+              Alert.alert("Couldn't delete your sessions", e?.message || 'Please try again.');
+            } finally {
+              setWiping(false);
+            }
+          },
+        },
+      ],
+    );
   };
+
+  // Row values
+  const sessionDefaults = `${user.preferredDuration} min · ${user.pomodoroEnabled ? 'Pomodoro' : 'Countdown'}`;
+  const tagCount = nav.userTags.length;
+  const notifyOn = Object.values(user.notify).filter(Boolean).length;
+  const googleConnected = googleCount > 0;
 
   return (
     <View style={s.root}>
-      <GlassBackdrop />
-      <ScrollView style={s.screen} contentContainerStyle={[s.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
-
-      <View style={s.header}>
-        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer}>
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
-        </TouchableOpacity>
-        <Text style={s.title}>Settings</Text>
-        <View style={s.menuBtn} />
-      </View>
-
-      <Text style={s.sectionLabel}>PROFILE</Text>
-      <TouchableOpacity activeOpacity={0.7} onPress={() => nav.navigate('Profile')}>
-        <Card padding={0} style={s.card}>
-        <View style={s.profileRow}>
-          <View style={s.avatar}><Text style={s.avatarTxt}>{initial}</Text></View>
-          <View style={s.profileInfo}>
-            <Text style={s.profileName}>{user.name}</Text>
-            {!!user.email && <Text style={s.profileEmail}>{user.email}</Text>}
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={s.rowDesc.color as string} />
+      <ScrollView
+        contentContainerStyle={[s.container, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={s.header}>
+          <HeaderLeft nav={nav} style={s.headerBtn} size={24} />
+          <Text style={s.title}>Settings</Text>
         </View>
-        </Card>
-      </TouchableOpacity>
 
-      <Text style={s.sectionLabel}>FOCUS GOALS</Text>
-      <Card padding={spacing.lg} style={s.selectCard}>
-        <Text style={s.rowLabel}>Daily Goal</Text>
-        <Text style={s.rowDesc}>Target focus time per day — drives Dashboard progress</Text>
-        <ChipRow
-          options={DAILY_GOAL_OPTIONS.map(o => o.minutes)}
-          active={user.dailyGoalMinutes}
-          onSelect={v => updateAndSync({ dailyGoalMinutes: v })}
-          labelOf={v => DAILY_GOAL_OPTIONS.find(o => o.minutes === v)?.label ?? `${v}m`}
-        />
-      </Card>
-      <Card padding={spacing.lg} style={s.selectCard}>
-        <Text style={s.rowLabel}>Weekly Goal</Text>
-        <Text style={s.rowDesc}>Weekly target — used in Analytics health score</Text>
-        <ChipRow
-          options={WEEKLY_GOAL_OPTIONS.map(o => o.minutes)}
-          active={user.weeklyGoalMinutes}
-          onSelect={v => updateAndSync({ weeklyGoalMinutes: v })}
-          labelOf={v => WEEKLY_GOAL_OPTIONS.find(o => o.minutes === v)?.label ?? `${v}m`}
-        />
-      </Card>
+        {/* 1. Account */}
+        <SettingsSection>
+          <View style={s.profileRow}>
+            <View style={s.avatar}><Text style={s.avatarTxt}>{initial}</Text></View>
+            <View style={s.profileInfo}>
+              <Text style={s.profileName} numberOfLines={1}>{user.name}</Text>
+              <Text style={s.profileMeta} numberOfLines={1}>
+                {[user.email, memberSince && `since ${memberSince}`].filter(Boolean).join(' · ')}
+              </Text>
+            </View>
+          </View>
+          {user.hasPassword && (
+            <SettingsRow label="Change password" onPress={() => nav.navigate('ChangePassword')} />
+          )}
+        </SettingsSection>
 
-      <Text style={s.sectionLabel}>SESSION DEFAULTS</Text>
-      <Card padding={spacing.lg} style={s.selectCard}>
-        <Text style={s.rowLabel}>Preferred Duration</Text>
-        <Text style={s.rowDesc}>Pre-selected when you open Create Session</Text>
-        <ChipRow
-          options={DURATION_OPTIONS}
-          active={user.preferredDuration}
-          onSelect={v => updateAndSync({ preferredDuration: v })}
-          labelOf={v => `${v} min`}
-        />
-      </Card>
-      <Card padding={0} style={s.card}>
-        <ToggleRow
-          label="Pomodoro Mode"
-          desc="Enable 25 min focus / 5 min break by default"
-          value={user.pomodoroEnabled}
-          onChange={v => updateAndSync({ pomodoroEnabled: v })}
-        />
-      </Card>
+        {/* 2. Focus */}
+        <SettingsSection label="FOCUS">
+          <SettingsRow label="Daily goal"  value={fmtGoal(user.dailyGoalMinutes)}  onPress={() => setSheet('daily')} />
+          <SettingsRow label="Weekly goal" value={fmtGoal(user.weeklyGoalMinutes)} onPress={() => setSheet('weekly')} />
+          <SettingsRow label="Session defaults" value={sessionDefaults} onPress={() => setSheet('session')} />
+        </SettingsSection>
 
-      {isCalendarSupported() && (
-        <>
-          <Text style={s.sectionLabel}>INTEGRATIONS</Text>
-          <Card padding={0} style={s.card}>
-            <ToggleRow
-              label="Sync with Calendar"
-              desc="Show today's calendar events on your Dashboard and add completed sessions to a dedicated Anchor calendar"
-              value={calendarSyncEnabled}
-              onChange={onToggleCalendarSync}
-            />
-          </Card>
-        </>
-      )}
+        {/* Study: what the AI remembers about how the student studies */}
+        <SettingsSection label="STUDY">
+          <SettingsRow label="My memory" onPress={() => nav.navigate('Memory')} />
+        </SettingsSection>
 
-      {Platform.OS === 'ios' && (
-        <>
-          <Text style={s.sectionLabel}>PRIVACY</Text>
-          <Card padding={0} style={s.card}>
-            <ToggleRow
-              label="Hide session names on Lock Screen & Watch"
-              desc="Show 'Focus session' instead of the session name on the Lock Screen, Dynamic Island and Apple Watch. Applies from your next session."
+        {/* 3. Calendars */}
+        {isCalendarSupported() && (
+          <SettingsSection
+            label="CALENDARS"
+            footnote="Shows your calendar events in Anchor and adds completed sessions to an Anchor calendar."
+          >
+            <SwitchRow label="Apple Calendar" value={calendarSyncEnabled} onChange={onToggleCalendarSync} />
+            {googleConnected ? (
+              <SwitchRow
+                label="Google Calendar"
+                detail="Connected via iPhone"
+                value={calendarSyncEnabled && includeGoogle}
+                onChange={onToggleGoogle}
+                disabled={!calendarSyncEnabled}
+              />
+            ) : (
+              <SettingsRow
+                label="Google Calendar"
+                badge="New"
+                right={
+                  <TouchableOpacity
+                    style={s.connectBtn}
+                    onPress={() => { hLight(); setConnectOpen(true); }}
+                    activeOpacity={0.7}
+                    accessibilityLabel="Connect Google Calendar"
+                  >
+                    <Text style={s.connectTxt}>Connect</Text>
+                  </TouchableOpacity>
+                }
+              />
+            )}
+          </SettingsSection>
+        )}
+
+        {/* Privacy: the Live Activity is readable on the Lock Screen and Apple Watch */}
+        {Platform.OS === 'ios' && (
+          <SettingsSection
+            label="PRIVACY"
+            footnote="Shows 'Focus session' instead of the session name on the Lock Screen, Dynamic Island and Apple Watch. Applies from your next session."
+          >
+            <SwitchRow
+              label="Hide session names"
               value={hideSessionNames}
               onChange={onToggleHideSessionNames}
             />
-          </Card>
-        </>
-      )}
+          </SettingsSection>
+        )}
 
-      <Text style={s.sectionLabel}>PREFERENCES</Text>
-      <Card padding={0} style={s.card}>
-        <ToggleRow
-          label="Notifications"
-          desc="Master switch — enables all notification types"
-          value={user.notificationsEnabled}
-          onChange={v => updateAndSync({ notificationsEnabled: v })}
+        {/* 4. Device */}
+        <SettingsSection label="DEVICE">
+          {!isPadDevice && (
+            <SettingsRow
+              label="NFC tags"
+              value={tagCount === 0 ? 'None' : String(tagCount)}
+              onPress={() => nav.navigate('NFCSetup')}
+            />
+          )}
+          <SettingsRow
+            label="Notifications"
+            value={user.notificationsEnabled ? `${notifyOn} on` : 'Off'}
+            onPress={() => nav.navigate('NotificationSettings')}
+          />
+        </SettingsSection>
+
+        {/* 5. Sign out / delete */}
+        <SettingsSection>
+          <SettingsRow label="Sign out" labelStyle={s.signOut} onPress={nav.requestSignOut} chevron={false} />
+          <SettingsRow
+            label="Delete all sessions"
+            labelStyle={s.deleteLabel}
+            onPress={deleteAllSessions}
+            chevron={false}
+            right={wiping ? <ActivityIndicator size="small" color={C.textMuted} /> : undefined}
+          />
+          <SettingsRow
+            label="Delete account"
+            labelStyle={s.deleteLabel}
+            onPress={() => { setConfirmText(''); setDeleteModal(true); }}
+            chevron={false}
+          />
+        </SettingsSection>
+      </ScrollView>
+
+      {/* ── Sheets ── */}
+      <BottomSheet visible={sheet === 'daily'} onClose={() => setSheet(null)} title="Daily goal">
+        <SheetSubtitle>Target focus time per day. Drives the Dashboard's progress.</SheetSubtitle>
+        <ChipRow
+          options={DAILY_GOAL_OPTIONS.map(o => o.minutes)}
+          active={user.dailyGoalMinutes}
+          onSelect={v => save({ dailyGoalMinutes: v })}
+          labelOf={v => DAILY_GOAL_OPTIONS.find(o => o.minutes === v)?.label ?? `${v}m`}
         />
-      </Card>
+      </BottomSheet>
 
-      {user.notificationsEnabled && (<>
-        <Text style={s.sectionLabel}>NOTIFICATION TYPES</Text>
-        <Card padding={0} style={s.card}>
-          <ToggleRow
-            label="Daily start nudge"
-            desc="Morning reminder — skipped if you've already started a session"
-            value={user.notify.dailyNudge}
-            onChange={v => updateAndSync({ notify: { ...user.notify, dailyNudge: v } })}
-          />
-          <ToggleRow
-            label="In-session phase alerts"
-            desc="Pomodoro focus↔break boundaries and session complete"
-            value={user.notify.inSessionAlerts}
-            onChange={v => updateAndSync({ notify: { ...user.notify, inSessionAlerts: v } })}
-          />
-          <ToggleRow
-            label="Daily summary"
-            desc="Your focus minutes, sessions, and score for the day"
-            value={user.notify.dailySummary}
-            onChange={v => updateAndSync({ notify: { ...user.notify, dailySummary: v } })}
-          />
-          <ToggleRow
-            label="Streak at risk"
-            desc="Alert an hour after the report time if you haven't focused yet"
-            value={user.notify.streakAlert}
-            onChange={v => updateAndSync({ notify: { ...user.notify, streakAlert: v } })}
-          />
-          <ToggleRow
-            label="Goal progress nudge"
-            desc="Reminder when you're partway to your daily goal"
-            value={user.notify.goalNudge}
-            onChange={v => updateAndSync({ notify: { ...user.notify, goalNudge: v } })}
-          />
-          <ToggleRow
-            label="Goal achieved"
-            desc="Celebration when you hit your daily focus goal"
-            value={user.notify.goalAchieved}
-            onChange={v => updateAndSync({ notify: { ...user.notify, goalAchieved: v } })}
+      <BottomSheet visible={sheet === 'weekly'} onClose={() => setSheet(null)} title="Weekly goal">
+        <SheetSubtitle>Weekly target. Used in the Analytics health score.</SheetSubtitle>
+        <ChipRow
+          options={WEEKLY_GOAL_OPTIONS.map(o => o.minutes)}
+          active={user.weeklyGoalMinutes}
+          onSelect={v => save({ weeklyGoalMinutes: v })}
+          labelOf={v => WEEKLY_GOAL_OPTIONS.find(o => o.minutes === v)?.label ?? `${v}m`}
+        />
+      </BottomSheet>
+
+      <BottomSheet visible={sheet === 'session'} onClose={() => setSheet(null)} title="Session defaults">
+        <SheetSubtitle>Pre-selected when you open New Session.</SheetSubtitle>
+        <SheetFieldLabel>DURATION</SheetFieldLabel>
+        <ChipRow
+          options={DURATION_OPTIONS}
+          active={user.preferredDuration}
+          onSelect={v => save({ preferredDuration: v })}
+          labelOf={v => `${v} min`}
+        />
+        <Card flat padding={0} style={s.sheetCard}>
+          <SwitchRow
+            label="Pomodoro mode"
+            value={user.pomodoroEnabled}
+            onChange={v => save({ pomodoroEnabled: v })}
           />
         </Card>
+        <Text style={s.sheetNote}>Pomodoro: 25 min focus / 5 min break.</Text>
+      </BottomSheet>
 
-        {user.notify.dailyNudge && (
-          <Card padding={spacing.lg} style={s.selectCard}>
-            <Text style={s.rowLabel}>Start nudge time</Text>
-            <Text style={s.rowDesc}>Morning hour for the daily start nudge</Text>
-            <ChipRow
-              options={[7, 8, 9, 10, 11, 12] as number[]}
-              active={user.nudgeHour}
-              onSelect={v => updateAndSync({ nudgeHour: v })}
-              labelOf={fmtHour}
-            />
-          </Card>
-        )}
-
-        {(user.notify.dailySummary || user.notify.goalNudge || user.notify.streakAlert) && (
-          <Card padding={spacing.lg} style={s.selectCard}>
-            <Text style={s.rowLabel}>Evening report time</Text>
-            <Text style={s.rowDesc}>Hour for the daily summary and goal progress nudge</Text>
-            <ChipRow
-              options={[17, 18, 19, 20, 21, 22] as number[]}
-              active={user.reminderHour}
-              onSelect={v => updateAndSync({ reminderHour: v })}
-              labelOf={fmtHour}
-            />
-          </Card>
-        )}
-      </>)}
-
-      <Text style={s.sectionLabel}>CONNECTED HARDWARE</Text>
-      <TouchableOpacity onPress={() => nav.navigate('NFCSetup', { from: 'Settings' })} activeOpacity={0.75}>
-        <Card padding={0} style={s.card}>
-        <View style={s.linkRow}>
-          <View style={s.rowInfo}>
-            <Text style={s.rowLabel}>NFC Tags</Text>
-            <Text style={s.rowDesc}>
-              {nav.userTags.length === 0
-                ? 'No tags registered — add one to verify your focus location'
-                : `${nav.userTags.length} tag${nav.userTags.length === 1 ? '' : 's'} registered`}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={s.rowDesc.color as string} />
-        </View>
-        </Card>
-      </TouchableOpacity>
-
-      <Text style={s.sectionLabel}>ACCOUNT</Text>
-      <TouchableOpacity
-        onPress={() => { setConfirmText(''); setDeleteModal(true); }}
-        activeOpacity={0.75}
-      >
-        <Card padding={0} style={s.card}>
-        <View style={s.linkRow}>
-          <View style={s.rowInfo}>
-            <Text style={[s.rowLabel, s.dangerLabel]}>Delete Account</Text>
-            <Text style={s.rowDesc}>Permanently erase your account and all session data</Text>
-          </View>
-          <Ionicons name="trash-outline" size={18} color="#ff0000" />
-        </View>
-        </Card>
-      </TouchableOpacity>
-
-      <View style={{ height: 48 }} />
+      {isCalendarSupported() && (
+        <BottomSheet visible={connectOpen} onClose={() => setConnectOpen(false)} title="Connect Google Calendar">
+          <SheetSubtitle>
+            Anchor reads Google Calendar through your iPhone, so there's nothing to sign in to here.
+          </SheetSubtitle>
+          {[
+            'Open the Settings app and go to Apps → Calendar → Calendar Accounts (on iOS 17 or earlier: Calendar → Accounts).',
+            'Tap Add Account → Google and sign in.',
+            'Make sure Calendars is switched on for that account.',
+            calendarSyncEnabled
+              ? 'Come back to Anchor. Your Google calendars show up here.'
+              : 'Come back to Anchor and turn on Apple Calendar so Anchor can read them.',
+          ].map((step, i) => (
+            <View key={i} style={s.stepRow}>
+              <View style={s.stepNum}><Text style={s.stepNumTxt}>{i + 1}</Text></View>
+              <Text style={s.stepTxt}>{step}</Text>
+            </View>
+          ))}
+          <GlassButton style={s.sheetBtn} onPress={openIOSSettings} activeOpacity={0.85}>
+            <Text style={s.sheetBtnTxt}>Open Settings</Text>
+          </GlassButton>
+          <Text style={s.sheetNote}>Settings opens on Anchor's page. Go back to the main list to find Apps → Calendar.</Text>
+        </BottomSheet>
+      )}
 
       <Modal
         visible={deleteModal}
@@ -388,14 +386,14 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
               autoCorrect={false}
             />
             <View style={s.modalActions}>
-              <TouchableOpacity
+              <GlassButton
                 style={s.modalCancelBtn}
                 onPress={() => setDeleteModal(false)}
                 disabled={deleting}
               >
                 <Text style={s.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </GlassButton>
+              <GlassButton
                 style={[s.modalDeleteBtn, (!deleteArmed || deleting) && { opacity: 0.45 }]}
                 onPress={deleteAccount}
                 disabled={!deleteArmed || deleting}
@@ -403,47 +401,54 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
                 {deleting
                   ? <ActivityIndicator color={colors.white} size="small" />
                   : <Text style={s.modalDeleteText}>Delete</Text>}
-              </TouchableOpacity>
+              </GlassButton>
             </View>
           </View>
         </View>
       </Modal>
-      </ScrollView>
     </View>
   );
 }
 
+const C = ui.color;
+
 const s = StyleSheet.create({
-  root:         { flex: 1, backgroundColor: colors.bg },
-  screen:       { flex: 1, backgroundColor: 'transparent' },
-  container:    { paddingHorizontal: spacing.xl, paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 48 },
-  header:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 },
-  menuBtn:      { width: 40, height: 40, justifyContent: 'center' },
-  title:        { fontSize: fontSize.xl, fontWeight: '700', color: colors.ink },
-  sectionLabel: { fontSize: 11, fontWeight: '700', color: colors.muted, letterSpacing: 1.2, marginBottom: 10, marginTop: 4 },
-  // Card surfaces are now the frosted glass <Card>; these keep only radius +
-  // spacing (the glass owns the fill, border and — for selectCard — padding).
-  card:         { borderRadius: radii.lg, marginBottom: spacing.lg, overflow: 'hidden' },
-  selectCard:   { borderRadius: radii.lg, marginBottom: spacing.md },
-  profileRow:   { flexDirection: 'row', alignItems: 'center', padding: spacing.lg, gap: spacing.md },
-  avatar:       { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.ink, justifyContent: 'center', alignItems: 'center' },
-  avatarTxt:    { color: colors.white, fontWeight: '700', fontSize: fontSize.lg },
-  profileInfo:  { flex: 1 },
-  profileName:  { fontSize: fontSize.lg, fontWeight: '700', color: colors.ink, marginBottom: 2 },
-  profileEmail: { fontSize: fontSize.sm, color: colors.muted },
-  linkRow:      { flexDirection: 'row', alignItems: 'center', padding: spacing.lg },
-  toggleRow:    { flexDirection: 'row', alignItems: 'center', padding: spacing.lg },
-  rowInfo:      { flex: 1, marginRight: spacing.md },
-  rowLabel:     { fontSize: fontSize.md, fontWeight: '600', color: colors.ink, marginBottom: 2 },
-  rowDesc:      { fontSize: fontSize.xs + 1, color: colors.muted },
-  chipsRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  chip:         { paddingHorizontal: spacing.md + 2, paddingVertical: spacing.sm, borderRadius: radii.full, borderWidth: 1.5, borderColor: colors.border },
-  chipOn:       { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipTxt:      { fontSize: fontSize.sm, color: colors.muted, fontWeight: '500' },
-  chipTxtOn:    { color: colors.white, fontWeight: '600' },
+  root:      { flex: 1, backgroundColor: 'transparent' },
+  container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 48, gap: ui.space.lg },
+  header:    { flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, marginBottom: ui.space.lg },
+  headerBtn: { width: 40, height: 40, justifyContent: 'center' },
+  title:     { fontSize: 26, fontWeight: '700', color: C.ink },
+
+  // Account card
+  profileRow:  { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, paddingHorizontal: ui.space.xxl, paddingVertical: ui.space.xl },
+  avatar:      { width: 44, height: 44, borderRadius: 22, backgroundColor: C.inkStrong, justifyContent: 'center', alignItems: 'center' },
+  avatarTxt:   { color: C.onDark, fontWeight: '700', fontSize: 18 },
+  profileInfo: { flex: 1, minWidth: 0 },
+  profileName: { fontSize: 16, fontWeight: '700', color: C.ink, marginBottom: 2 },
+  profileMeta: { fontSize: 12, color: C.textMuted },
+
+  // Google Calendar "Connect" outline pill
+  connectBtn: {
+    paddingHorizontal: ui.space.xxl, paddingVertical: 5, borderRadius: ui.radius.pill,
+    borderWidth: 1, borderColor: C.border,
+  },
+  connectTxt: { fontSize: 13, fontWeight: '600', color: C.ink },
+
+  // Last card
+  signOut:     { fontWeight: '600', color: colors.ink },   // #313852
+  deleteLabel: { fontWeight: '600', color: C.danger.solid },
+
+  // Sheets
+  sheetCard:   { borderWidth: 1, borderColor: C.ground, borderRadius: ui.radius.lg, overflow: 'hidden' },
+  stepRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  stepNum:     { width: 22, height: 22, borderRadius: 11, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  stepNumTxt:  { fontSize: 12, fontWeight: '700', color: C.onDark },
+  stepTxt:     { flex: 1, fontSize: 15, color: C.ink, lineHeight: 21 },
+  sheetBtn:    { height: 52, borderRadius: ui.radius.lg, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
+  sheetBtnTxt: { fontSize: 15, fontWeight: '700', color: C.onDark },
+  sheetNote:   { fontSize: 12, color: C.textMuted, textAlign: 'center' },
 
   // Account deletion
-  dangerLabel:     { color: '#ff0000' },
   modalOverlay:    { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 32 },
   modalCard:       { backgroundColor: colors.white, borderRadius: radii.xl, padding: 24, width: '100%', maxWidth: 340 },
   modalTitle:      { fontSize: fontSize.xl - 1, fontWeight: '700', color: colors.ink, marginBottom: 8 },

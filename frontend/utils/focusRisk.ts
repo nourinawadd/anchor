@@ -109,7 +109,7 @@ export function riskNoticeView(
   if (p.state !== 'prediction_available' || !p.shouldWarn || p.probability === null) return HIDDEN;
 
   const measured = p.probabilityKind === 'calibrated_model'
-    ? `Estimated abandonment risk for this setup: ${pct(p.probability)}, from your own session history.`
+    ? `Chance you'll stop early with this setup: ${pct(p.probability)}, from your own session history.`
     : `You've abandoned ${p.confidence.abandonedSessions} of your last ${p.confidence.eligibleSessions} sessions.`;
 
   const confidenceNote = p.confidence.level === 'low'

@@ -163,11 +163,13 @@ export function ruleBasedInsight(profile) {
   const bestHour = hourly.some(m => m > 0) ? argmax(hourly) : 9;
   const optimal  = clamp(Math.round((profile?.medianMinutes || 25) / 5) * 5, 15, 120);
 
-  // Busiest days first; always at least two entries.
+  // Busiest days first — only days the user actually focused on. (This used
+  // to pad a single active day with the next weekday at 0 minutes, i.e. a
+  // suggestion with no session behind it.) Monday only if there's no data at
+  // all, which getOrGenerateInsight never sends (it needs MIN_SESSIONS).
   const maxDay = Math.max(...weekday, 1);
   let days = weekday.map((m, i) => ({ i, m })).filter(d => d.m > 0).sort((a, b) => b.m - a.m || a.i - b.i).slice(0, 3);
   if (days.length === 0) days = [{ i: 1, m: 0 }];
-  if (days.length === 1) days.push({ i: (days[0].i + 1) % 7, m: 0 });
 
   const cats = [...(profile?.categoryBreakdown ?? [])].sort((a, b) => b.totalMins - a.totalMins);
   const categoryFor = (dayName) => (cats.find(c => c.bestDay === dayName) ?? cats[0])?.name ?? 'Focus';
@@ -311,6 +313,14 @@ export async function getOrGenerateInsight(userId, { force = false } = {}) {
   }
 
   const { data, meta } = await generate(buildInsightMessages(profile), FOCUS_INSIGHT_TASK, { context: profile, userId });
+  // safeDefault is ruleBasedInsight({}): an insight from an empty profile ("You
+  // focus best around 09:00, especially on Mondays"), not from this user's
+  // sessions. Never store or show it as theirs.
+  if (meta.degraded) {
+    const err = new Error('AI insights are not available right now');
+    err.code = 'AI_UNAVAILABLE';
+    throw err;
+  }
 
   const insight = await AIInsight.findOneAndUpdate(
     { userId },

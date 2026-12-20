@@ -9,6 +9,7 @@ import {
   TextInput, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
@@ -19,6 +20,7 @@ import { listTasks, type StudyTask, type TaskKind } from '../api/planner';
 import type { SessionCategory } from '../store/user';
 import { shortDayMonth } from '../utils/dates';
 import { hLight, hSuccess } from '../utils/haptics';
+import { GlassButton } from '../components/Glass';
 
 const MAX_COURSES = 3;   // the app's category limit
 const KIND_LABEL: Record<TaskKind, string> = { EXAM: 'Exam', QUIZ: 'Quiz', ASSIGNMENT: 'Assignment', STUDY: 'Study' };
@@ -99,9 +101,7 @@ export default function SubjectsScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => nav.navigate('AIInsights')} accessibilityLabel="Back to insights">
-          <Ionicons name="chevron-back" size={22} color={ui.color.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={styles.headerBtn} />
         <Text style={styles.headerTitle}>Subject Assistant</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={openAdd} accessibilityLabel="Add course">
           <Ionicons name="add" size={24} color={ui.color.ink} />
@@ -180,14 +180,14 @@ export default function SubjectsScreen({ nav }: { nav: NavProps }) {
           onSubmitEditing={addCourse}
           accessibilityLabel="Course name"
         />
-        <TouchableOpacity
+        <GlassButton
           style={[styles.primaryBtn, (!newName.trim() || saving) && styles.btnOff]}
           onPress={addCourse}
           disabled={!newName.trim() || saving}
           activeOpacity={0.85}
         >
           {saving ? <ActivityIndicator color={ui.color.onDark} /> : <Text style={styles.primaryBtnText}>Add course</Text>}
-        </TouchableOpacity>
+        </GlassButton>
       </BottomSheet>
     </View>
   );
@@ -196,7 +196,7 @@ export default function SubjectsScreen({ nav }: { nav: NavProps }) {
 const C = ui.color;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.ground },
+  screen: { flex: 1, backgroundColor: 'transparent' },
 
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

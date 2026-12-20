@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Animated } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { View, Text, StyleSheet, ScrollView, Platform, Animated } from 'react-native';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
-import GlassBackdrop from '../components/GlassBackdrop';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
-import { apiFetch } from '../api/client';
+import { cachedFetch, peekCached } from '../api/client';
+import { GlassButton } from '../components/Glass';
 
 type FilterType = 'Day' | 'Week' | 'Month';
 type BarItem    = { label: string; minutes: number };
@@ -41,6 +41,17 @@ function fmtHour(h: number | null): string {
   if (h === 0)    return '12 AM';
   if (h === 12)   return '12 PM';
   return h < 12 ? `${h} AM` : `${h - 12} PM`;
+}
+
+// One number with its label; '—' (no data) is shown muted.
+function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <Card padding={spacing.lg} style={[s.card, s.tile]}>
+      <Text style={s.cardLabel} numberOfLines={1}>{label}</Text>
+      <Text style={[s.tileNum, value === '—' && { color: colors.mutedLight }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      {sub ? <Text style={s.sub} numberOfLines={1}>{sub}</Text> : null}
+    </Card>
+  );
 }
 
 function BarChart({ data, maxMins, progress }: {
@@ -81,15 +92,20 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
   const initial = nav.user.name.charAt(0).toUpperCase();
 
   const [filter,  setFilter]  = useState<FilterType>('Week');
-  const [summary, setSummary] = useState<SummaryResponse | null>(null);
-  const progressAnim = useRef(new Animated.Value(0)).current;
+  const summaryPath = (f: FilterType) => `/analytics/summary?period=${f.toLowerCase()}`;
+  // Last result shows at once (api/client cache, bars already full); the effect refreshes it.
+  const [summary, setSummary] = useState<SummaryResponse | null>(() => peekCached<SummaryResponse>(summaryPath('Week'), nav.token) ?? null);
+  const progressAnim = useRef(new Animated.Value(summary ? 1 : 0)).current;
 
   useEffect(() => {
     if (!nav.token) return;
-    setSummary(null);
-    apiFetch<SummaryResponse>(`/analytics/summary?period=${filter.toLowerCase()}`, nav.token)
+    const cached = peekCached<SummaryResponse>(summaryPath(filter), nav.token);
+    setSummary(cached ?? null);
+    if (cached) progressAnim.setValue(1);
+    cachedFetch<SummaryResponse>(summaryPath(filter), nav.token)
       .then(data => {
         setSummary(data);
+        if (cached) return;   // already on screen: swap the numbers in, don't replay the bars
         progressAnim.setValue(0);
         Animated.spring(progressAnim, {
           toValue: 1, friction: 6, tension: 55, useNativeDriver: false,
@@ -106,18 +122,16 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
   const bestTime   = fmtHour(summary?.bestHour ?? null);
   const health     = summary?.healthScore       ?? 0;
   const breakdown  = summary?.healthBreakdown   ?? { consistency: 0, completion: 0, volume: 0 };
+  const longest    = summary?.longestStreak     ?? 0;
 
   const periodLabel = filter === 'Day' ? 'today' : filter === 'Week' ? 'this week' : 'this month';
   const chartTitle  = filter === 'Day' ? 'Daily'  : filter === 'Week' ? 'Weekly'    : 'Monthly';
 
   return (
     <View style={s.screen}>
-      <GlassBackdrop />
 
       <View style={s.header}>
-        <TouchableOpacity style={s.menuBtn} onPress={nav.openDrawer} activeOpacity={0.7}>
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
-        </TouchableOpacity>
+        <HeaderLeft nav={nav} style={s.menuBtn} size={24} color={colors.ink} />
         <Text style={s.title}>Analytics</Text>
         <View style={s.avatar}>
           <Text style={s.avatarText}>{initial}</Text>
@@ -126,61 +140,38 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
 
       <View style={s.filterWrap}>
         {FILTERS.map(f => (
-          <TouchableOpacity
+          <GlassButton
             key={f}
             style={[s.filterBtn, filter === f && s.filterBtnOn]}
             onPress={() => setFilter(f)}
             activeOpacity={0.75}
           >
             <Text style={[s.filterTxt, filter === f && s.filterTxtOn]}>{f}</Text>
-          </TouchableOpacity>
+          </GlassButton>
         ))}
       </View>
 
       <ScrollView contentContainerStyle={[s.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
 
-        {/* Focus card + bar chart */}
+        {/* The selected period at a glance */}
+        <View style={s.row}>
+          <Tile label="Sessions"   value={summary ? String(summary.sessionsCount) : '—'} sub={periodLabel} />
+          <Tile label="Focus time" value={summary ? fmtHours(focusMins) : '—'}           sub={periodLabel} />
+          <Tile label="Avg score"  value={hasData ? String(Math.round(summary!.averageFocusScore)) : '—'} sub="per session" />
+        </View>
+
+        {/* Bar chart (its totals are the tiles above) */}
         <Card padding={spacing.xl} style={s.card}>
-          <View style={s.cardTop}>
-            <View>
-              <Text style={s.cardLabel}>{chartTitle} Focus</Text>
-              {hasData
-                ? <Text style={s.bigNum}>{fmtHours(focusMins)}</Text>
-                : <Text style={s.emptyVal}>{summary === null ? 'Loading…' : 'No sessions yet'}</Text>}
-              <Text style={s.sub}>{periodLabel}</Text>
-            </View>
-            {hasData && (
-              <View style={s.totalBadge}>
-                <Text style={s.totalBadgeTxt}>{summary!.sessionsCount} sessions</Text>
-              </View>
-            )}
-          </View>
+          <Text style={s.cardLabel}>{chartTitle} Focus</Text>
+          {!hasData && <Text style={s.emptyVal}>{summary === null ? 'Loading…' : 'No sessions yet'}</Text>}
+          <Text style={s.sub}>{periodLabel}</Text>
           <BarChart data={barData} maxMins={maxMins} progress={progressAnim} />
         </Card>
 
-        {/* Stat pair */}
         <View style={s.row}>
-
-          <Card padding={spacing.xl} style={[s.card, s.half]}>
-            <Text style={s.cardLabel}>Completion</Text>
-            {hasData ? (
-              <Text style={s.bigNum}>{compRate}%</Text>
-            ) : (
-              <>
-                <Text style={s.emptyVal}>—</Text>
-                <Text style={s.sub}>no data</Text>
-              </>
-            )}
-          </Card>
-
-          <Card padding={spacing.xl} style={[s.card, s.half]}>
-            <Text style={s.cardLabel}>Best Time</Text>
-            <Text style={[s.bigNum, bestTime === '—' && { color: colors.mutedLight }]}>{bestTime}</Text>
-            <Text style={s.sub}>
-              {bestTime === '—' ? 'complete sessions' : 'most productive'}
-            </Text>
-          </Card>
-
+          <Tile label="Completion" value={hasData ? `${compRate}%` : '—'} sub={hasData ? 'completed' : 'no data'} />
+          <Tile label="Best Time"  value={bestTime} sub={bestTime === '—' ? 'complete sessions' : 'most productive'} />
+          <Tile label="Longest streak" value={summary ? String(longest) : '—'} sub={longest === 1 ? 'day' : 'days'} />
         </View>
 
         {/* Focus Health */}
@@ -241,7 +232,7 @@ const bc = StyleSheet.create({
 });
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1, backgroundColor: 'transparent' },
 
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -271,18 +262,14 @@ const s = StyleSheet.create({
     borderRadius: radii.xl,
     marginBottom: spacing.md,
   },
-  cardTop:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   cardLabel:  { fontSize: fontSize.xs, fontWeight: '700', color: colors.muted, letterSpacing: 1, textTransform: 'uppercase', marginBottom: spacing.xs },
-  bigNum:     { fontSize: 30, fontWeight: '800', color: colors.ink, marginBottom: 2 },
+  tile:       { flex: 1 },
+  tileNum:    { fontSize: 22, fontWeight: '800', color: colors.ink, marginBottom: 2 },
   emptyVal:   { fontSize: fontSize.lg, color: colors.mutedLight, fontWeight: '600', marginBottom: 2 },
   emptyMsg:   { fontSize: fontSize.sm, color: colors.mutedLight, marginTop: spacing.sm, lineHeight: 20 },
   sub:        { fontSize: fontSize.xs, color: colors.muted },
 
-  totalBadge:    { backgroundColor: colors.border, borderRadius: radii.full, paddingVertical: 5, paddingHorizontal: spacing.md },
-  totalBadgeTxt: { fontSize: fontSize.xs, fontWeight: '600', color: colors.inkSoft },
-
   row:  { flexDirection: 'row', gap: spacing.md },
-  half: { flex: 1, marginBottom: spacing.md },
 
   healthRow: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: spacing.md },
   healthNum: { fontSize: 48, fontWeight: '800', color: colors.ink, lineHeight: 52 },

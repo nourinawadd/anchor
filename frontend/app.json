@@ -72,6 +72,14 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Anchor uses your photos so you can upload pictures of your notes to a course.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",

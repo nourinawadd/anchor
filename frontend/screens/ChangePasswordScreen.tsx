@@ -5,13 +5,14 @@
 // this device stays signed in while other devices are logged out.
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, Alert,
+  View, Text, TextInput, Alert,
   StyleSheet, KeyboardAvoidingView, Platform, ScrollView,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch, setTokens } from '../api/client';
+import { GlassButton } from '../components/Glass';
 
 const MIN_PASSWORD = 8;
 
@@ -42,7 +43,7 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
       await setTokens({ accessToken, refreshToken });
       nav.setToken(accessToken);
       Alert.alert('Password changed', 'Your password has been updated. Other devices have been signed out.');
-      nav.navigate('Profile');
+      nav.backTo('Settings');
     } catch (e: any) {
       setError(e.message ?? 'Could not change your password. Try again.');
     } finally {
@@ -55,9 +56,7 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
       <ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: 28 + sidePadding }]} keyboardShouldPersistTaps="handled">
 
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => nav.navigate('Profile')}>
-            <Ionicons name="chevron-back" size={24} color="#313852" />
-          </TouchableOpacity>
+          <HeaderLeft nav={nav} style={styles.backBtn} size={26} color="#313852" />
           <Text style={styles.title}>Change Password</Text>
           <View style={styles.headerSpacer} />
         </View>
@@ -92,13 +91,13 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
           textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
         />
 
-        <TouchableOpacity
+        <GlassButton
           style={[styles.button, loading && styles.buttonDisabled]}
           onPress={submit}
           disabled={loading}
         >
           <Text style={styles.buttonText}>{loading ? 'Updating…' : 'Update password'}</Text>
-        </TouchableOpacity>
+        </GlassButton>
 
       </ScrollView>
     </KeyboardAvoidingView>
@@ -106,7 +105,7 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
 }
 
 const styles = StyleSheet.create({
-  flex:           { flex: 1, backgroundColor: '#F6F7F1' },
+  flex: { flex: 1, backgroundColor: 'transparent' },
   container:      { padding: 28, paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 40 },
   header:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
   backBtn:        { width: 40, height: 40, justifyContent: 'center' },

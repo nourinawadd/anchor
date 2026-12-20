@@ -1,13 +1,14 @@
 // Screen 3 of the "AI Insights + Study" design: "How can I help?" — pick the
 // Focus Coach (your focus data) or the Subject Assistant (your courses).
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
 import BottomSheet from './BottomSheet';
 import { hLight } from '../utils/haptics';
+import { GlassButton } from './Glass';
 
-export type AssistantKind = 'coach' | 'subjects';
+export type AssistantKind = 'coach' | 'subjects' | 'assistant';
 
 type Props = {
   visible: boolean;
@@ -20,7 +21,7 @@ export default function AssistantChooserSheet({ visible, onClose, onPick }: Prop
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="How can I help?">
-      <TouchableOpacity style={[styles.option, styles.optionDark]} onPress={() => pick('coach')} activeOpacity={0.85}>
+      <GlassButton style={[styles.option, styles.optionDark]} onPress={() => pick('coach')} activeOpacity={0.85}>
         <View style={[styles.icon, styles.iconDark]}>
           <Ionicons name="sparkles" size={21} color={ui.color.accent} />
         </View>
@@ -29,9 +30,9 @@ export default function AssistantChooserSheet({ visible, onClose, onPick }: Prop
           <Text style={[styles.optionSub, styles.onDarkMuted]}>Ask about your focus, habits and these insights</Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={ui.color.onDark} />
-      </TouchableOpacity>
+      </GlassButton>
 
-      <TouchableOpacity style={[styles.option, styles.optionLight]} onPress={() => pick('subjects')} activeOpacity={0.85}>
+      <GlassButton style={[styles.option, styles.optionLight]} onPress={() => pick('subjects')} activeOpacity={0.85}>
         <View style={[styles.icon, styles.iconLight]}>
           <Ionicons name="book-outline" size={21} color={ui.color.plan.text} />
         </View>
@@ -40,7 +41,18 @@ export default function AssistantChooserSheet({ visible, onClose, onPick }: Prop
           <Text style={styles.optionSub}>Chats and materials for each of your courses</Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={ui.color.ink} />
-      </TouchableOpacity>
+      </GlassButton>
+
+      <GlassButton style={[styles.option, styles.optionLight]} onPress={() => pick('assistant')} activeOpacity={0.85}>
+        <View style={[styles.icon, styles.iconLight]}>
+          <Ionicons name="chatbubbles-outline" size={21} color={ui.color.plan.text} />
+        </View>
+        <View style={styles.text}>
+          <Text style={styles.optionTitle}>Ask anything</Text>
+          <Text style={styles.optionSub}>Plans, deadlines, focus and your notes in one chat</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={ui.color.ink} />
+      </GlassButton>
     </BottomSheet>
   );
 }
