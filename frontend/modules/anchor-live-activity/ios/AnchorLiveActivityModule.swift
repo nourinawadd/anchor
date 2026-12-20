@@ -15,6 +15,10 @@ struct AnchorSessionAttributes: ActivityAttributes {
     /// Paused (or finished) — render the frozen remainingSecs instead of ticking.
     var paused: Bool
     var remainingSecs: Int
+    /// The current phase is the session's last (Countdown focus, or the
+    /// break after the final Pomodoro round). Once it goes stale the widget shows Complete
+    /// on its own; any other stale phase asks the user to open Anchor.
+    var endsSession: Bool
   }
 
   var sessionName: String
@@ -28,6 +32,7 @@ struct LiveActivityContent: Record {
   @Field var endDateMs: Double = 0
   @Field var paused: Bool = false
   @Field var remainingSecs: Int = 0
+  @Field var endsSession: Bool = false
 }
 
 struct LiveActivityStart: Record {
@@ -39,7 +44,17 @@ struct LiveActivityStart: Record {
   @Field var endDateMs: Double = 0
   @Field var paused: Bool = false
   @Field var remainingSecs: Int = 0
+  @Field var endsSession: Bool = false
 }
+
+struct LiveActivityEnd: Record {
+  /// The session completed: leave a "Session complete" card up for a while
+  /// (Lock Screen, Dynamic Island, Watch Smart Stack) instead of removing it.
+  @Field var completed: Bool = false
+}
+
+/// How long the "Session complete" card stays after a completed session.
+private let completeLinger: TimeInterval = 15 * 60
 
 public class AnchorLiveActivityModule: Module {
   public func definition() -> ModuleDefinition {
@@ -74,12 +89,13 @@ public class AnchorLiveActivityModule: Module {
         )
         let state = Self.contentState(
           phase: opts.phase, round: opts.round, endDateMs: opts.endDateMs,
-          paused: opts.paused, remainingSecs: opts.remainingSecs
+          paused: opts.paused, remainingSecs: opts.remainingSecs,
+          endsSession: opts.endsSession
         )
         do {
           _ = try Activity.request(
             attributes: attributes,
-            content: ActivityContent(state: state, staleDate: nil)
+            content: Self.content(state)
           )
           promise.resolve(true)
         } catch {
@@ -96,39 +112,66 @@ public class AnchorLiveActivityModule: Module {
       Task {
         let state = Self.contentState(
           phase: opts.phase, round: opts.round, endDateMs: opts.endDateMs,
-          paused: opts.paused, remainingSecs: opts.remainingSecs
+          paused: opts.paused, remainingSecs: opts.remainingSecs,
+          endsSession: opts.endsSession
         )
         for activity in Activity<AnchorSessionAttributes>.activities {
-          await activity.update(ActivityContent(state: state, staleDate: nil))
+          await activity.update(Self.content(state))
         }
         promise.resolve(nil)
       }
     }
 
-    AsyncFunction("endActivity") { (promise: Promise) in
+    AsyncFunction("endActivity") { (opts: LiveActivityEnd, promise: Promise) in
       guard #available(iOS 16.2, *) else {
         promise.resolve(nil)
         return
       }
       Task {
         for activity in Activity<AnchorSessionAttributes>.activities {
-          await activity.end(nil, dismissalPolicy: .immediate)
+          if opts.completed {
+            // Freeze on the Complete state (paused at 0, last phase) and keep
+            // it visible for a while, so the Watch shows "Session complete".
+            var finalState = activity.content.state
+            finalState.paused = true
+            finalState.remainingSecs = 0
+            finalState.endsSession = true
+            finalState.endDate = Date()
+            await activity.end(
+              ActivityContent(state: finalState, staleDate: nil),
+              dismissalPolicy: .after(Date().addingTimeInterval(completeLinger))
+            )
+          } else {
+            await activity.end(nil, dismissalPolicy: .immediate)
+          }
         }
         promise.resolve(nil)
       }
     }
   }
 
+  /// Running content goes stale at the phase deadline, so the widget can flip
+  /// to Complete / "Open Anchor" by itself while the app is suspended. Paused
+  /// content never goes stale.
+  @available(iOS 16.2, *)
+  private static func content(
+    _ state: AnchorSessionAttributes.ContentState
+  ) -> ActivityContent<AnchorSessionAttributes.ContentState> {
+    ActivityContent(state: state, staleDate: state.paused ? nil : state.endDate)
+  }
+
   @available(iOS 16.2, *)
   private static func contentState(
-    phase: String, round: Int, endDateMs: Double, paused: Bool, remainingSecs: Int
+    phase: String, round: Int, endDateMs: Double, paused: Bool, remainingSecs: Int,
+    endsSession: Bool
   ) -> AnchorSessionAttributes.ContentState {
     AnchorSessionAttributes.ContentState(
       phase: phase,
       round: round,
       endDate: Date(timeIntervalSince1970: endDateMs / 1000),
       paused: paused,
-      remainingSecs: remainingSecs
+      remainingSecs: remainingSecs,
+      endsSession: endsSession
     )
   }
 }

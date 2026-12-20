@@ -9,6 +9,15 @@ export interface LiveActivityContent {
   /** Paused (or finished) — the widget freezes on remainingSecs instead of ticking. */
   paused: boolean;
   remainingSecs: number;
+  /** This phase is the session's last: once it runs out (stale), the widget
+   *  shows Complete by itself; any other stale phase shows "Open Anchor". */
+  endsSession: boolean;
+}
+
+export interface LiveActivityEnd {
+  /** Completed: keep a "Session complete" card up for ~15 min. Otherwise it
+   *  is removed at once. */
+  completed?: boolean;
 }
 
 export interface LiveActivityStart extends LiveActivityContent {
@@ -21,7 +30,7 @@ interface AnchorLiveActivityNativeModule {
   areActivitiesEnabled(): Promise<boolean>;
   startActivity(opts: LiveActivityStart): Promise<boolean>;
   updateActivity(opts: LiveActivityContent): Promise<void>;
-  endActivity(): Promise<void>;
+  endActivity(opts: LiveActivityEnd): Promise<void>;
 }
 
 const noopModule: AnchorLiveActivityNativeModule = {
@@ -56,4 +65,6 @@ export const getLoadError  = (): Error | null => nativeLoadError;
 export const areActivitiesEnabled = () => native.areActivitiesEnabled();
 export const startActivity        = (opts: LiveActivityStart) => native.startActivity(opts);
 export const updateActivity       = (opts: LiveActivityContent) => native.updateActivity(opts);
-export const endActivity          = () => native.endActivity();
+// Always pass an object: the native side takes a Record argument.
+export const endActivity          = (opts: LiveActivityEnd = {}) =>
+  native.endActivity({ completed: !!opts.completed });

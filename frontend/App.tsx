@@ -4,7 +4,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs, isFirstCompletedOfDay, toDateStr } from './store/sessions';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
-import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler } from 'react-native';
+import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
 import { StatusBar } from 'expo-status-bar';
 import { hLight } from './utils/haptics';
@@ -48,6 +48,7 @@ import {
   clearShield as clearScreenTimeShield,
 } from 'anchor-screen-time';
 import { nextOnboardingStep } from './utils/onboarding';
+import { isOpenSessionUrl } from './utils/deepLink';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
@@ -449,6 +450,20 @@ export default function App() {
       .then(r => { if (typeof r?.currentStreak === 'number') setStreak(r.currentStreak); })
       .catch(() => {});
   }, [token]);
+
+  // Taps on the Live Activity (Lock Screen, Dynamic Island, Apple Watch) open
+  // anchor://session. Any app or web page can open that URL too, so it carries
+  // no data and only ever brings the running session to the front: it never
+  // starts, ends or changes one, and does nothing when no session is live.
+  // Cold launches are left alone: reconcileOrphans already resumes the live
+  // session, and navigating before it would start a frozen one.
+  useEffect(() => {
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      if (!isOpenSessionUrl(url) || !liveSessionRef.current) return;
+      if (currentRef.current !== 'ActiveSession') navigate('ActiveSession');
+    });
+    return () => sub.remove();
+  }, [navigate]);
 
   const refreshSessions = useCallback(() => {
     if (!token) return;

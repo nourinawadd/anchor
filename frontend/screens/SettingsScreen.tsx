@@ -25,6 +25,7 @@ import {
 } from '../utils/calendar';
 import { hLight } from '../utils/haptics';
 import { GlassButton } from '../components/Glass';
+import { isHideSessionNamesEnabled, setHideSessionNamesEnabled } from '../utils/liveActivityPrivacy';
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90];
 
@@ -55,6 +56,19 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   useEffect(() => {
     isCalendarSyncEnabled().then(setCalendarSyncEnabledState);
   }, []);
+
+  // Hide session names on the Live Activity (Lock Screen, Dynamic Island,
+  // Apple Watch) — local device preference, iOS only.
+  const [hideSessionNames, setHideSessionNamesState] = useState(false);
+
+  useEffect(() => {
+    isHideSessionNamesEnabled().then(setHideSessionNamesState);
+  }, []);
+
+  const onToggleHideSessionNames = async (next: boolean) => {
+    setHideSessionNamesState(next);
+    await setHideSessionNamesEnabled(next).catch(() => setHideSessionNamesState(!next));
+  };
 
   // Google Calendar, read through the iPhone's Calendar (no Google sign-in):
   // found when a Google account is added in iOS Settings. Checked again
@@ -232,6 +246,20 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
                 }
               />
             )}
+          </SettingsSection>
+        )}
+
+        {/* Privacy: the Live Activity is readable on the Lock Screen and Apple Watch */}
+        {Platform.OS === 'ios' && (
+          <SettingsSection
+            label="PRIVACY"
+            footnote="Shows 'Focus session' instead of the session name on the Lock Screen, Dynamic Island and Apple Watch. Applies from your next session."
+          >
+            <SwitchRow
+              label="Hide session names"
+              value={hideSessionNames}
+              onChange={onToggleHideSessionNames}
+            />
           </SettingsSection>
         )}
 

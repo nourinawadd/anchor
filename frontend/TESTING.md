@@ -168,6 +168,33 @@ Manually, check the real screen:
 
 ---
 
+## 11. Live Activity & Apple Watch (`ActiveSessionScreen`, `targets/widget`)
+
+Needs a physical iPhone (iOS 18+) paired with an Apple Watch (watchOS 11+), on a development build.
+The simulator can't show the Watch Smart Stack. Automated: `npm --prefix frontend test` covers the
+tap-link check (`utils/deepLink.test.ts`).
+
+- [ ] **Countdown:** the timer ticks on the Lock Screen, in the Dynamic Island and in the Watch Smart Stack.
+- [ ] **Pause** in the app: all three freeze and show "Paused". **Resume:** they tick again.
+- [ ] **Countdown runs out with the phone locked** (2-min session, app in the background): the Watch and
+      Lock Screen switch to "Session complete" without opening the app.
+- [ ] **Pomodoro phase runs out in the background** (1-min work): the card shows "Open Anchor to continue".
+      Opening the app shows the right phase and the card ticks again.
+- [ ] **Complete a session** in the app: "Session complete" stays on the Watch and Lock Screen for ~15 min.
+- [ ] **Abandon a session:** the card disappears at once.
+- [ ] **Tap** the card (Lock Screen, Dynamic Island) from the Dashboard or another screen: the app opens on
+      the running session. No duplicate or frozen session.
+- [ ] **Cold launch** from a tap (app killed mid-session): the session resumes as before.
+- [ ] **Watch tap:** note what watchOS shows (full-screen view / "Open on iPhone").
+- [ ] **Safari** with no live session: `anchor://session` does nothing. `anchor://session?id=x` and
+      `anchor://other` are ignored even with a live session.
+- [ ] **Settings → Privacy → Hide session names** on, then start a session: "Focus session" shows on every
+      surface. Turning it on mid-session takes effect from the next session.
+- [ ] **No buttons** on any Live Activity surface (a session can only be ended in the app).
+- [ ] **iOS 16.2–17 device** (if available): Lock Screen and Dynamic Island still work; nothing crashes.
+
+---
+
 ## Results
 
 | Feature area            | Password | Google | Apple | Email-linked | Notes |
@@ -182,5 +209,6 @@ Manually, check the real screen:
 | 8. Cross-cutting        |          |        |       |              |       |
 | 9. Custom Breaks        |          |        |       |              |       |
 | 10. Focus-Risk warning  |          |        |       |              |       |
+| 11. Live Activity/Watch |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________

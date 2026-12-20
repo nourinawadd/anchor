@@ -15,6 +15,10 @@ struct AnchorSessionAttributes: ActivityAttributes {
     /// Paused (or finished) — render the frozen remainingSecs instead of ticking.
     var paused: Bool
     var remainingSecs: Int
+    /// The current phase is the session's last (Countdown focus, or the
+    /// break after the final Pomodoro round). Once it goes stale the widget shows Complete
+    /// on its own; any other stale phase asks the user to open Anchor.
+    var endsSession: Bool
   }
 
   var sessionName: String
