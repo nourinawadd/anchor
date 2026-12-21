@@ -20,6 +20,7 @@ import { WeekdayHeader, DayRow, MonthGrid, CalendarLegend, type DayMarks } from 
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr, normalizeBreakFields, type SessionRecord } from '../store/sessions';
+import { modeLabel, strikeMessage } from '../utils/focusMode';
 import { apiFetch } from '../api/client';
 import { getCalendar, peekCalendar, deleteTask, type CalendarFeed, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
 import {
@@ -481,6 +482,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     const live = s.status === 'ACTIVE';
     const scored = s.completed && s.focusScore !== null;
     const breaks = s.breaksTaken > 0 ? ` · ${s.breaksTaken} break${s.breaksTaken === 1 ? '' : 's'}` : '';
+    const mode   = s.focusMode ? ` · ${modeLabel(s.focusMode)}` : '';
     const row = (
       <GlassButton
         key={live ? r.key : undefined}
@@ -495,7 +497,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
             <Text style={styles.rowTitle} numberOfLines={1}>{s.title}</Text>
           </View>
           <Text style={styles.rowMeta}>
-            {s.duration} min · {s.startTime}{s.endTime ? `–${s.endTime}` : ''}{breaks}
+            {s.duration} min · {s.startTime}{s.endTime ? `–${s.endTime}` : ''}{breaks}{mode}
           </Text>
         </View>
         {live ? (
@@ -504,6 +506,14 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
           </View>
         ) : scored ? (
           <View style={styles.pillDark}><Text style={styles.pillDarkText}>{s.focusScore}</Text></View>
+        ) : s.strike ? (
+          // Strict mode strike: not a measured score of 0.
+          <View
+            style={[styles.pill, { backgroundColor: ui.color.danger.bg }]}
+            accessibilityLabel={`Strike. ${strikeMessage(s.strikeReason)}`}
+          >
+            <Text style={[styles.pillText, { color: ui.color.danger.text }]}>Strike</Text>
+          </View>
         ) : (
           <View style={styles.pillOutline}><Text style={styles.pillOutlineText}>Abandoned</Text></View>
         )}

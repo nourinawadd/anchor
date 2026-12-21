@@ -34,6 +34,9 @@ import {
   type ScreenTimeAuthStatus,
 } from 'anchor-screen-time';
 import { GlassButton } from '../components/Glass';
+import {
+  MODES, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps, type FocusMode,
+} from '../utils/focusMode';
 
 const DURATIONS = [15, 25, 30, 45, 60, 90];
 // Opened from a plan block (Planner, Course, Calendar, Dashboard) or an AI
@@ -185,6 +188,11 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const [odMaxMinutes,  setOdMaxMinutes]  = useState(0);
   const [unlockApps,    setUnlockApps]    = useState(false);
 
+  // Focus mode (docs/focus-modes.md): the last one picked, else Medium.
+  const [focusMode, setFocusMode] = useState<FocusMode>(DEFAULT_FOCUS_MODE);
+  const focusModeHydrated = useRef(false);
+  const modeBlocks = shieldsApps(focusMode);
+
   // Focus-Risk warning (optional; never blocks Start)
   const [riskFetch,     setRiskFetch]     = useState<RiskFetchState>({ status: 'idle' });
   const [riskDismissed, setRiskDismissed] = useState(false);
@@ -220,6 +228,19 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     if (!durationHydrated.current) return;
     AsyncStorage.setItem(LAST_DURATION_KEY, String(duration)).catch(() => {});
   }, [duration]);
+
+  // Restore the last focus mode picked, then persist any change.
+  useEffect(() => {
+    AsyncStorage.getItem(FOCUS_MODE_STORAGE_KEY)
+      .then(saved => { const m = parseFocusMode(saved); if (m) setFocusMode(m); })
+      .catch(() => {})
+      .finally(() => { focusModeHydrated.current = true; });
+  }, []);
+
+  useEffect(() => {
+    if (!focusModeHydrated.current) return;
+    AsyncStorage.setItem(FOCUS_MODE_STORAGE_KEY, focusMode).catch(() => {});
+  }, [focusMode]);
 
   useEffect(() => {
     if (!screenTimeNativeReady()) return;
@@ -418,7 +439,8 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       ? {
           planned:               plannedBreaks,
           allowance:             odEnabled ? { maxBreaks: odMaxBreaks, maxMinutes: odMaxMinutes } : null,
-          unlockAppsDuringBreak: unlockApps,
+          // Only a Medium session blocks apps, so only it has anything to unlock.
+          unlockAppsDuringBreak: modeBlocks && unlockApps,
         }
       : null;
   const breakIssue = !pomodoro ? plannedBreaksIssue(plannedBreaks, duration) : null;
@@ -479,6 +501,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     pomodoroWork:  String(pomoPreset.work),
     pomodoroBreak: String(pomoPreset.brk),
     blockedApps:   '',
+    focusMode,
     ...(breakPlan ? { breakPlan: JSON.stringify(breakPlan) } : {}),
     ...(riskPredictionId ? { riskPredictionId } : {}),
     // Links the session to its block: the server marks it IN_PROGRESS, then
@@ -691,6 +714,37 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           maxLength={100}
         />
 
+        {/* Focus mode (docs/focus-modes.md). Hard isn't built yet. */}
+        <SectionLabel>Focus Mode</SectionLabel>
+        <View style={styles.durationRow}>
+          {MODES.map(m => {
+            const active = m.key === focusMode;
+            return (
+              <GlassButton
+                key={m.key}
+                style={[styles.durationChip, active && styles.durationChipActive, !m.available && styles.modeChipDisabled]}
+                onPress={() => {
+                  const mode = parseFocusMode(m.key);
+                  if (!mode) return;
+                  hSelection();
+                  setFocusMode(mode);
+                }}
+                disabled={!m.available}
+                activeOpacity={0.75}
+                accessibilityLabel={m.available ? `${m.label} mode` : `${m.label} mode, coming soon`}
+                accessibilityState={{ selected: active, disabled: !m.available }}
+              >
+                <Text style={[styles.durationChipText, active && styles.durationChipTextActive]}>
+                  {m.label}{m.available ? '' : ' · Soon'}
+                </Text>
+              </GlassButton>
+            );
+          })}
+        </View>
+        <Text style={styles.modeDescription}>
+          {MODES.find(m => m.key === focusMode)?.description}
+        </Text>
+
         {/* Duration (non-Pomodoro) OR Preset + Total Duration (Pomodoro) */}
         {!pomodoro ? (
           <>
@@ -875,7 +929,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
               </View>
             </Card>
 
-            <Card style={styles.toggleCard} padding={spacing.lg}>
+            {modeBlocks && <Card style={styles.toggleCard} padding={spacing.lg}>
               <View style={styles.toggleInfo}>
                 <Text style={styles.toggleTitle}>Unlock blocked apps during breaks</Text>
                 <Text style={styles.toggleSub}>
@@ -883,12 +937,12 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
                 </Text>
               </View>
               <Switch value={unlockApps} onValueChange={v => { hLight(); setUnlockApps(v); }} trackColor={{ true: colors.ink }} thumbColor={colors.white} />
-            </Card>
+            </Card>}
           </>
         )}
 
-        {/* Screen Time real blocking (iOS only) */}
-        {screenTimeSupported() && (
+        {/* Screen Time real blocking (iOS only) — Medium is the only mode that blocks apps */}
+        {screenTimeSupported() && modeBlocks && (
           <>
             <SectionLabel>Screen Time Shield</SectionLabel>
             <GlassButton
@@ -1060,6 +1114,8 @@ const styles = StyleSheet.create({
   durationChipActive:     { backgroundColor: colors.ink },
   durationChipText:       { fontSize: fontSize.sm + 1, fontWeight: '600', color: colors.inkSoft },
   durationChipTextActive: { color: colors.white },
+  modeChipDisabled:       { opacity: 0.45 },
+  modeDescription:        { fontSize: fontSize.sm, color: colors.muted, textAlign: 'center', marginTop: spacing.xs },
 
   toggleCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
   toggleInfo: { flex: 1 },

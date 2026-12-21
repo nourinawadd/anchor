@@ -193,6 +193,45 @@ tap-link check (`utils/deepLink.test.ts`).
 - [ ] **No buttons** on any Live Activity surface (a session can only be ended in the app).
 - [ ] **iOS 16.2–17 device** (if available): Lock Screen and Dynamic Island still work; nothing crashes.
 
+## 12. Focus Modes (`CreateSessionScreen`, `ActiveSessionScreen`, `anchor-app-presence`)
+
+Rules: `docs/focus-modes.md`. **Rebuild the dev client first** (`npx expo run:ios`): Strict needs the new
+native module `anchor-app-presence`. Allow notifications to see the Strict warning. Short sessions help
+(e.g. 5 min, or Pomodoro 15 / 3).
+
+**Picking a mode**
+- [ ] New Session shows Easy / Medium / Strict / Hard · Soon. Hard can't be picked.
+- [ ] The first time, Medium is selected. After starting with Strict, the next New Session opens on Strict.
+- [ ] The Screen Time card and "Unlock blocked apps during breaks" show only for Medium.
+
+**Shield** (Screen Time access and at least one app selected)
+- [ ] Medium, Countdown and Pomodoro: selected apps are shielded during focus. Top label "MEDIUM MODE", status "Locked".
+- [ ] Easy and Strict: nothing is shielded. Status reads "Focusing".
+- [ ] Easy and Medium: Stop early → the session is abandoned as before, with no strike in History.
+
+**Strict: leaving and locking**
+- [ ] Leave for about 5 s (home screen, or another app) and come back: the session continues, and the warning notification is removed.
+- [ ] Leave for 15 s: a "Come back to Anchor" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "· Strict".
+- [ ] Lock the phone for a minute, then unlock: the session continues, with no notification.
+- [ ] Pull down Control Center or Notification Center for 15 s: the session continues.
+- [ ] Leave during a Pomodoro break or a Custom Break: allowed. Come back before it ends: nothing happens. Stay away more than 10 s after it ends: a strike.
+- [ ] Pause, then leave for 15 s: a strike.
+- [ ] Leave in the last few seconds of a Countdown: the session completes normally.
+
+**Strict: in-app and ending**
+- [ ] The minimise chevron is hidden during focus and shown during a break. Minimise during a break: when focus resumes, the session screen comes back by itself.
+- [ ] Stop early: a warning about the strike appears. "Keep Going" cancels. "End anyway" gives a strike with "You ended a Strict session early".
+- [ ] With an NFC tag: Stop early → warning first, then the tag scan, then a strike.
+- [ ] Let a Strict session finish: completed, with a normal score and the streak updated.
+
+**Strict: app killed**
+- [ ] Mid-focus, swipe Anchor away in the app switcher, wait 15 s, relaunch: the strike summary shows once ("Finished while Anchor was closed"), and History shows the strike.
+- [ ] Mid-focus, lock the phone, kill Anchor from Xcode, relaunch: the session resumes, with no strike.
+
+**Strikes elsewhere**
+- [ ] After a strike, the Dashboard's today score and streak are unchanged. Analytics' average score ignores it.
+- [ ] AI Insights' session list shows "strike" for it.
+
 ---
 
 ## Results

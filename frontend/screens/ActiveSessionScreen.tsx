@@ -17,7 +17,21 @@ import { hLight, hMedium, hSuccess } from '../utils/haptics';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
 import { isPadDevice, useResponsive } from '../utils/responsive';
 import { addSessionEvent } from '../utils/calendar';
-import { scheduleSessionAlert, cancelSessionAlert } from '../notifications';
+import {
+  scheduleSessionAlert, cancelSessionAlert, scheduleStrictWarning, cancelStrictWarning,
+} from '../notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  parseFocusMode, shieldsApps, strictAbsence, modeLabel,
+  STRICT_GRACE_MS, STRICT_AWAY_STORAGE_KEY, type StrikeReason,
+} from '../utils/focusMode';
+import {
+  startMonitoring as startLockMonitoring,
+  stopMonitoring as stopLockMonitoring,
+  lastLockAtMs,
+  beginBackgroundTask,
+  endBackgroundTask,
+} from 'anchor-app-presence';
 import {
   isSupported as screenTimeSupported,
   hasSelection as screenTimeHasSelection,
@@ -82,6 +96,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const pomoBreak   = parseInt(nav.params.pomodoroBreak ?? '5');
   const blockedApps = (nav.params.blockedApps ?? '').split(',').filter(Boolean);
   const sessionName = nav.params.customName || 'Untitled';
+  // Focus Modes (docs/focus-modes.md). null = no mode (a session resumed from
+  // before Focus Modes): shielded as before, never a strike.
+  const focusMode   = parseFocusMode(nav.params.focusMode);
+  const isStrict    = focusMode === 'STRICT';
+  const shields     = shieldsApps(focusMode);
 
   const FOCUS_SECS = isPomo ? pomoWork  * 60 : totalSecs;
   const BREAK_SECS = isPomo ? pomoBreak * 60 : 0;
@@ -330,6 +349,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           pomodoroBreak:   pomoBreak,
         },
         blockedApps,
+        // The mode decides blocking on the server too; blockApps is what an
+        // older backend (no Focus Modes) reads.
+        ...(focusMode ? { focusMode } : {}),
+        blockApps:   shields,
         // The server derives the session's day from startedAt in this zone;
         // dateStr is still sent for older backends.
         timezone:    Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -375,9 +398,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // focus→break→focus) still re-asserts the shield on foreground.
   // Custom Breaks: apps stay blocked during a break unless the plan unlocks them
   // (breakUnlocks); they're blocked again as soon as focus resumes.
+  // Focus Modes: only Medium (or a session with no mode) blocks apps; Easy and
+  // Strict never apply the shield (and clear any one left behind).
   useEffect(() => {
     if (!screenTimeSupported() || creating) return;   // nothing is blocked until the server accepts
-    const block = phase === 'focus' && !breakUnlocks;
+    const block = shields && phase === 'focus' && !breakUnlocks;
     shieldOpsRef.current = shieldOpsRef.current.then(async () => {
       if (unmountedRef.current) return;   // session over — never re-block after leaving
       try {
@@ -892,13 +917,52 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const focusDone = () =>
     remainingRef.current === 0 || (isPomo && phaseRef.current === 'break' && roundRef.current >= maxRounds);
 
+  // ─── Strict mode guard (docs/focus-modes.md) ──────────────────────────────
+  // The user must stay in Anchor. Going to the background starts a 10 s grace
+  // (from the end of the break, if they left during one); a device lock means
+  // the phone was locked, not left. Past the grace the session ends with a
+  // strike, from the background if iOS still lets JS run (a short background
+  // task), else when the app comes back, else at the next launch
+  // (App.reconcileOrphans reads the marker written here).
+  type StrictAway = {
+    leftAtMs: number;
+    focusSecs: number;              // focus time when the user left
+    freeUntilMs: number | null;     // end of the break they left during
+    focusEndsAtMs: number | null;   // all focus done by then: leaving after is fine
+  };
+  const endStartedRef    = useRef(false);
+  const strictAwayRef    = useRef<StrictAway | null>(null);
+  const strictTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const strictWarnRef    = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runningRef       = useRef(running);
+  runningRef.current     = running;
+
+  /** Forget the current absence: timers, warning, marker and (unless kept,
+   *  e.g. while /end is still in flight) the background task. */
+  const clearStrictAway = ({ keepTask = false }: { keepTask?: boolean } = {}) => {
+    if (strictTimerRef.current) { clearTimeout(strictTimerRef.current); strictTimerRef.current = null; }
+    if (strictWarnRef.current)  { clearTimeout(strictWarnRef.current);  strictWarnRef.current  = null; }
+    strictAwayRef.current = null;
+    if (!isStrict) return;
+    cancelStrictWarning().catch(() => {});
+    AsyncStorage.removeItem(STRICT_AWAY_STORAGE_KEY).catch(() => {});
+    if (!keepTask) endBackgroundTask();
+  };
+
   // Core end logic — called after NFC scan (with uid) or directly (without).
-  const doEnd = async (nfcTagUid: string | null) => {
+  // `left` is set when a Strict session ends because the user left the app:
+  // it carries when the 10 s ran out and the focus time at the moment they left.
+  const doEnd = async (nfcTagUid: string | null, left?: { endedAt: Date; focusSecs: number }) => {
+    // Once only: the Strict timer, a foreground check and the Stop button can race.
+    if (endStartedRef.current) return;
+    endStartedRef.current = true;
+    // Ending from the background (Strict): keep running until /end is sent.
+    clearStrictAway({ keepTask: true });
     if (shieldAppliedRef.current) {
       clearScreenTimeShield().catch(() => {});
       shieldAppliedRef.current = false;
     }
-    const elapsed         = focusElapsedSecs();
+    const elapsed         = left ? left.focusSecs : focusElapsedSecs();
     const actualMinutes   = Math.max(1, Math.round(elapsed / 60));
     const completionRatio = Math.min(1, elapsed / Math.max(1, totalSecs));
     // Distractions are counted server-side from APP_BLOCKED + DISTRACTION
@@ -910,8 +974,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       99,
       Math.max(20, Math.round(completionRatio * 80) + pomoBon + 12),
     );
-    const endedAt = new Date();
-    const finalStatus = focusDone() ? 'COMPLETED' : 'ABANDONED';
+    const endedAt = left ? left.endedAt : new Date();
+    const finalStatus = !left && focusDone() ? 'COMPLETED' : 'ABANDONED';
+    // Strict: the server decides the strike; the app only says why it ended.
+    const endReason: StrikeReason | null = !isStrict || finalStatus === 'COMPLETED'
+      ? null
+      : left ? 'LEFT_APP' : 'ENDED_EARLY';
     // Completed: leave a "Session complete" card up (Lock Screen, Watch) for a
     // while. Abandoned: remove it at once.
     liveActivityEndedRef.current = true;
@@ -931,13 +999,19 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // the local one instead of showing 0.
     let streak     = '';
     let streakGrew = false;
+    let strike: { reason: StrikeReason | null } | null = null;
 
     if (nav.token && sessionIdRef.current) {
       try {
         const res = await apiFetch<{
-          session: { id?: string; dateStr?: string; focusScore: number | null; breakMinutes?: number; breaksTaken?: number };
+          session: {
+            id?: string; dateStr?: string; focusScore: number | null; breakMinutes?: number; breaksTaken?: number;
+            strike?: boolean; strikeReason?: StrikeReason | null;
+          };
           streak: number;
           distractionCount?: number;
+          blockedAppAttempts?: number;
+          detectedDistractions?: number;
         }>(
           `/sessions/${sessionIdRef.current}/end`, nav.token, {
             method: 'PATCH',
@@ -947,10 +1021,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
               timerState:        { actualDuration: actualMinutes },   // legacy backends
               endedAt:           endedAt.toISOString(),
               nfcTagUid,
+              ...(endReason ? { endReason } : {}),
             }),
           },
         );
         finalScore      = res.session.focusScore ?? score;
+        if (res.session.strike) strike = { reason: res.session.strikeReason ?? null };
         streak             = String(res.streak);
         blockedAttemptsVal = res.distractionCount ?? 0;
         const day = res.session.dateStr ?? toDateStr(endedAt);
@@ -989,7 +1065,154 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       // through the merged nav params. Pomodoro breaks aren't Custom Breaks.
       breaksTaken:   String(isPomo ? 0 : breaksTaken),
       breakMinutes:  String(isPomo ? 0 : breakMinutes),
+      // Always set, so a previous session's strike can't carry over.
+      strike:        strike ? '1' : '',
+      strikeReason:  strike?.reason ?? '',
     });
+    if (isStrict) endBackgroundTask();
+  };
+  // The Strict guard's listeners outlive renders; they call the latest doEnd.
+  const doEndRef = useRef(doEnd);
+  doEndRef.current = doEnd;
+
+  /** Snapshot of where the session stands as the user leaves (Strict). */
+  const strictAwayNow = (nowMs: number): StrictAway | null => {
+    if (focusDone()) return null;   // all focus done: leaving is fine
+    const running = runningRef.current;
+    const cb = customBreakRef.current;
+    const pomoBreak = isPomo && phaseRef.current === 'break';
+    // Leaving is allowed until the running break ends. A paused break never
+    // ends, so pausing gives no free time (leaving while paused is a strike).
+    const freeUntilMs = !running ? null
+      : cb ? breakDeadlineRef.current
+      : pomoBreak ? deadlineRef.current
+      : null;
+    // When focus runs out by itself during the absence, the session completes:
+    // Countdown at its deadline (once no planned break is left), Pomodoro at
+    // the end of the last round's focus (its final break needs no presence).
+    const lastFocus = isPomo ? roundRef.current >= maxRounds : nextPlannedIndex() === null;
+    const focusEndsAtMs = running && !cb && !pomoBreak && lastFocus ? deadlineRef.current : null;
+    return { leftAtMs: nowMs, focusSecs: focusElapsedSecs(), freeUntilMs, focusEndsAtMs };
+  };
+
+  /** Check the absence now; end with a strike or wait for the next deadline. */
+  const checkStrictAway = () => {
+    strictTimerRef.current = null;
+    const away = strictAwayRef.current;
+    if (!away || endStartedRef.current) return;
+    const r = strictAbsence({ ...away, nowMs: Date.now(), lockAtMs: lastLockAtMs() });
+    if (r.strike) {
+      doEndRef.current(null, { endedAt: new Date(r.endedAtMs), focusSecs: away.focusSecs });
+    } else if (r.deadlineMs !== null) {
+      strictTimerRef.current = setTimeout(checkStrictAway, Math.max(0, r.deadlineMs - Date.now()) + 250);
+    } else {
+      endBackgroundTask();   // locked, or focus done in time: nothing more to watch
+    }
+  };
+
+  // Lock detection runs for the whole Strict session.
+  useEffect(() => {
+    if (!isStrict) return;
+    startLockMonitoring();
+    return () => {
+      stopLockMonitoring();
+      clearStrictAway();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStrict]);
+
+  /** Persist the away marker read by App.reconcileOrphans after a kill. */
+  const writeStrictMarker = (away: StrictAway) =>
+    AsyncStorage.setItem(STRICT_AWAY_STORAGE_KEY, JSON.stringify({
+      sessionId: sessionIdRef.current, ...away, focusSecs: Math.round(away.focusSecs),
+    })).catch(() => {});
+  const inactiveMarkerRef = useRef(false);
+
+  // Only 'background' is leaving. 'inactive' (Control Center, Notification
+  // Center, Face ID, the app switcher being opened) is not, but it still writes
+  // the marker: swiping Anchor away in the app switcher kills it straight from
+  // 'inactive', with no 'background' event.
+  useEffect(() => {
+    if (!isStrict) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (endStartedRef.current) return;
+      if (state === 'inactive') {
+        if (!sessionIdRef.current || strictAwayRef.current) return;
+        const away = strictAwayNow(Date.now());
+        if (!away) return;
+        inactiveMarkerRef.current = true;
+        writeStrictMarker(away);
+      } else if (state === 'background') {
+        // Not before the server has the session (nothing to strike), and once per absence.
+        if (!sessionIdRef.current || strictAwayRef.current) return;
+        const now = Date.now();
+        const away = strictAwayNow(now);
+        if (!away) return;
+        strictAwayRef.current = away;
+        beginBackgroundTask();
+        inactiveMarkerRef.current = false;
+        writeStrictMarker(away);   // replaces the 'inactive' one with the real leaving time
+        checkStrictAway();
+        // Warn once it's clear this isn't a lock (iOS reports the lock around
+        // the same moment as the background switch).
+        const warnFromMs = Math.max(now, away.freeUntilMs ?? now);
+        strictWarnRef.current = setTimeout(() => {
+          strictWarnRef.current = null;
+          const a = strictAwayRef.current;
+          if (!a || endStartedRef.current || !nav.user.notificationsEnabled) return;
+          const r = strictAbsence({ ...a, nowMs: Date.now(), lockAtMs: lastLockAtMs() });
+          if (r.strike || r.deadlineMs === null) return;
+          scheduleStrictWarning(new Date(warnFromMs), STRICT_GRACE_MS / 1000).catch(() => {});
+        }, 1500);
+      } else if (state === 'active') {
+        const away = strictAwayRef.current;
+        if (!away) {
+          // Back from 'inactive' only (Control Center, …): drop its marker.
+          if (inactiveMarkerRef.current) {
+            inactiveMarkerRef.current = false;
+            AsyncStorage.removeItem(STRICT_AWAY_STORAGE_KEY).catch(() => {});
+          }
+          return;
+        }
+        const r = strictAbsence({ ...away, nowMs: Date.now(), lockAtMs: lastLockAtMs() });
+        if (r.strike) {
+          // The app was suspended before its timer could fire.
+          doEndRef.current(null, { endedAt: new Date(r.endedAtMs), focusSecs: away.focusSecs });
+        } else {
+          clearStrictAway();
+        }
+      }
+    });
+    return () => sub.remove();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStrict]);
+
+  // Strict: the user may browse Anchor during a break, but must be back on
+  // this screen when focus resumes.
+  const onBreak = !!customBreak || (isPomo && phase === 'break');
+  useEffect(() => {
+    if (isStrict && !visible && !onBreak && !endStartedRef.current) nav.navigate('ActiveSession');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStrict, visible, onBreak]);
+
+  const STRIKE_WARNING = 'Ending now counts as a strike: score 0 and no streak for this session.';
+
+  // Stop button. Strict, ended early: warn about the strike first, then end
+  // (through the NFC scan when a tag is registered).
+  const onStop = () => {
+    if (isStrict && !focusDone()) {
+      Alert.alert(
+        'End Strict session?',
+        STRIKE_WARNING,
+        [
+          { text: 'Keep Going', style: 'cancel' },
+          { text: 'End anyway', style: 'destructive', onPress: () => (hasNfc ? openNfcEndModal() : doEnd(null)) },
+        ],
+        { cancelable: true },
+      );
+      return;
+    }
+    if (hasNfc) openNfcEndModal(); else confirmEnd();
   };
 
   // End button: shows Alert, then ends without NFC.
@@ -1049,7 +1272,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // Top-right lock indicator: green while focus apps are shielded, otherwise
   // reflects the paused / break state. (A Custom Break counts as a break.)
   const locked    = focusRunning && phase === 'focus';
-  const lockLabel = creating ? 'Starting…' : locked ? 'Locked' : !running ? 'Paused' : 'Break';
+  // Easy / Strict shield nothing, so focus reads "Focusing" rather than "Locked".
+  const lockLabel = creating ? 'Starting…' : locked ? (shields ? 'Locked' : 'Focusing') : !running ? 'Paused' : 'Break';
   const lockColor = locked ? colors.success : !running ? colors.mutedLight : colors.amber;
 
   // On-demand allowance. Values come from the server's last reply; before the
@@ -1085,15 +1309,20 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
       <View style={styles.topBar}>
         <View style={styles.topLeft}>
-          {/* Minimise: browse the app while the session keeps running. */}
-          <TouchableOpacity
-            onPress={() => { hLight(); if (nav.canGoBack) nav.goBack(); else nav.reset('Dashboard'); }}
-            hitSlop={10}
-            accessibilityLabel="Minimise session"
-          >
-            <Ionicons name="chevron-down" size={22} color="rgba(255,255,255,0.75)" />
-          </TouchableOpacity>
-          <Text style={styles.modeLabel}>FOCUS MODE</Text>
+          {/* Minimise: browse the app while the session keeps running. Strict
+              keeps the user here, except during a break. */}
+          {(!isStrict || onBreak) && (
+            <TouchableOpacity
+              onPress={() => { hLight(); if (nav.canGoBack) nav.goBack(); else nav.reset('Dashboard'); }}
+              hitSlop={10}
+              accessibilityLabel="Minimise session"
+            >
+              <Ionicons name="chevron-down" size={22} color="rgba(255,255,255,0.75)" />
+            </TouchableOpacity>
+          )}
+          <Text style={styles.modeLabel}>
+            {focusMode ? `${modeLabel(focusMode).toUpperCase()} MODE` : 'FOCUS MODE'}
+          </Text>
         </View>
         <View style={styles.lockWrap}>
           <View style={[styles.lockDot, { backgroundColor: lockColor }]} />
@@ -1169,7 +1398,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
           <TouchableOpacity
             style={styles.stopPill}
-            onPress={() => { hMedium(); hasNfc ? openNfcEndModal() : confirmEnd(); }}
+            onPress={() => { hMedium(); onStop(); }}
             activeOpacity={0.8}
             disabled={creating}
           >
