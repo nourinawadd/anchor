@@ -21,7 +21,7 @@ Backend: `backend/utils/breaks.js` and `backend/routes/sessions.js`. Tests: `bac
   - Planned breaks never use the allowance.
   - Example: allowance 20 min. Take a 10 min break → 10 left while it's open. End it after 3 min 20 s → it uses 4 → **16 left**.
 - `actualDurationSec` (or the legacy `timerState.actualDuration`) sent on `/end` must be **focus time only**. The server clamps it to `wall-clock time − break time + 60s`.
-- Distractions (`APP_BLOCKED` / `DISTRACTION`) that fall inside a break window don't count toward the focus score, the `distractionCount` returned by `/end`, or `topBlockedApp`.
+- Distractions (`APP_BLOCKED` / `DISTRACTION`) that fall inside a break window don't count at all: not toward the `distractionCount`, `blockedAppAttempts` or `detectedDistractions` returned by `/end`, and not toward `topBlockedApp`. Outside breaks, only `DISTRACTION` lowers the focus score; `APP_BLOCKED` is counted but never penalised (see `focus-modes.md`).
 - Breaks never lower the focus score. A session with breaks still counts toward streaks if it's COMPLETED.
 - Starting a break, ending a break and ending the session are atomic (guarded on `status` and the open break in the update query), so racing requests can't open two breaks or close one twice.
 

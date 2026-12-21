@@ -34,7 +34,8 @@ const median = (xs) => {
   return a.length % 2 ? a[mid] : Math.round((a[mid - 1] + a[mid]) / 2);
 };
 
-async function buildUserProfile(userId) {
+// Exported for tests (test/focusModes.test.js).
+export async function buildUserProfile(userId) {
   const userDoc = await User.findById(userId, 'categories settings.timezone').lean();
   const tz = resolveTimezone(userDoc);
   // Last 30 *local* days, as a UTC instant range over startedAt.

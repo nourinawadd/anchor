@@ -11,6 +11,10 @@
 // One occurrence → exactly one event. A blocked attempt is logged as
 // APP_BLOCKED only (never also as DISTRACTION), so the distraction total is
 // simply count(APP_BLOCKED) + count(DISTRACTION) with no double counting.
+//
+// Scoring: only DISTRACTION lowers the focus score. A blocked attempt means
+// the shield worked, so APP_BLOCKED is counted but never penalised (see
+// docs/focus-modes.md).
 
 export const FOCUS_EVENT = Object.freeze({
   SESSION_STARTED: 'SESSION_STARTED',
@@ -25,7 +29,11 @@ export const FOCUS_EVENT = Object.freeze({
 
 export const FOCUS_EVENTS = Object.freeze(Object.values(FOCUS_EVENT));
 
-/** Every event that counts as "the user got distracted" (scoring, insights). */
+/**
+ * Every event that counts as "the user got distracted": the distractionCount
+ * returned by /end, AI insights and Focus-Risk. The focus score uses only
+ * DISTRACTION (see FocusLog.countFocusDistractionsByKind).
+ */
 export const DISTRACTION_EVENTS = Object.freeze([FOCUS_EVENT.APP_BLOCKED, FOCUS_EVENT.DISTRACTION]);
 
 /**

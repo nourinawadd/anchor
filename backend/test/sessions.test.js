@@ -40,7 +40,7 @@ async function createSession(token, overrides = {}) {
 }
 
 describe('session lifecycle', () => {
-  it('create → log distractions → end → score, logs, stats, streak', async () => {
+  it('create → log blocked attempts → end → score, logs, stats, streak', async () => {
     const { token } = await makeUser();
 
     // ── create ──
@@ -49,7 +49,7 @@ describe('session lifecycle', () => {
     const id = created.body.id;
     expect(id).toBeTruthy();
 
-    // ── log two distractions ──
+    // ── log two blocked-app attempts ──
     for (let i = 0; i < 2; i++) {
       const log = await request(app)
         .post(`/api/sessions/${id}/log`)
@@ -65,8 +65,11 @@ describe('session lifecycle', () => {
       .send({ status: 'COMPLETED', timerState: { actualDuration: 25 } });
     expect(ended.status).toBe(200);
     expect(ended.body.session.completed).toBe(true);
-    // ratio 1 → 80, +12, − min(24, 2*4)=8 → 84. Score is server-computed.
-    expect(ended.body.session.focusScore).toBe(84);
+    // ratio 1 → 80, +12 → 92. Blocked attempts are counted but no longer
+    // lower the score. Score is server-computed.
+    expect(ended.body.session.focusScore).toBe(92);
+    expect(ended.body.distractionCount).toBe(2);
+    expect(ended.body.blockedAppAttempts).toBe(2);
     expect(ended.body.streak).toBe(1);
 
     // ── focus log count: STARTED + 2×APP_BLOCKED + ENDED = 4 ──
@@ -85,7 +88,7 @@ describe('session lifecycle', () => {
     expect(stats.body[0]).toMatchObject({
       sessionsCompleted: 1,
       totalFocusMinutes: 25,
-      dailyFocusScore:   84,
+      dailyFocusScore:   92,
       currentStreak:     1,
     });
   });
@@ -145,14 +148,16 @@ describe('session lifecycle', () => {
 
 describe('focus score formula', () => {
   // Drive one session end through the server-side score computation.
-  async function scoreFor({ timerMode = 'COUNTDOWN', planned = 25, actual = 25, distractions = 0 }) {
+  // `distractions` = detected distractions (DISTRACTION, the only events that
+  // lower the score); `blocked` = blocked-app attempts (APP_BLOCKED, no penalty).
+  async function scoreFor({ timerMode = 'COUNTDOWN', planned = 25, actual = 25, distractions = 0, blocked = 0 }) {
     const { token } = await makeUser();
     const created = await createSession(token, { timerMode, timerConfig: { plannedDuration: planned } });
-    for (let i = 0; i < distractions; i++) {
-      await request(app).post(`/api/sessions/${created.body.id}/log`)
-        .set('Authorization', `Bearer ${token}`)
-        .send({ event: 'APP_BLOCKED', metadata: { packageName: 'com.example.app' } });
-    }
+    const log = (event) => request(app).post(`/api/sessions/${created.body.id}/log`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ event, metadata: { packageName: 'com.example.app' } });
+    for (let i = 0; i < distractions; i++) await log('DISTRACTION');
+    for (let i = 0; i < blocked; i++) await log('APP_BLOCKED');
     const ended = await request(app).patch(`/api/sessions/${created.body.id}/end`)
       .set('Authorization', `Bearer ${token}`)
       .send({ status: 'COMPLETED', timerState: { actualDuration: actual } });
@@ -174,9 +179,18 @@ describe('focus score formula', () => {
     expect(await scoreFor({ planned: 50, actual: 25 })).toBe(52);  // ratio 0.5 → 40 + 12
   });
 
-  it('caps the distraction penalty at 24 (≥6 blocks)', async () => {
+  it('takes 4 points per detected distraction', async () => {
+    expect(await scoreFor({ distractions: 2 })).toBe(84);          // 92 − 8
+  });
+
+  it('caps the distraction penalty at 24 (≥6 detected distractions)', async () => {
     expect(await scoreFor({ distractions: 6 })).toBe(68);          // 92 − 24
     expect(await scoreFor({ distractions: 10 })).toBe(68);         // still −24 (capped)
+  });
+
+  it('never penalises blocked-app attempts', async () => {
+    expect(await scoreFor({ blocked: 6 })).toBe(92);
+    expect(await scoreFor({ blocked: 5, distractions: 1 })).toBe(88);   // only the DISTRACTION counts
   });
 
   it('never drops below the floor of 20', async () => {

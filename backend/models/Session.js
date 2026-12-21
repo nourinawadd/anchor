@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { formatLocalHHMM } from '../utils/datetime.js';
 import { openBreak, allowanceRemaining, breakMs } from '../utils/breaks.js';
+import { ACCEPTED_FOCUS_MODES, STRIKE_REASONS } from '../constants/focusModes.js';
 
 // ── Custom Breaks (COUNTDOWN / STOPWATCH) — see utils/breaks.js ──
 const PlannedBreakSchema = new mongoose.Schema({
@@ -104,8 +105,15 @@ const SessionSchema = new mongoose.Schema({
   // Routine this session was started from (models/Routine.js). A COMPLETED
   // session with this set marks that routine DONE on `dateStr`.
   routineId: { type: mongoose.Schema.Types.ObjectId, default: null },
-  // Whether the app applied the Screen Time selection for this session.
+  // Whether the app applied the Screen Time selection for this session. When
+  // a focusMode is set, it is derived from the mode (only MEDIUM blocks).
   blockApps: { type: Boolean, default: true },
+  // Focus Modes (docs/focus-modes.md). null = no mode sent (older app builds).
+  focusMode: { type: String, enum: [...ACCEPTED_FOCUS_MODES, null], default: null },
+  // Set by the server at /end (STRICT only). A strike session is stored as
+  // ABANDONED with focusScore 0, so it never counts toward streaks or averages.
+  strike:       { type: Boolean, default: false },
+  strikeReason: { type: String, enum: [...STRIKE_REASONS, null], default: null },
 }, {
   timestamps: true,
 });
@@ -186,6 +194,11 @@ SessionSchema.statics.toFrontendRecord = function (doc, tz = 'UTC') {
     planBlockId: doc.planBlockId ? doc.planBlockId.toString() : null,
     routineId:   doc.routineId ? doc.routineId.toString() : null,
     blockApps:   doc.blockApps !== false,
+
+    // Focus Modes. Legacy rows read as no mode, no strike.
+    focusMode:    doc.focusMode ?? null,
+    strike:       Boolean(doc.strike),
+    strikeReason: doc.strikeReason ?? null,
   };
 };
 

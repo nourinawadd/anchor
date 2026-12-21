@@ -73,7 +73,9 @@ function endedSessionsInRange(userId, { from, to }, projection) {
 const getSessionsByRange = {
   name: 'getSessionsByRange',
   description: 'List the user\'s ended focus sessions (completed or abandoned) between two local dates, '
-             + 'oldest first. Use for questions about specific sessions.',
+             + 'oldest first. Use for questions about specific sessions. focusMode is EASY, MEDIUM, STRICT '
+             + 'or null; strike: true means a Strict-mode rule was broken (strikeReason LEFT_APP or '
+             + 'ENDED_EARLY), so its focusScore of 0 is a penalty, not a measured score.',
   args: RangeArgs.extend({
     limit: z.number().int().min(1).max(MAX_SESSIONS_LIMIT).optional()
       .describe(`Max sessions to return, 1-${MAX_SESSIONS_LIMIT} (default 20)`),
@@ -84,6 +86,7 @@ const getSessionsByRange = {
     const rows = await endedSessionsInRange(userId, range, {
       status: 1, timerMode: 1, dateStr: 1, startedAt: 1, focusScore: 1,
       plannedDurationSec: 1, actualDurationSec: 1, timerConfig: 1, timerState: 1,
+      focusMode: 1, strike: 1, strikeReason: 1,
     });
     return {
       from: range.from,
@@ -100,6 +103,9 @@ const getSessionsByRange = {
         plannedMinutes: minutes(plannedSecOf(s)),
         focusMinutes:   minutes(actualSecOf(s)),
         focusScore:     scoreOf(s),
+        focusMode:      s.focusMode ?? null,
+        strike:         Boolean(s.strike),
+        strikeReason:   s.strikeReason ?? null,
       })),
     };
   },
