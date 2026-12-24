@@ -654,6 +654,7 @@ export default function App() {
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',
+          focusMode:       s.focusMode ?? '',
           strike:          res.session.strike ? '1' : '',
           strikeReason:    res.session.strike ? (res.session.strikeReason ?? '') : '',
         });

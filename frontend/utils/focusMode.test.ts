@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   strictAbsence, shieldsApps, parseFocusMode, strikeMessage, modeLabel, MODES,
   DEFAULT_FOCUS_MODE, STRICT_GRACE_MS, PICKABLE_MODES, initialFocusMode, mediumStartIssue,
+  tagNeededToStop, localStrike,
   type AbsenceInput,
 } from './focusMode.ts';
 
@@ -127,4 +128,23 @@ test('Medium needs Screen Time access and at least one blocked app', () => {
 
 test('Medium is never held back where Screen Time does not exist', () => {
   assert.equal(mediumStartIssue({ supported: false, status: 'unsupported', blockedCount: 0 }), null);
+});
+
+test('Stop needs the tag only for sessions with no mode', () => {
+  for (const m of ['EASY', 'MEDIUM', 'STRICT'] as const) {
+    assert.equal(tagNeededToStop(m, true), false, m);
+    assert.equal(tagNeededToStop(m, false), false, m);
+  }
+  assert.equal(tagNeededToStop(null, true), true);        // before Focus Modes: as before
+  assert.equal(tagNeededToStop(undefined, true), true);
+  assert.equal(tagNeededToStop(null, false), false);      // no tag registered
+});
+
+test('offline strike follows the server rule', () => {
+  assert.deepEqual(localStrike('STRICT', 'ABANDONED', 'LEFT_APP'), { reason: 'LEFT_APP' });
+  assert.deepEqual(localStrike('STRICT', 'ABANDONED', null), { reason: 'ENDED_EARLY' });
+  assert.equal(localStrike('STRICT', 'COMPLETED', null), null);
+  assert.equal(localStrike('MEDIUM', 'ABANDONED', 'ENDED_EARLY'), null);
+  assert.equal(localStrike('EASY', 'ABANDONED', null), null);
+  assert.equal(localStrike(null, 'ABANDONED', null), null);
 });

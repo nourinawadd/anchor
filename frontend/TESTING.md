@@ -214,6 +214,18 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 - [ ] Medium, Countdown and Pomodoro: selected apps are shielded during focus. Top label "MEDIUM MODE", status "Locked".
 - [ ] Easy and Strict: nothing is shielded. Status reads "Focusing".
 - [ ] Easy and Medium: Stop early → the session is abandoned as before, with no strike in History.
+- [ ] Easy and Strict: no blocked-apps card and no blocked-attempts row on the session screen or the summary.
+
+**Stopping** (register an NFC tag first)
+- [ ] Easy and Medium, with a tag: Stop early → "End Session?" → "End Session". No tag scan.
+- [ ] Easy, Medium and Strict: let the timer finish, tap Stop → "View Summary" opens the summary. No tag scan.
+- [ ] The session screen never says "NFC tag required to stop" for Easy, Medium or Strict.
+- [ ] A session with no mode (started on an older build, then resumed): Stop still asks for the tag.
+- [ ] Start with NFC still works in every mode.
+
+**Summary**
+- [ ] The summary shows "EASY MODE" / "MEDIUM MODE" / "STRICT MODE" above the title.
+- [ ] Strict, airplane mode on, Stop early → "End anyway": the summary still shows the strike, score 0 and "This session doesn't count toward your streak."
 
 **Strict: leaving and locking**
 - [ ] Leave for about 5 s (home screen, or another app) and come back: the session continues, and the warning notification is removed.
@@ -227,7 +239,7 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 **Strict: in-app and ending**
 - [ ] The minimise chevron is hidden during focus and shown during a break. Minimise during a break: when focus resumes, the session screen comes back by itself.
 - [ ] Stop early: a warning about the strike appears. "Keep Going" cancels. "End anyway" gives a strike with "You ended a Strict session early".
-- [ ] With an NFC tag: Stop early → warning first, then the tag scan, then a strike.
+- [ ] With an NFC tag: Stop early → warning, then "End anyway" ends it with a strike. No tag scan.
 - [ ] Let a Strict session finish: completed, with a normal score and the streak updated.
 
 **Strict: app killed**

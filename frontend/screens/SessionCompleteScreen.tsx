@@ -11,7 +11,7 @@ import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
 import { computeStreak } from '../store/sessions';
 import { GlassButton } from '../components/Glass';
-import { strikeMessage, type StrikeReason } from '../utils/focusMode';
+import { strikeMessage, modeLabel, parseFocusMode, shieldsApps, type StrikeReason } from '../utils/focusMode';
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 function formatDuration(mins: number): string {
@@ -40,6 +40,8 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   // Strict mode strike (decided by the server): score 0, no streak.
   const isStrike     = nav.params.strike === '1';
   const strikeReason = (nav.params.strikeReason || null) as StrikeReason | null;
+  // Focus mode ('' / missing = a session from before Focus Modes: no label).
+  const focusMode    = parseFocusMode(nav.params.focusMode);
   // Custom Breaks — only sessions that took at least one break show break stats.
   const breaksTaken  = parseInt(nav.params.breaksTaken  ?? '0') || 0;
   const breakMins    = parseInt(nav.params.breakMinutes ?? '0') || 0;
@@ -55,8 +57,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
       : [{ value: formatDuration(actualMins), label: 'Duration' }]),
     { value: focusScore, label: 'Focus Score' },
     ...(blockedLabel ? [{ value: blockedLabel, label: 'Blocked' }] : []),
-    // Hidden (not 0) until blocked attempts can actually be counted.
-    ...(blockedAttemptsSupported() ? [{ value: attempts, label: 'Blocked attempts' }] : []),
+    // Hidden (not 0) until blocked attempts can actually be counted, and in
+    // modes that block nothing (Easy, Strict).
+    ...(blockedAttemptsSupported() && shieldsApps(focusMode) ? [{ value: attempts, label: 'Blocked attempts' }] : []),
   ];
 
   // ── Entrance animations ──────────────────────────────────────────────────────
@@ -93,6 +96,7 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
       <Animated.View
         style={[styles.content, { opacity: contentOpacity, transform: [{ translateY: contentY }] }]}
       >
+        {focusMode && <Text style={styles.modeTag}>{modeLabel(focusMode).toUpperCase()} MODE</Text>}
         <Text style={styles.title}>{isStrike ? 'Session ended: strike' : 'Session Complete'}</Text>
         <Text style={styles.subtitle}>
           {isStrike ? strikeMessage(strikeReason) : "Great work! Here's your summary."}
@@ -181,6 +185,10 @@ const styles = StyleSheet.create({
   content: { alignSelf: 'stretch', alignItems: 'center' },
 
   // Heading
+  modeTag: {
+    fontSize: fontSize.xs, fontWeight: '700', letterSpacing: 1.2, color: colors.muted,
+    textAlign: 'center', marginBottom: spacing.xs,
+  },
   title: {
     fontSize: fontSize.xxl + 4, fontWeight: '700', color: colors.ink,
     textAlign: 'center', marginBottom: spacing.xs + 2,

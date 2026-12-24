@@ -124,3 +124,26 @@ export function strikeMessage(reason: StrikeReason | null | undefined): string {
 export function modeLabel(mode: FocusMode | null | undefined): string {
   return MODES.find(m => m.key === mode)?.label ?? '';
 }
+
+/**
+ * Whether Stop asks for the NFC tag. Easy, Medium and Strict stop without it
+ * (only Hard will need it). A session with no mode, started before Focus
+ * Modes, keeps the old rule: a registered tag is needed to stop.
+ */
+export function tagNeededToStop(mode: FocusMode | null | undefined, hasTag: boolean): boolean {
+  return hasTag && mode == null;
+}
+
+/**
+ * The strike to show when the server's answer isn't available (offline, or
+ * the session never reached the server). Same rule as the server: a Strict
+ * session that isn't completed is a strike, ENDED_EARLY unless a reason is known.
+ */
+export function localStrike(
+  mode: FocusMode | null | undefined,
+  status: 'COMPLETED' | 'ABANDONED',
+  reason: StrikeReason | null,
+): { reason: StrikeReason } | null {
+  if (mode !== 'STRICT' || status === 'COMPLETED') return null;
+  return { reason: reason ?? 'ENDED_EARLY' };
+}

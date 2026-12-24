@@ -1031,9 +1031,10 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           />
         )}
 
-        {/* Actions — with a registered tag, NFC is required to start (and end);
-            without one, the session starts and ends with no taps. iPads have no
-            NFC hardware, so they always take the no-tap path. */}
+        {/* Actions — with a registered tag, NFC is required to start; without
+            one, the session starts with no taps. Easy, Medium and Strict end
+            without the tag (docs/focus-modes.md). iPads have no NFC hardware,
+            so they always take the no-tap path. */}
         {nav.userTags.length > 0 && !isPadDevice ? (
           <GlassButton
             style={styles.nfcBtn}

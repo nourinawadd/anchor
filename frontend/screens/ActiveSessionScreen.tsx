@@ -22,7 +22,7 @@ import {
 } from '../notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  parseFocusMode, shieldsApps, strictAbsence, modeLabel,
+  parseFocusMode, shieldsApps, strictAbsence, modeLabel, tagNeededToStop, localStrike,
   STRICT_GRACE_MS, STRICT_AWAY_STORAGE_KEY, type StrikeReason,
 } from '../utils/focusMode';
 import {
@@ -1000,6 +1000,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     let streak     = '';
     let streakGrew = false;
     let strike: { reason: StrikeReason | null } | null = null;
+    let serverAnswered = false;
 
     if (nav.token && sessionIdRef.current) {
       try {
@@ -1035,10 +1036,18 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         // Server's break totals win; a server without break support omits them.
         if (typeof res.session.breaksTaken  === 'number') breaksTaken  = res.session.breaksTaken;
         if (typeof res.session.breakMinutes === 'number') breakMinutes = res.session.breakMinutes;
+        serverAnswered = true;
         nav.refreshSessions();
       } catch {
         // Network failure — continue with local values
       }
+    }
+
+    // No answer from the server (offline, or the session never reached it):
+    // show the strike the server would give, so the summary matches.
+    if (!serverAnswered) {
+      strike = localStrike(focusMode, finalStatus, endReason);
+      if (strike) finalScore = 0;
     }
 
     if (finalStatus === 'COMPLETED') {
@@ -1056,7 +1065,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       ...nav.params,
       actualMinutes: String(actualMinutes),
       focusScore:    String(finalScore),
-      blockedLabel:    blockedLabel,
+      // Only a shielded session (Medium, or no mode) has blocked apps to report.
+      blockedLabel:    shields ? blockedLabel : '',
       blockedAttempts: String(blockedAttemptsVal),
       streak,
       streakDelta:     streakGrew ? '1' : '',
@@ -1197,8 +1207,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
   const STRIKE_WARNING = 'Ending now counts as a strike: score 0 and no streak for this session.';
 
-  // Stop button. Strict, ended early: warn about the strike first, then end
-  // (through the NFC scan when a tag is registered).
+  // Stop button. Easy, Medium and Strict stop without the tag (only Hard will
+  // need it): a confirmation, then end. Strict ended early warns about the
+  // strike instead. A session with no mode (from before Focus Modes) still
+  // needs the registered tag, as before.
   const onStop = () => {
     if (isStrict && !focusDone()) {
       Alert.alert(
@@ -1206,13 +1218,13 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         STRIKE_WARNING,
         [
           { text: 'Keep Going', style: 'cancel' },
-          { text: 'End anyway', style: 'destructive', onPress: () => (hasNfc ? openNfcEndModal() : doEnd(null)) },
+          { text: 'End anyway', style: 'destructive', onPress: () => doEnd(null) },
         ],
         { cancelable: true },
       );
       return;
     }
-    if (hasNfc) openNfcEndModal(); else confirmEnd();
+    if (tagToStop) openNfcEndModal(); else confirmEnd();
   };
 
   // End button: shows Alert, then ends without NFC.
@@ -1302,6 +1314,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const blockedLabel = stLabel || (blockedApps.length > 0 ? `${blockedApps.length} apps` : '');
   // iPads have no NFC hardware, so they can never be gated on a tag to stop.
   const hasNfc       = nav.userTags.length > 0 && !isPadDevice;
+  const tagToStop    = tagNeededToStop(focusMode, hasNfc);
 
 
   return (
@@ -1411,19 +1424,22 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           <Text style={styles.breakNote}>You've used all your breaks for this session. Keep it up!</Text>
         )}
 
-        <View style={styles.blockedCard}>
-          <Ionicons name="lock-closed-outline" size={18} color={colors.mutedLight} style={styles.blockedIcon} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.blockedTitle}>
-              {blockedLabel ? `${blockedLabel} blocked` : 'Screen Time shield'}
-            </Text>
-            <Text style={styles.blockedSub}>
-              {hasNfc ? 'NFC tag required to stop' : 'Shielded during focus'}
-            </Text>
+        {/* Blocked apps: only Medium (or a session with no mode) shields any. */}
+        {shields && (
+          <View style={styles.blockedCard}>
+            <Ionicons name="lock-closed-outline" size={18} color={colors.mutedLight} style={styles.blockedIcon} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.blockedTitle}>
+                {blockedLabel ? `${blockedLabel} blocked` : 'Screen Time shield'}
+              </Text>
+              <Text style={styles.blockedSub}>
+                {tagToStop ? 'NFC tag required to stop' : 'Shielded during focus'}
+              </Text>
+            </View>
           </View>
-        </View>
+        )}
 
-        {blockedAttemptsSupported() && (
+        {shields && blockedAttemptsSupported() && (
           <View style={styles.riskRow}>
             <Text style={styles.riskLabel}>BLOCKED ATTEMPTS</Text>
             <Text style={styles.riskValue}>{blockedAttempts}</Text>

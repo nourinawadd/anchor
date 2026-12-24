@@ -105,10 +105,23 @@ Code: `frontend/utils/focusMode.ts` (pure rules, tested by `utils/focusMode.test
 ### During a session
 - Only Medium applies the Screen Time shield. A session with no mode (resumed from before Focus Modes) is still shielded, as before.
 - The top label shows the mode ("STRICT MODE"). In Easy and Strict the status reads "Focusing", not "Locked".
+- The blocked-apps card and the blocked-attempts row show only when apps are shielded (Medium, or a session with no mode).
+
+### Stopping
+- **Easy and Medium:** Stop asks "End Session?" and ends the session. No NFC tag is needed, even with one registered.
+- **Strict:** Stop before the end shows the strike warning (below), then ends. No NFC tag is needed.
+- **Timer finished:** in every mode, Stop opens "Session Complete! / View Summary" with no tag.
+- **No mode** (a session from before Focus Modes): unchanged. With a registered tag, Stop needs the tag scan.
+- Starting with NFC is unchanged. The tag will only be needed to stop in Hard (`tagNeededToStop` in `utils/focusMode.ts`).
+
+### Summary
+- The summary shows the mode ("STRICT MODE") above the title. Sessions with no mode show none.
+- "Blocked" and "Blocked attempts" show only for shielded sessions (Medium, or no mode).
+- The strike comes from the server's `/end` reply. When there's no reply (offline, or the session never reached the server), the app works out the same result locally (`localStrike`): a Strict session that isn't completed is a strike with score 0.
 
 ### Strict
 - **Minimise** (the chevron) is hidden, except during a Pomodoro or Custom Break. If the user browsed Anchor during a break, the session screen comes back when focus resumes.
-- **Stop** before the end asks first: "Ending now counts as a strike: score 0 and no streak for this session." With an NFC tag, the scan comes after that warning. The app sends `endReason: 'ENDED_EARLY'`.
+- **Stop** before the end asks first: "Ending now counts as a strike: score 0 and no streak for this session." "End anyway" ends it, with no tag scan. The app sends `endReason: 'ENDED_EARLY'`.
 - **Pause** works, but leaving while paused still counts: a paused break never ends, so it gives no free time.
 - **Leaving** means the app went to the `background`. `inactive` (Control Center, Notification Center, Face ID, opening the app switcher) is not leaving.
   - When the app goes to the background, the app records when the user left and the end of any running break. Away time counts from whichever is later.
@@ -128,7 +141,7 @@ The module needs a dev build (`npx expo run:ios`). Without it, no lock is ever s
 ### Known edge cases
 - Unlocking the phone straight into another app (from a notification, or the camera on the Lock Screen) after locking it within Anchor is treated as locked for that absence.
 - Answering a phone call sends the app to the background, so it counts as leaving.
-- Offline: the strike can't reach the server. The session ends as a plain abandon, as any session would offline.
+- Offline: the strike can't reach the server yet, so the server still has the session as running. The summary shows the strike worked out locally. Keeping the strike and sending it once back online comes in a later step.
 - Showing strikes:
   - The result screen says "Session ended: strike" with the reason, a score of 0, and "This session doesn't count toward your streak."
   - History shows a "Strike" pill instead of a score and adds the mode to the row.
