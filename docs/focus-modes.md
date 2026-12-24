@@ -96,8 +96,9 @@ The AI coach's `getSessionsByRange` tool returns the same three fields, so it do
 Code: `frontend/utils/focusMode.ts` (pure rules, tested by `utils/focusMode.test.ts`), `screens/CreateSessionScreen.tsx`, `screens/ActiveSessionScreen.tsx`, `App.tsx` (`reconcileOrphans`) and the native module `modules/anchor-app-presence`. Manual checks: `frontend/TESTING.md` §12.
 
 ### Picking a mode
-- New Session has a **Focus Mode** row: Easy, Medium, Strict, and Hard (disabled, "Soon").
-- The default is the last mode picked (AsyncStorage `anchor.focusMode`), or **Medium** the first time. Medium matches what the app did before Focus Modes.
+- New Session has a **Focus Mode** row: Easy, Medium and Strict. Hard isn't shown until it's built.
+- The default is the last mode the user picked on this device (AsyncStorage `anchor.focusMode`). The first time, it's **Medium** when blocked apps are already set up (Screen Time access plus at least one app, category or site), otherwise **Easy**. Only a mode the user taps is saved (`initialFocusMode` in `utils/focusMode.ts`).
+- **Medium needs its setup:** Start (and Start with NFC) checks Screen Time access and that at least one app, category or site is selected. If either is missing, an alert explains it and opens the Screen Time setup instead of starting (`mediumStartIssue`). Where Screen Time doesn't exist (not iOS), Medium isn't held back.
 - The Screen Time card and "Unlock blocked apps during breaks" only show for Medium. Other modes send `unlockAppsDuringBreak: false`.
 - The app sends `focusMode` and `blockApps` (true for Medium only).
 

@@ -200,8 +200,14 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 (e.g. 5 min, or Pomodoro 15 / 3).
 
 **Picking a mode**
-- [ ] New Session shows Easy / Medium / Strict / Hard · Soon. Hard can't be picked.
-- [ ] The first time, Medium is selected. After starting with Strict, the next New Session opens on Strict.
+- [ ] New Session shows Easy / Medium / Strict. Hard isn't shown.
+- [ ] Fresh install, no blocked apps set up: New Session opens on Easy.
+- [ ] Fresh install, with Screen Time access and blocked apps already chosen: New Session opens on Medium.
+- [ ] Pick Strict, close New Session, open it again: it opens on Strict.
+- [ ] Medium without Screen Time access: Start shows "Screen Time access needed"; "Allow access" opens the iOS prompt. The session doesn't start.
+- [ ] Medium with access but no apps chosen: Start shows "Choose apps to block"; "Choose apps" opens the picker. The session doesn't start.
+- [ ] Same two checks with "Start with NFC": the alert shows before the NFC scan.
+- [ ] Medium with access and apps chosen: starts normally. Easy and Strict start without any Screen Time setup.
 - [ ] The Screen Time card and "Unlock blocked apps during breaks" show only for Medium.
 
 **Shield** (Screen Time access and at least one app selected)

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   strictAbsence, shieldsApps, parseFocusMode, strikeMessage, modeLabel, MODES,
-  DEFAULT_FOCUS_MODE, STRICT_GRACE_MS, type AbsenceInput,
+  DEFAULT_FOCUS_MODE, STRICT_GRACE_MS, PICKABLE_MODES, initialFocusMode, mediumStartIssue,
+  type AbsenceInput,
 } from './focusMode.ts';
 
 const T = 1_000_000;   // leftAt
@@ -75,7 +76,7 @@ test('grace defaults to 10 s and can be overridden', () => {
 });
 
 test('mode handling', () => {
-  assert.equal(DEFAULT_FOCUS_MODE, 'MEDIUM');
+  assert.equal(DEFAULT_FOCUS_MODE, 'EASY');
   assert.equal(shieldsApps('MEDIUM'), true);
   assert.equal(shieldsApps('EASY'), false);
   assert.equal(shieldsApps('STRICT'), false);
@@ -96,4 +97,34 @@ test('strike messages', () => {
   assert.match(strikeMessage('LEFT_APP'), /left Anchor/);
   assert.match(strikeMessage('ENDED_EARLY'), /ended a Strict session early/);
   assert.match(strikeMessage(null), /early/);
+});
+
+test('New Session never offers Hard', () => {
+  assert.deepEqual(PICKABLE_MODES.map(m => m.key), ['EASY', 'MEDIUM', 'STRICT']);
+});
+
+test('first-time mode: Medium with blocked apps set up, else Easy', () => {
+  assert.equal(initialFocusMode(null, true), 'MEDIUM');
+  assert.equal(initialFocusMode(null, false), 'EASY');
+  assert.equal(initialFocusMode('garbage', false), 'EASY');
+});
+
+test('the last mode picked wins over the first-time rule', () => {
+  assert.equal(initialFocusMode('STRICT', true), 'STRICT');
+  assert.equal(initialFocusMode('EASY', true), 'EASY');
+  assert.equal(initialFocusMode('MEDIUM', false), 'MEDIUM');
+  assert.equal(initialFocusMode('HARD', true), 'MEDIUM');   // not a pickable mode
+});
+
+test('Medium needs Screen Time access and at least one blocked app', () => {
+  const ok = { supported: true, status: 'approved', blockedCount: 2 };
+  assert.equal(mediumStartIssue(ok), null);
+  assert.equal(mediumStartIssue({ ...ok, status: 'notDetermined' }), 'NO_ACCESS');
+  assert.equal(mediumStartIssue({ ...ok, status: 'denied' }), 'NO_ACCESS');
+  assert.equal(mediumStartIssue({ ...ok, status: 'denied', blockedCount: 0 }), 'NO_ACCESS');  // access first
+  assert.equal(mediumStartIssue({ ...ok, blockedCount: 0 }), 'NO_APPS');
+});
+
+test('Medium is never held back where Screen Time does not exist', () => {
+  assert.equal(mediumStartIssue({ supported: false, status: 'unsupported', blockedCount: 0 }), null);
 });

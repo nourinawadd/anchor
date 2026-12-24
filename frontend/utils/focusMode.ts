@@ -5,7 +5,8 @@
 export type FocusMode = 'EASY' | 'MEDIUM' | 'STRICT';
 export type StrikeReason = 'LEFT_APP' | 'ENDED_EARLY';
 
-export const DEFAULT_FOCUS_MODE: FocusMode = 'MEDIUM';
+/** The mode a first-time user gets when no blocked apps are set up (see initialFocusMode). */
+export const DEFAULT_FOCUS_MODE: FocusMode = 'EASY';
 /** AsyncStorage key for the last mode picked on New Session. */
 export const FOCUS_MODE_STORAGE_KEY = 'anchor.focusMode';
 /** AsyncStorage key for the "left a Strict session" marker (see App.reconcileOrphans). */
@@ -32,9 +33,39 @@ export const MODES: readonly ModeOption[] = [
   { key: 'HARD',   label: 'Hard',   available: false, description: 'Coming soon.' },
 ];
 
+/** The modes New Session offers. Hard isn't built, so it isn't shown. */
+export const PICKABLE_MODES: readonly ModeOption[] = MODES.filter(m => m.available);
+
 /** A stored or passed value as a FocusMode, or null when it isn't one. */
 export function parseFocusMode(v: unknown): FocusMode | null {
   return v === 'EASY' || v === 'MEDIUM' || v === 'STRICT' ? v : null;
+}
+
+/**
+ * The mode New Session opens with: the last one the user picked on this
+ * device; the first time, Medium when blocked apps are already set up
+ * (Screen Time access plus at least one app, category or site), else Easy.
+ */
+export function initialFocusMode(saved: unknown, blockedAppsReady: boolean): FocusMode {
+  return parseFocusMode(saved) ?? (blockedAppsReady ? 'MEDIUM' : DEFAULT_FOCUS_MODE);
+}
+
+export type MediumIssue = 'NO_ACCESS' | 'NO_APPS';
+
+/**
+ * Why a Medium session can't start yet, or null when it can. Medium needs
+ * Screen Time access and at least one blocked app. Where Screen Time doesn't
+ * exist (not iOS) there is nothing to set up, so it never blocks the start.
+ */
+export function mediumStartIssue(i: {
+  supported: boolean;
+  status: string;            // ScreenTimeAuthStatus
+  blockedCount: number;      // apps + categories + sites selected
+}): MediumIssue | null {
+  if (!i.supported) return null;
+  if (i.status !== 'approved') return 'NO_ACCESS';
+  if (i.blockedCount <= 0) return 'NO_APPS';
+  return null;
 }
 
 /**
