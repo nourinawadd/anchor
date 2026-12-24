@@ -138,14 +138,14 @@ export function cancelSessionAlert(): Promise<void> {
 // starts (at once, or when the break the user left during ends).
 const STRICT_WARNING_ID = 'strict-away-warning';
 
-export function scheduleStrictWarning(date: Date, graceSecs: number): Promise<void> {
+export function scheduleStrictWarning(date: Date, secsLeft: number): Promise<void> {
   return enqueue(async () => {
     await Notifications.cancelScheduledNotificationAsync(STRICT_WARNING_ID).catch(() => {});
     await Notifications.scheduleNotificationAsync({
       identifier: STRICT_WARNING_ID,
       content: {
         title: 'Come back to Anchor',
-        body:  `Your Strict session ends with a strike in ${graceSecs} seconds.`,
+        body:  `Your Strict session ends with a strike in ${secsLeft} seconds.`,
         sound: true,
       },
       trigger: date.getTime() <= Date.now() + 500

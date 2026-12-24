@@ -6,8 +6,9 @@
 // Results:
 //   stayed:  Anchor never went to the background: Control Center,
 //            Notification Center, Face ID, or a glance at the app switcher.
-//   locked:  the screen locked within the window after Anchor went to the
-//            background.
+//   locked:  the screen locked as Anchor went to the background (within
+//            3 s), i.e. the phone was locked from Anchor. Leaving for another
+//            app first and locking later is not "locked" (Strict loophole).
 //   left:    Anchor went to the background, no lock came in the window, and
 //            the detector was watching the whole time; or the user closed
 //            Anchor (swiped it away in the app switcher) with no lock first.
@@ -15,8 +16,15 @@
 
 export type PresenceResult = 'stayed' | 'locked' | 'left' | 'unknown';
 
-/** A lock within this long after leaving means "locked", not "left" (the Strict grace). */
+/** How long after leaving the absence is watched (the Strict grace): no lock by then means "left". */
 export const LOCK_WINDOW_MS = 10_000;
+/**
+ * A lock counts only this long after Anchor went to the background: locking
+ * from Anchor sends both at about the same moment. A later lock means the user
+ * went to another app first; unlocking would put them straight back in it, so
+ * it doesn't cover the absence (by default; see lockWindowEndMs).
+ */
+export const LOCK_FROM_ANCHOR_MS = 3_000;
 /** A lock reported this long before the background switch still counts:
  *  iOS can send the lock signal a moment before the app reaches the background. */
 export const LOCK_SLACK_MS = 3_000;
@@ -64,9 +72,22 @@ export type AbsenceInput = {
   /** When this is checked. */
   nowMs: number;
   facts: PresenceFacts;
-  /** A lock until this instant counts. Default: 10 s after the background switch. */
+  /** Watched until this instant: no lock and no return by then is "left".
+   *  Default: 10 s after the background switch. */
   windowEndMs?: number;
+  /** A lock until this instant counts. Default: 3 s after the background
+   *  switch (locked from Anchor). Strict passes the deadline when the user
+   *  left during a break, since anything goes until the break ends. */
+  lockWindowEndMs?: number;
 };
+
+// FOLLOW-UP (decided Dec 2026, after the Focus Modes PR; docs/focus-modes.md
+// "Follow-ups"): a lock currently covers the whole absence, so locking from
+// Anchor and then unlocking straight into another app (a notification, the
+// camera, Notification Center) is never a strike. Record unlocks natively
+// (anchor-app-presence) so a lock only lasts until the next unlock, then the
+// usual grace applies. In the same native build: time on a phone call
+// (CallKit CXCallObserver) should be "unknown" (no strike), not "left".
 
 export type AbsenceVerdict = {
   result: PresenceResult;
@@ -104,22 +125,27 @@ export function classifyAbsence(i: AbsenceInput): AbsenceVerdict {
   // The part of the absence that decides: from leaving until the window ends,
   // the user came back, or now, whichever is first.
   const until = Math.min(i.windowEndMs ?? bg + LOCK_WINDOW_MS, i.returnedAtMs ?? Infinity, i.nowMs);
+  // A lock counts only up to here: by default, as Anchor went to the background.
+  const lockUntil = Math.min(i.lockWindowEndMs ?? bg + LOCK_FROM_ANCHOR_MS, until);
 
   // Fast signal ("lock complete"). The lock happened between lockEarliestAtMs
   // and lockAtMs: the two differ when it was delivered after iOS had paused Anchor.
-  if (f.lockAtMs != null && f.lockAtMs >= bg - LOCK_SLACK_MS) {
-    if (f.lockAtMs <= until) {
-      return { result: 'locked', leftAtMs: bg, why: `Locked ${secs(Math.max(0, f.lockAtMs - bg))} after leaving.` };
+  const fastLock = f.lockAtMs != null && f.lockAtMs >= bg - LOCK_SLACK_MS;
+  if (fastLock) {
+    if (f.lockAtMs! <= lockUntil) {
+      return { result: 'locked', leftAtMs: bg, why: `Locked ${secs(Math.max(0, f.lockAtMs! - bg))} after leaving.` };
     }
-    const earliest = f.lockEarliestAtMs ?? f.lockAtMs;
-    if (earliest <= until) {
+    const earliest = f.lockEarliestAtMs ?? f.lockAtMs!;
+    if (earliest <= lockUntil) {
       return { result: 'unknown', leftAtMs: bg, why: 'A lock was reported late (iOS had paused Anchor), so it may have been in time.' };
     }
-    // Otherwise the lock came after the window: it doesn't make this a lock.
+    // Otherwise the lock came too late: the user left first, then locked.
   }
 
-  // Public signal: only with a passcode, about 10 s after the lock.
-  if (f.dataLockAtMs != null && f.dataLockAtMs >= bg - LOCK_SLACK_MS && f.dataLockAtMs <= until + DATA_LOCK_DELAY_MS) {
+  // Public signal: only with a passcode, about 10 s after the lock. Only used
+  // when the fast signal saw no lock at all; when it did, it's the exact time.
+  if (!fastLock && f.dataLockAtMs != null && f.dataLockAtMs >= bg - LOCK_SLACK_MS
+      && f.dataLockAtMs <= lockUntil + DATA_LOCK_DELAY_MS) {
     return { result: 'locked', leftAtMs: bg, why: 'Locked (protected data signal).' };
   }
 
@@ -143,6 +169,9 @@ export function classifyAbsence(i: AbsenceInput): AbsenceVerdict {
     return { result: 'unknown', leftAtMs: bg, why: 'iOS paused or closed Anchor before the window ended.' };
   }
   const awayMs = (i.returnedAtMs ?? i.nowMs) - bg;
+  if (fastLock) {
+    return { result: 'left', leftAtMs: bg, why: `Left, then locked ${secs(Math.max(0, f.lockAtMs! - bg))} later (too late to count).` };
+  }
   return { result: 'left', leftAtMs: bg, why: `Left for ${secs(Math.max(0, awayMs))} with no lock.` };
 }
 
@@ -194,7 +223,8 @@ export type StrictDecision =
 /**
  * Strict mode (docs/focus-modes.md): did this absence earn a strike?
  * - Back before the deadline: fine.
- * - Phone locked before the deadline: fine (that time counts as focus).
+ * - Phone locked from Anchor (or, left during a break, before the deadline):
+ *   fine (that time counts as focus). Left for another app, then locked: not.
  * - Unknown (the detector can't tell): fine, no strike.
  * - Left past the deadline: strike, ended at the deadline.
  * - All focus done before the deadline: fine (the session completes).
@@ -206,9 +236,13 @@ export function decideStrictAbsence(i: StrictAbsenceInput): StrictDecision {
   const backAtMs = i.returnedAtMs ?? (i.closed ? i.nowMs : null);
   if (backAtMs != null && backAtMs <= deadlineMs) return { kind: 'fine', reason: 'back' };
 
+  // Left during a break: anything goes until it ends, so a lock up to the
+  // deadline counts. Left during focus: only a lock from Anchor (the default).
+  const onBreak = i.freeUntilMs != null && i.freeUntilMs > i.leftAtMs;
   const v = classifyAbsence({
     startedAtMs: Math.min(i.startedAtMs ?? i.leftAtMs, i.leftAtMs), returnedAtMs: i.returnedAtMs, closed: i.closed,
     nowMs: i.nowMs, facts: i.facts, windowEndMs: deadlineMs,
+    ...(onBreak ? { lockWindowEndMs: deadlineMs } : {}),
   });
   const stillOpen = backAtMs == null && i.nowMs <= deadlineMs;
   switch (v.result) {

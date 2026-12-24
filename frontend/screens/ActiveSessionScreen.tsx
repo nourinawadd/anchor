@@ -25,7 +25,7 @@ import {
   parseFocusMode, shieldsApps, modeLabel, tagNeededToStop, localStrike,
   STRICT_AWAY_STORAGE_KEY, type StrikeReason,
 } from '../utils/focusMode';
-import { decideStrictAbsence, strictDeadline } from '../utils/presence';
+import { decideStrictAbsence, strictDeadline, LOCK_FROM_ANCHOR_MS } from '../utils/presence';
 import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import {
   startMonitoring as startLockMonitoring,
@@ -1048,9 +1048,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         serverAnswered = true;
         nav.refreshSessions();
       } catch (e) {
-        // Network failure — continue with local values. A Strict strike is kept
-        // and sent once the server can be reached (utils/pendingEnds).
-        if (endReason && isRetryable(e)) queueEnd(sessionIdRef.current, endBody).catch(() => {});
+        // Network failure — continue with local values. The end is kept and
+        // sent once the server can be reached (utils/pendingEnds), in every
+        // mode: otherwise the next launch would resume the session or mark it
+        // completed with its full time.
+        if (isRetryable(e)) queueEnd(sessionIdRef.current, endBody).catch(() => {});
       }
     }
 
@@ -1186,10 +1188,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         inactiveMarkerRef.current = false;
         writeStrictMarker(away);   // replaces the 'inactive' one with the real leaving time
         checkStrictAway();
-        // Warn once it's clear this isn't a lock (iOS reports the lock around
-        // the same moment as the background switch), and only when a strike
-        // would follow (not when the detector can't tell). The warning goes off
-        // when the grace starts: now, or when the break the user left in ends.
+        // Warn once it's clear this isn't a lock from Anchor (iOS reports it
+        // within LOCK_FROM_ANCHOR_MS of the background switch), and only when a
+        // strike would follow (not when the detector can't tell). The warning
+        // goes off when the grace starts: now, or when the break the user left
+        // in ends. It says how many seconds are actually left.
         const { deadlineMs, graceMs } = strictDeadline(away.leftAtMs, away.freeUntilMs);
         strictWarnRef.current = setTimeout(() => {
           strictWarnRef.current = null;
@@ -1197,8 +1200,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           if (!a || endStartedRef.current || !nav.user.notificationsEnabled) return;
           const d = decideAway(a, null);
           if (d.kind !== 'wait' || !d.wouldStrike) return;
-          scheduleStrictWarning(new Date(deadlineMs - graceMs), graceMs / 1000).catch(() => {});
-        }, 1500);
+          const warnAtMs = Math.max(Date.now(), deadlineMs - graceMs);
+          const secsLeft = Math.max(1, Math.round((deadlineMs - warnAtMs) / 1000));
+          scheduleStrictWarning(new Date(deadlineMs - graceMs), secsLeft).catch(() => {});
+        }, LOCK_FROM_ANCHOR_MS + 500);
       } else if (state === 'active') {
         inactiveAtRef.current = null;
         const away = strictAwayRef.current;

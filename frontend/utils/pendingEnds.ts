@@ -1,6 +1,8 @@
-// Strict strikes that couldn't reach the server (docs/focus-modes.md,
-// "Offline strikes"). A strike is kept on the device and sent once the app can
-// reach the server again: at launch, sign-in and every return to the
+// Session ends that couldn't reach the server (docs/focus-modes.md, "Offline
+// ends"), in every mode: a Strict strike, or an Easy / Medium session stopped
+// while offline (else the next launch would resume it or complete it with its
+// full time). The end is kept on the device and sent once the app can reach
+// the server again: at launch, sign-in and every return to the
 // foreground (App.refreshSessions). It is sent exactly once: the server
 // refuses to end a session twice, and any answer from the server (accepted or
 // refused) removes it from the queue. Only a network failure or a server

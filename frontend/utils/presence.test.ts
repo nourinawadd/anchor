@@ -89,8 +89,20 @@ test('locking after the window (left, then locked later): still left', () => {
   assert.equal(result(away({ returnedAtMs: BG + s(120), f: { lockAtMs: BG + s(40), lockEarliestAtMs: BG + s(40) } })), 'left');
 });
 
-test('lock inside the window after leaving to another app: locked', () => {
-  assert.equal(result(away({ returnedAtMs: BG + s(120), f: { lockAtMs: BG + s(8), lockEarliestAtMs: BG + s(8) } })), 'locked');
+test('locked from Anchor (within 3 s of leaving): locked', () => {
+  assert.equal(result(away({ returnedAtMs: BG + s(120), f: { lockAtMs: BG + s(1), lockEarliestAtMs: BG + s(1) } })), 'locked');
+  assert.equal(result(away({ returnedAtMs: BG + s(120), f: { lockAtMs: BG + s(3), lockEarliestAtMs: BG + s(3) } })), 'locked');
+});
+
+test('left for another app, then locked within 10 s: left (unlocking goes straight back to that app)', () => {
+  const v = classifyAbsence(away({ returnedAtMs: BG + s(120), f: { lockAtMs: BG + s(5), lockEarliestAtMs: BG + s(5) } }));
+  assert.equal(v.result, 'left');
+  assert.match(v.why, /then locked/);
+});
+
+test('a lock window passed by the caller (left during a break) counts up to its end', () => {
+  const f = { lockAtMs: BG + s(8), lockEarliestAtMs: BG + s(8) };
+  assert.equal(result(away({ returnedAtMs: BG + s(120), lockWindowEndMs: BG + s(10), f })), 'locked');
 });
 
 test('a late lock (delivered after a suspension) that may have been in time: unknown', () => {
@@ -98,8 +110,12 @@ test('a late lock (delivered after a suspension) that may have been in time: unk
   assert.equal(result(away({ returnedAtMs: BG + s(90), f })), 'unknown');
 });
 
-test('a late lock delivered inside the window still proves the lock was in time', () => {
-  assert.equal(result(away({ returnedAtMs: BG + s(9), f: { lockAtMs: BG + s(8), lockEarliestAtMs: BG + s(2) } })), 'locked');
+test('a late lock delivered within 3 s of leaving still proves it was locked from Anchor', () => {
+  assert.equal(result(away({ returnedAtMs: BG + s(9), f: { lockAtMs: BG + s(2.5), lockEarliestAtMs: BG + s(1) } })), 'locked');
+});
+
+test('a late lock that may have been from Anchor: unknown', () => {
+  assert.equal(result(away({ returnedAtMs: BG + s(9), f: { lockAtMs: BG + s(8), lockEarliestAtMs: BG + s(2) } })), 'unknown');
 });
 
 test('a late lock whose earliest time is after the window: not a lock', () => {
@@ -107,9 +123,15 @@ test('a late lock whose earliest time is after the window: not a lock', () => {
   assert.equal(result(away({ returnedAtMs: BG + s(90), f })), 'left');
 });
 
-test('public signal (about 10 s after the lock) also means locked', () => {
+test('public signal (about 10 s after the lock) also means locked, when the fast one saw nothing', () => {
   assert.equal(result(away({ returnedAtMs: BG + s(60), f: { dataLockAtMs: BG + s(10) } })), 'locked');
-  assert.equal(result(away({ returnedAtMs: BG + s(60), f: { dataLockAtMs: BG + s(19) } })), 'locked');   // locked at ~9 s
+  assert.equal(result(away({ returnedAtMs: BG + s(60), f: { dataLockAtMs: BG + s(18) } })), 'locked');   // locked at ~3 s at most
+  assert.equal(result(away({ returnedAtMs: BG + s(60), f: { dataLockAtMs: BG + s(25) } })), 'left');
+});
+
+test('public signal is ignored when the fast signal shows the lock came too late', () => {
+  const f = { lockAtMs: BG + s(5), lockEarliestAtMs: BG + s(5), dataLockAtMs: BG + s(15) };
+  assert.equal(result(away({ returnedAtMs: BG + s(60), f })), 'left');
 });
 
 test('public signal long after the window: not a lock', () => {
@@ -191,6 +213,13 @@ test('phone locked: the session continues, however long', () => {
   const f = { lockAtMs: BG + 300, lockEarliestAtMs: BG + 300 };
   assert.deepEqual(decide(strict({ nowMs: T + s(3600), returnedAtMs: T + s(3600), f })), { kind: 'fine', reason: 'locked' });
   assert.deepEqual(decide(strict({ nowMs: T + s(1), f })), { kind: 'fine', reason: 'locked' });   // decided at once
+});
+
+test('left for another app, then locked within the 10 s: strike (the lock came too late)', () => {
+  const f = { lockAtMs: BG + s(5), lockEarliestAtMs: BG + s(5) };
+  assert.deepEqual(decide(strict({ nowMs: T + s(6), f: { ...f, observedUntilMs: T + s(6) } })),
+    { kind: 'wait', untilMs: T + s(10), wouldStrike: true });
+  assert.deepEqual(decide(strict({ nowMs: T + s(60), returnedAtMs: T + s(60), f })), { kind: 'strike', endedAtMs: T + s(10) });
 });
 
 test('locked only after the 10 s ran out: still a strike', () => {

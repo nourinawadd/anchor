@@ -197,7 +197,8 @@ tap-link check (`utils/deepLink.test.ts`).
 
 Rules: `docs/focus-modes.md`. **Rebuild the dev client first** (`npx expo run:ios`): Strict needs the new
 native module `anchor-app-presence`. Allow notifications to see the Strict warning. Short sessions help
-(e.g. 5 min, or Pomodoro 15 / 3).
+(e.g. 5 min, or Pomodoro 15 / 3). **The app must talk to a backend with Focus Modes** (this branch deployed,
+or run locally): an older backend ignores the mode, so Strict never gets a strike there.
 
 **Picking a mode**
 - [ ] New Session shows Easy / Medium / Strict. Hard isn't shown.
@@ -231,6 +232,7 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 - [ ] Leave for about 5 s (home screen, or another app) and come back: the session continues, and the warning notification is removed.
 - [ ] Leave for 15 s: a "Come back to Anchor" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "· Strict".
 - [ ] Lock the phone for a minute, then unlock: the session continues, with no notification.
+- [ ] Open another app, lock the phone within 5 s, unlock (you land in that app) and stay: the warning arrives, and the session ends with a strike 10 s after leaving.
 - [ ] Pull down Control Center or Notification Center for 15 s: the session continues.
 - [ ] Leave during a Pomodoro break or a Custom Break: allowed. Come back before it ends, or within 60 s after it ends: nothing happens.
 - [ ] Start a Custom Break of 1 min, leave at once, stay away until about 2 min 30 s: a "Come back" notification arrives when the break ends. Come back: no strike yet ("unknown": Anchor was only watched for about 30 s). That's expected until late lock delivery is trusted (see below).
@@ -250,6 +252,9 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 - [ ] Mid-focus, swipe Anchor away and relaunch within 8 s: the session resumes, with no strike.
 - [ ] A Strict strike from the app switcher: no "session complete" notification at the planned end, and no Live Activity left on the Lock Screen.
 
+**Offline ends**
+- [ ] Easy (or Medium), airplane mode on, Stop early → End: the summary shows. Kill Anchor, turn airplane mode off, relaunch: the session isn't resumed or completed; History shows it abandoned with its real time.
+
 **Strict: offline strikes**
 - [ ] Airplane mode on, Stop early → "End anyway": the summary shows the strike. Turn airplane mode off and bring Anchor back to the foreground: History shows the strike (once), not an active session.
 - [ ] Airplane mode on, leave for 15 s, come back: the strike summary shows. Kill Anchor, turn airplane mode off, relaunch: the session isn't resumed or completed, and History shows the strike.
@@ -266,6 +271,8 @@ Read the result in the test screen after each case. Note anything that isn't the
 - [ ] Open another app for 5 s, come back → `LEFT` (about 5 s).
 - [ ] Open another app for 15 s → `LEFT`.
 - [ ] Open another app for 60 s → `LEFT`.
+- [ ] Open another app, lock the phone within 5 s, unlock, come back → `LEFT`, why "Left, then locked … later".
+- [ ] Lock from Anchor several times: the timing line's `lock` is always within +3 s. If it's ever later, raise `LOCK_FROM_ANCHOR_MS` in `utils/presence.ts`.
 - [ ] Pull down Notification Center for 15 s → `LOCKED` or `STAYED` (iPhone shows the Lock Screen there; either way, no strike).
 - [ ] Open Control Center for 15 s → `STAYED`.
 - [ ] Swipe Anchor away in the app switcher, then relaunch → `LEFT` ("swiped away"), with a `closed` time.
@@ -279,6 +286,12 @@ Read the result in the test screen after each case. Note anything that isn't the
 **Strikes elsewhere**
 - [ ] After a strike, the Dashboard's today score and streak are unchanged. Analytics' average score ignores it.
 - [ ] AI Insights' session list shows "strike" for it.
+- [ ] A Strict session started from a Planner block or a Routine, ended with a strike: the block / routine isn't marked done.
+
+**Compatibility** (before release)
+- [ ] An older App Store build (no Focus Modes) against the new backend: start, block apps, stop with the tag, History and summary all work as before, with no strikes.
+- [ ] Deploy the backend before the app build: the new app against the old backend still works, but Strict never strikes.
+- [ ] Medium: after any end (Stop, strike in another session, kill and relaunch), no app stays shielded.
 
 ---
 

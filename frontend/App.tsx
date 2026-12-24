@@ -484,7 +484,7 @@ export default function App() {
     refreshStreak();
   }, [token, signOut, refreshStreak]);
 
-  // Strict strikes kept while offline (utils/pendingEnds): try again each
+  // Session ends kept while offline (utils/pendingEnds): try again each
   // time the app comes to the foreground. Each is sent once.
   useEffect(() => {
     if (!token) return;
@@ -526,8 +526,8 @@ export default function App() {
       return planned * 60_000;
     };
 
-    // A Strict strike still waiting to be sent (offline) is over: never resume
-    // or complete it (utils/pendingEnds sends it once the server can be reached).
+    // A session whose end is still waiting to be sent (offline) is over: never
+    // resume or complete it (utils/pendingEnds sends it once the server can be reached).
     const pendingEnds = await pendingEndIds();
     const orphans = list.filter(s => s.status === 'ACTIVE' && s.startedAtISO && !pendingEnds.has(s.id));
     let ended = false;
@@ -717,7 +717,7 @@ export default function App() {
       return;
     }
 
-    // Send any Strict strike kept while offline first, so the list is current.
+    // Send any session end kept while offline first, so the list is current.
     const reconciled = flushPendingEnds(token).catch(() => [])
       .then(() => apiFetch<RawSessionRecord[]>('/sessions', token))
       .then(raw => {
