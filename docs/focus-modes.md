@@ -134,9 +134,43 @@ Code: `frontend/utils/focusMode.ts` (pure rules, tested by `utils/focusMode.test
   - If the app was killed (for example, swiped away in the app switcher), the next launch finds the marker `anchor.strictAway` and ends the session with the strike. Swiping Anchor away kills it straight from `inactive`, with no `background` event, so the marker is also written on `inactive` (and removed on return). A Strict session with no marker (a crash while open) or with a lock seen is resumed or completed as before.
 
 ### Lock detection
-The native module `anchor-app-presence` listens for SpringBoard's `com.apple.springboard.lockcomplete` Darwin notification. It saves the last lock time in UserDefaults, so it can still be read after the app was killed. iOS has no documented API for "the screen locked", and this notification is not a documented Apple API, so **App Store review may question it**. If it has to go, the fallback is Apple's `protectedDataWillBecomeUnavailable`. That only fires when a passcode is set, and only about 10 s after the lock, so the 10 s rule would need a longer grace.
+iOS has no documented API for "the screen locked". Locking the phone and switching to another app both send Anchor to the background.
 
-The module needs a dev build (`npx expo run:ios`). Without it, no lock is ever seen: every lock would count as leaving.
+**Native side (`modules/anchor-app-presence`, Swift) only records facts.** It keeps them in UserDefaults, so a fresh launch can still read them after Anchor was killed:
+- **Fast lock signal:** SpringBoard's `com.apple.springboard.lockcomplete` Darwin notification, which fires as the screen locks. It is not a documented Apple API, so **App Store review may question it**. We decided to keep it and send a TestFlight build early to find out.
+- **Public lock signal:** `protectedDataWillBecomeUnavailable`. Documented, but it only fires with a passcode set, and about 10 s after the lock. It's the fallback if review rejects the fast signal.
+- **Background and foreground times,** from UIApplication's notifications.
+- **Coverage:** while monitoring, Anchor asks for iOS's short background task (about 30 s) and ticks once a second. "Observed until" is the last tick before iOS paused Anchor. A Darwin notification sent while Anchor is paused is only delivered when it wakes, so its time is late. The tick gap reveals this, and such a lock is saved with the earliest moment it can have happened.
+- **Passcode set or not,** from `LAContext.canEvaluatePolicy(.deviceOwnerAuthentication)`.
+- **Closed by the user:** `UIApplication.willTerminateNotification`. iOS sends it when a running app is swiped away in the app switcher. While its background task lasts, Anchor is running. iOS doesn't send it when it kills a paused app or the app crashes.
+- Monitoring is counted, so a Strict session and the test recorder can both use it.
+
+**The decision is in JS:** `classifyAbsence` in `utils/presence.ts`, tested by `utils/presence.test.ts`. It gives one of four results, plus the time the user left:
+
+| Result | When |
+|---|---|
+| `stayed` | Anchor never went to the background: Control Center, Notification Center, Face ID, or a glance at the app switcher. |
+| `locked` | A lock signal came between 3 s before Anchor went to the background and the end of the 10 s window (or the user's return, if sooner). The public signal may come up to 15 s after that. |
+| `left` | Anchor went to the background, no lock came in the window, a passcode is set, and Anchor was watching for the whole window. Also: the user swiped Anchor away (iOS's close signal) with no lock before it, whether from Anchor itself or from another app. |
+| `unknown` | Anything else. Examples: the native module is missing, no passcode (or iOS won't say), iOS paused or killed Anchor (no close signal) before the window ended, Anchor crashed, or a lock was reported late and may have been in time. **Never "left" by guesswork.** |
+
+`TRUST_LOCK_WITHOUT_PASSCODE` (in `utils/presence.ts`) is off. If the iPhone test shows the fast signal also fires on a phone with no passcode, turn it on, so those phones can get `left` too.
+
+**Not connected to sessions yet.** The Strict guard still uses `lastLockAtMs` with `strictAbsence` (`utils/focusMode.ts`). The next step switches it to `classifyAbsence`, where `unknown` never gives a strike.
+
+**Test screen (development builds only):** Settings → Developer → Lock detection test (`screens/PresenceTestScreen.tsx`). Turn on **Record**. Every absence is then classified when Anchor comes back (or at the next launch if it was closed). The last 20 results are kept on the device (`utils/presenceRecorder.ts`). `__DEV__` hides both the row and the screen in release builds.
+
+The module needs a dev build (`npx expo run:ios`). Without it, every result is `unknown`.
+
+#### What can't be detected reliably
+- **Phones with no passcode:** the public signal never fires there, and whether the fast one fires has to be tested. Until then, such phones give `unknown`.
+- **After iOS pauses Anchor** (the background task runs out after about 30 s, or sooner under load), nothing is watched. A lock in that time is only seen late, or not at all if Anchor was killed. Results that depend on that time are `unknown`.
+- **Anchor killed by iOS** (for memory, or after it was paused) before the 10 s window was watched: `unknown`. A lock after the kill can't be seen. Swiping Anchor away is different: iOS sends a close signal, so it's `left`.
+- **Swiping Anchor away after iOS has paused it** (more than about 30 s after leaving) sends no close signal. By then the window was watched, so it's decided by the lock signal as usual.
+- **Notification Center counts as `locked`** (found in testing). On iPhone, pulling it down shows the Lock Screen over the app, and iOS sends the lock signal. For Strict this gives the fair outcome (no strike). Tapping a notification from there into another app also stays `locked`, the same as unlocking straight into another app.
+- **Unlocking straight into another app** (from a notification, or the Lock Screen camera) after locking within Anchor counts as `locked`, because the lock came first.
+- **Phone calls** send Anchor to the background with no lock, so they count as `left`.
+- **The fast signal itself** is undocumented. Apple could change or remove it in any iOS update, and App Store review may reject it.
 
 ### Known edge cases
 - Unlocking the phone straight into another app (from a notification, or the camera on the Lock Screen) after locking it within Anchor is treated as locked for that absence.

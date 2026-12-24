@@ -246,6 +246,25 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 - [ ] Mid-focus, swipe Anchor away in the app switcher, wait 15 s, relaunch: the strike summary shows once ("Finished while Anchor was closed"), and History shows the strike.
 - [ ] Mid-focus, lock the phone, kill Anchor from Xcode, relaunch: the session resumes, with no strike.
 
+**Lock detection on a real iPhone** (dev build; Settings → Developer → Lock detection test → Record on)
+
+Read the result in the test screen after each case. Note anything that isn't the expected result, with its "why" line and its timing line (`bg · lock · public lock · watched to · closed`, in seconds after leaving).
+- [ ] Lock from Anchor for 5 s, then unlock → `LOCKED`.
+- [ ] Lock for 30 s → `LOCKED`.
+- [ ] Lock for 10 min → `LOCKED`.
+- [ ] Open another app for 5 s, come back → `LEFT` (about 5 s).
+- [ ] Open another app for 15 s → `LEFT`.
+- [ ] Open another app for 60 s → `LEFT`.
+- [ ] Pull down Notification Center for 15 s → `LOCKED` or `STAYED` (iPhone shows the Lock Screen there; either way, no strike).
+- [ ] Open Control Center for 15 s → `STAYED`.
+- [ ] Swipe Anchor away in the app switcher, then relaunch → `LEFT` ("swiped away"), with a `closed` time.
+- [ ] Open another app, then swipe Anchor away within 5 s, then relaunch → `LEFT` ("swiped away").
+- [ ] Leave the screen on in Anchor until auto-lock locks it, wait 1 min, unlock → `LOCKED`.
+- [ ] Open another app for 3 min, then lock the phone, then come back → `LEFT` (the lock came after the window).
+- [ ] **Turn the passcode off**, then repeat: lock for 30 s, and open another app for 15 s. Note whether the lock shows `LOCKED`. If it does, `TRUST_LOCK_WITHOUT_PASSCODE` can be turned on. Until then, the other app shows `UNKNOWN`.
+- [ ] **Stop condition:** if locking the phone ever shows `LEFT`, stop. Send the log before Strict is changed to use it.
+- [ ] In a release (TestFlight) build, Settings has no Developer section.
+
 **Strikes elsewhere**
 - [ ] After a strike, the Dashboard's today score and streak are unchanged. Analytics' average score ignores it.
 - [ ] AI Insights' session list shows "strike" for it.

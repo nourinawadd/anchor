@@ -37,6 +37,8 @@ import PlanInputScreen from './screens/PlanInputScreen';
 import PlanReviewScreen from './screens/PlanReviewScreen';
 import PlanPreviewScreen from './screens/PlanPreviewScreen';
 import StudyHoursScreen from './screens/StudyHoursScreen';
+import PresenceTestScreen from './screens/PresenceTestScreen';
+import { initPresenceRecorder } from './utils/presenceRecorder';
 import ComingSoonScreen from './screens/ComingSoonScreen';
 import NFCSetupScreen from './screens/NFCSetupScreen';
 import Drawer from './components/Drawer';
@@ -61,7 +63,8 @@ export type ScreenName =
   | 'CreateSession' | 'NFCScan' | 'ActiveSession' | 'SessionComplete'
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
   | 'Subjects' | 'Course' | 'CourseChat' | 'Quiz' | 'Memory' | 'Assistant'
-  | 'Planner' | 'PlanInput' | 'PlanReview' | 'PlanPreview' | 'StudyHours';
+  | 'Planner' | 'PlanInput' | 'PlanReview' | 'PlanPreview' | 'StudyHours'
+  | 'PresenceTest';   // development builds only (Settings → Developer)
 
 export type NavParams = Record<string, string>;
 type NavEntry = { screen: ScreenName; params: NavParams };
@@ -159,6 +162,9 @@ export default function App() {
   const setToken = useCallback((t: string) => {
     setTokenState(t);
   }, []);
+
+  // Lock detection test recorder (Settings → Developer): development builds only.
+  useEffect(() => { if (__DEV__) initPresenceRecorder().catch(() => {}); }, []);
 
   // Restore persisted tokens on app launch. A logged-out, first-time install
   // sees the intro onboarding before sign-up; everyone else lands as before.
@@ -833,6 +839,7 @@ export default function App() {
         {current === 'PlanReview'      && <PlanReviewScreen nav={nav} />}
         {current === 'PlanPreview'     && <PlanPreviewScreen nav={nav} />}
         {current === 'StudyHours'      && <StudyHoursScreen nav={nav} />}
+        {__DEV__ && current === 'PresenceTest' && <PresenceTestScreen nav={nav} />}
         {current === 'NFCSetup'        && <NFCSetupScreen nav={nav} />}
         {COMING_SOON.includes(current) && <ComingSoonScreen nav={nav} screen={current} />}
       </Animated.View>
