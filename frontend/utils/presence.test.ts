@@ -1,7 +1,10 @@
 // Run with: npm test (node --test, native TypeScript type stripping; Node 22.18+)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyAbsence, type AbsenceInput, type PresenceFacts } from './presence.ts';
+import {
+  classifyAbsence, decideStrictAbsence, strictDeadline, STRICT_GRACE_MS, STRICT_AFTER_BREAK_GRACE_MS,
+  type AbsenceInput, type PresenceFacts, type StrictAbsenceInput,
+} from './presence.ts';
 
 const T = 1_000_000;            // the absence starts ('inactive')
 const s = (n: number) => n * 1000;
@@ -147,4 +150,120 @@ test('detector not running (no native module, or listener not registered): unkno
 
 test('checked while still away: only the time so far counts', () => {
   assert.equal(result(away({ nowMs: BG + s(4), f: { observedUntilMs: BG + s(4) } })), 'left');
+});
+
+// ─── Strict mode decisions ────────────────────────────────────────────────────
+// The user leaves at T; Anchor reaches the background at BG (0.2 s later).
+
+const strict = (over: Partial<StrictAbsenceInput> & { f?: Partial<PresenceFacts> } = {}): StrictAbsenceInput => {
+  const { f, ...rest } = over;
+  return {
+    leftAtMs: T, nowMs: T, returnedAtMs: null, closed: false,
+    freeUntilMs: null, focusEndsAtMs: null, facts: { ...facts, ...f }, ...rest,
+  };
+};
+const decide = (i: StrictAbsenceInput) => decideStrictAbsence(i);
+
+test('grace: 10 s during focus, 60 s after the break the user left in', () => {
+  assert.equal(STRICT_GRACE_MS, 10_000);
+  assert.equal(STRICT_AFTER_BREAK_GRACE_MS, 60_000);
+  assert.deepEqual(strictDeadline(T, null), { deadlineMs: T + s(10), graceMs: s(10) });
+  assert.deepEqual(strictDeadline(T, T + s(300)), { deadlineMs: T + s(360), graceMs: s(60) });
+  assert.deepEqual(strictDeadline(T, T - s(5)), { deadlineMs: T + s(10), graceMs: s(10) });   // break already over
+});
+
+test('back within 10 s: the session continues', () => {
+  assert.deepEqual(decide(strict({ nowMs: T + s(9), returnedAtMs: T + s(9) })), { kind: 'fine', reason: 'back' });
+  assert.deepEqual(decide(strict({ nowMs: T + s(10), returnedAtMs: T + s(10) })), { kind: 'fine', reason: 'back' });
+});
+
+test('still away, before the deadline: wait for it, a warning is fair', () => {
+  assert.deepEqual(decide(strict({ nowMs: T + s(2), f: { observedUntilMs: T + s(2) } })),
+    { kind: 'wait', untilMs: T + s(10), wouldStrike: true });
+});
+
+test('left for more than 10 s: strike, ended when the 10 s ran out', () => {
+  assert.deepEqual(decide(strict({ nowMs: T + s(11) })), { kind: 'strike', endedAtMs: T + s(10) });
+  assert.deepEqual(decide(strict({ nowMs: T + s(60), returnedAtMs: T + s(60) })), { kind: 'strike', endedAtMs: T + s(10) });
+});
+
+test('phone locked: the session continues, however long', () => {
+  const f = { lockAtMs: BG + 300, lockEarliestAtMs: BG + 300 };
+  assert.deepEqual(decide(strict({ nowMs: T + s(3600), returnedAtMs: T + s(3600), f })), { kind: 'fine', reason: 'locked' });
+  assert.deepEqual(decide(strict({ nowMs: T + s(1), f })), { kind: 'fine', reason: 'locked' });   // decided at once
+});
+
+test('locked only after the 10 s ran out: still a strike', () => {
+  const f = { lockAtMs: BG + s(40), lockEarliestAtMs: BG + s(40) };
+  assert.deepEqual(decide(strict({ nowMs: T + s(60), returnedAtMs: T + s(60), f })), { kind: 'strike', endedAtMs: T + s(10) });
+});
+
+test('unknown: no strike, and no warning while waiting', () => {
+  assert.deepEqual(decide(strict({ nowMs: T + s(60), returnedAtMs: T + s(60), f: { passcodeSet: false } })),
+    { kind: 'fine', reason: 'unknown' });
+  assert.deepEqual(decide(strict({ nowMs: T + s(3), f: { passcodeSet: false } })),
+    { kind: 'wait', untilMs: T + s(10), wouldStrike: false });
+  assert.deepEqual(decide(strict({ nowMs: T + s(60), returnedAtMs: T + s(60), f: { nativeReady: false } })),
+    { kind: 'fine', reason: 'unknown' });
+});
+
+test('paused is not a break: leaving while paused gets the 10 s', () => {
+  // The caller passes freeUntilMs null when paused.
+  assert.equal(decide(strict({ nowMs: T + s(20), returnedAtMs: T + s(20) })).kind, 'strike');
+});
+
+test('leaving during a break is allowed, then 60 s after it ends', () => {
+  const brk = { freeUntilMs: T + s(300) };   // left at the start of a 5-min break
+  assert.deepEqual(decide(strict({ ...brk, nowMs: T + s(200), returnedAtMs: T + s(200) })), { kind: 'fine', reason: 'back' });
+  assert.deepEqual(decide(strict({ ...brk, nowMs: T + s(350), returnedAtMs: T + s(350) })), { kind: 'fine', reason: 'back' });
+});
+
+test('locking during the break counts as locked', () => {
+  const f = { lockAtMs: T + s(200), lockEarliestAtMs: T + s(200), observedUntilMs: T + s(30) };
+  assert.deepEqual(decide(strict({ freeUntilMs: T + s(300), nowMs: T + s(900), returnedAtMs: T + s(900), f })),
+    { kind: 'fine', reason: 'locked' });
+});
+
+test('back more than 60 s after the break: unknown until late lock delivery is trusted', () => {
+  // Anchor is only watched for ~30 s, so the rest of a long break is unseen.
+  assert.deepEqual(decide(strict({ freeUntilMs: T + s(300), nowMs: T + s(400), returnedAtMs: T + s(400) })),
+    { kind: 'fine', reason: 'unknown' });
+});
+
+test('break ends inside the watched time and the user stays away: strike 60 s after it', () => {
+  const brk = { freeUntilMs: T + s(5) };
+  const f = { observedUntilMs: T + s(70) };
+  assert.deepEqual(decide(strict({ ...brk, nowMs: T + s(66), f })), { kind: 'strike', endedAtMs: T + s(65) });
+});
+
+test('all focus done within the grace: no strike (the session completes)', () => {
+  assert.deepEqual(decide(strict({ focusEndsAtMs: T + s(8), nowMs: T + s(60), returnedAtMs: T + s(60) })),
+    { kind: 'fine', reason: 'focus-done' });
+  assert.equal(decide(strict({ focusEndsAtMs: T + s(600), nowMs: T + s(60), returnedAtMs: T + s(60) })).kind, 'strike');
+});
+
+test('next launch: swiped away, reopened after the 10 s: strike', () => {
+  const f = { observedUntilMs: BG + s(1), terminatedAtMs: BG + s(1) };
+  assert.deepEqual(decide(strict({ closed: true, nowMs: T + s(120), f })), { kind: 'strike', endedAtMs: T + s(10) });
+});
+
+test('next launch: swiped away and reopened within the 10 s: the session continues', () => {
+  const f = { observedUntilMs: BG + s(1), terminatedAtMs: BG + s(1) };
+  assert.deepEqual(decide(strict({ closed: true, nowMs: T + s(8), f })), { kind: 'fine', reason: 'back' });
+});
+
+test('next launch: killed by iOS with no lock seen: unknown, no strike', () => {
+  const f = { observedUntilMs: BG + s(3) };
+  assert.deepEqual(decide(strict({ closed: true, nowMs: T + s(120), f })), { kind: 'fine', reason: 'unknown' });
+});
+
+test('next launch: locked, then killed by iOS: no strike', () => {
+  const f = { lockAtMs: BG + 200, lockEarliestAtMs: BG + 200, observedUntilMs: BG + s(25) };
+  assert.deepEqual(decide(strict({ closed: true, nowMs: T + s(3600), f })), { kind: 'fine', reason: 'locked' });
+});
+
+test('the background switch is matched even when the JS event comes late', () => {
+  // 'inactive' at T, native background at BG, the JS 'background' event 2 s later.
+  const i = strict({ startedAtMs: T, leftAtMs: BG + s(2), nowMs: BG + s(30), returnedAtMs: BG + s(30) });
+  assert.deepEqual(decide(i), { kind: 'strike', endedAtMs: BG + s(12) });
 });

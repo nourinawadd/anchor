@@ -93,7 +93,7 @@ No migration is needed: older rows read as `focusMode: null, strike: false, stri
 The AI coach's `getSessionsByRange` tool returns the same three fields, so it doesn't read a strike's 0 as a real score.
 
 ## In the app
-Code: `frontend/utils/focusMode.ts` (pure rules, tested by `utils/focusMode.test.ts`), `screens/CreateSessionScreen.tsx`, `screens/ActiveSessionScreen.tsx`, `App.tsx` (`reconcileOrphans`) and the native module `modules/anchor-app-presence`. Manual checks: `frontend/TESTING.md` §12.
+Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested by `utils/focusMode.test.ts` and `utils/presence.test.ts`), `utils/pendingEnds.ts` (offline strikes), `screens/CreateSessionScreen.tsx`, `screens/ActiveSessionScreen.tsx`, `App.tsx` (`reconcileOrphans`) and the native module `modules/anchor-app-presence`. Manual checks: `frontend/TESTING.md` §12.
 
 ### Picking a mode
 - New Session has a **Focus Mode** row: Easy, Medium and Strict. Hard isn't shown until it's built.
@@ -124,14 +124,20 @@ Code: `frontend/utils/focusMode.ts` (pure rules, tested by `utils/focusMode.test
 - **Stop** before the end asks first: "Ending now counts as a strike: score 0 and no streak for this session." "End anyway" ends it, with no tag scan. The app sends `endReason: 'ENDED_EARLY'`.
 - **Pause** works, but leaving while paused still counts: a paused break never ends, so it gives no free time.
 - **Leaving** means the app went to the `background`. `inactive` (Control Center, Notification Center, Face ID, opening the app switcher) is not leaving.
-  - When the app goes to the background, the app records when the user left and the end of any running break. Away time counts from whichever is later.
-  - A **device lock** before the 10 s run out means the phone was locked, not left. A lock after that doesn't undo the strike.
-  - Once all focus would be done within the 10 s, leaving is fine (the session completes by itself).
-  - After about 1.5 s, if no lock was seen, a local notification says "Come back to Anchor. Your Strict session ends with a strike in 10 seconds." When the user left during a break, it's scheduled for the end of the break. It is removed when the user comes back.
-  - At the 10 s mark, if the user hasn't come back and the phone wasn't locked, the session ends with `status: 'ABANDONED', endReason: 'LEFT_APP'`, `endedAt` = the moment the 10 s ran out, and the focus time when the user left.
-- **Where the strike is sent from:** iOS suspends a backgrounded app quickly, so the app asks for a short background task (about 30 s) to keep the timer running.
-  - If iOS suspends the app before the deadline (for example, a long break), the check runs again when the app comes back to the foreground.
-  - If the app was killed (for example, swiped away in the app switcher), the next launch finds the marker `anchor.strictAway` and ends the session with the strike. Swiping Anchor away kills it straight from `inactive`, with no `background` event, so the marker is also written on `inactive` (and removed on return). A Strict session with no marker (a crash while open) or with a lock seen is resumed or completed as before.
+- **The rules** are `decideStrictAbsence` in `utils/presence.ts`, built on the lock detection below:
+  - **Deadline:** left during focus → 10 s after leaving. Left during a running break (Pomodoro or Custom) → **60 s after that break ends** (`strictDeadline`). Leaving while paused gets the 10 s: a paused break never ends, so it gives no free time.
+  - **Back before the deadline:** the session continues.
+  - **Phone locked** before the deadline: the session continues, and the locked time counts as focus.
+  - **Unknown** (the detector can't tell, see "Lock detection"): the session continues, **no strike**, and no warning.
+  - **All focus done** before the deadline: no strike (the session completes by itself).
+  - **Left past the deadline:** the session ends with `status: 'ABANDONED', endReason: 'LEFT_APP'`, `endedAt` = the deadline, and the focus time from when the user left.
+- **Warning:** after about 1.5 s away, if the user has left as far as can be seen (not locked, not unknown), a local notification says "Come back to Anchor. Your Strict session ends with a strike in 10 seconds" (60 seconds after a break). It is scheduled for when the grace starts: at once, or when the break ends. It is removed when the user comes back.
+- **Where the strike is sent from:** iOS pauses a backgrounded app quickly. The native module keeps Anchor running for about 30 s (a background task), so the deadline check can run from the background.
+  - If iOS pauses Anchor before the deadline (for example, a long break), the check runs again when the user comes back.
+  - If Anchor was closed (swiped away, or killed by iOS), the next launch finds the marker `anchor.strictAway` and applies the same rules, with the launch as the return. Swiping Anchor away gives a strike; being killed by iOS while away with no lock seen is unknown (no strike). The marker is written on `inactive` too, because swiping Anchor away straight from the app switcher sends no `background` event in JS. It also keeps whether lock detection was running and the passcode state.
+  - A Strict session that was closed with no marker (a crash while on screen) is resumed or completed as before.
+- **On a strike** the "session complete" notification is cancelled, and the Live Activity is removed at once. This applies whether the strike happens in the app or at the next launch.
+- **Offline strikes** (`utils/pendingEnds.ts`): if `/end` can't reach the server (no network, a 5xx, or 401 before sign-in), the strike's request is kept on the device. It is sent at the next launch or sign-in (before the session list loads) and every time the app comes to the foreground. It is sent exactly once: any answer from the server removes it, and the server refuses to end a session twice. Until then, the session is never resumed or completed at launch.
 
 ### Lock detection
 iOS has no documented API for "the screen locked". Locking the phone and switching to another app both send Anchor to the background.
@@ -156,7 +162,7 @@ iOS has no documented API for "the screen locked". Locking the phone and switchi
 
 `TRUST_LOCK_WITHOUT_PASSCODE` (in `utils/presence.ts`) is off. If the iPhone test shows the fast signal also fires on a phone with no passcode, turn it on, so those phones can get `left` too.
 
-**Not connected to sessions yet.** The Strict guard still uses `lastLockAtMs` with `strictAbsence` (`utils/focusMode.ts`). The next step switches it to `classifyAbsence`, where `unknown` never gives a strike.
+**Used by Strict sessions** through `decideStrictAbsence` (see Strict above), where `unknown` never gives a strike. `TRUST_LOCK_DELIVERY_AFTER_PAUSE` (off) decides whether coming back from a long absence with no lock delivered proves there was no lock. Until it's tested on an iPhone, staying away more than about 30 s past a break's end (60 s grace included) is `unknown`, so no strike. Leaving during focus is always decided while Anchor is still watched.
 
 **Test screen (development builds only):** Settings → Developer → Lock detection test (`screens/PresenceTestScreen.tsx`). Turn on **Record**. Every absence is then classified when Anchor comes back (or at the next launch if it was closed). The last 20 results are kept on the device (`utils/presenceRecorder.ts`). `__DEV__` hides both the row and the screen in release builds.
 
@@ -175,7 +181,7 @@ The module needs a dev build (`npx expo run:ios`). Without it, every result is `
 ### Known edge cases
 - Unlocking the phone straight into another app (from a notification, or the camera on the Lock Screen) after locking it within Anchor is treated as locked for that absence.
 - Answering a phone call sends the app to the background, so it counts as leaving.
-- Offline: the strike can't reach the server yet, so the server still has the session as running. The summary shows the strike worked out locally. Keeping the strike and sending it once back online comes in a later step.
+- Offline: the summary shows the strike worked out locally, and the strike is kept and sent later (see "Offline strikes").
 - Showing strikes:
   - The result screen says "Session ended: strike" with the reason, a score of 0, and "This session doesn't count toward your streak."
   - History shows a "Strike" pill instead of a score and adds the mode to the row.

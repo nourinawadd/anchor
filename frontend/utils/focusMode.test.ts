@@ -2,79 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  strictAbsence, shieldsApps, parseFocusMode, strikeMessage, modeLabel, MODES,
-  DEFAULT_FOCUS_MODE, STRICT_GRACE_MS, PICKABLE_MODES, initialFocusMode, mediumStartIssue,
+  shieldsApps, parseFocusMode, strikeMessage, modeLabel, MODES,
+  DEFAULT_FOCUS_MODE, PICKABLE_MODES, initialFocusMode, mediumStartIssue,
   tagNeededToStop, localStrike,
-  type AbsenceInput,
 } from './focusMode.ts';
-
-const T = 1_000_000;   // leftAt
-const s = (n: number) => n * 1000;
-const base: AbsenceInput = { leftAtMs: T, nowMs: T, lockAtMs: null, freeUntilMs: null, focusEndsAtMs: null };
-
-test('left for 9 s: no strike yet, deadline 10 s after leaving', () => {
-  assert.deepEqual(strictAbsence({ ...base, nowMs: T + s(9) }), { strike: false, deadlineMs: T + s(10) });
-});
-
-test('left for exactly 10 s is not "more than 10 s"', () => {
-  assert.equal(strictAbsence({ ...base, nowMs: T + s(10) }).strike, false);
-});
-
-test('left for 11 s: strike, ended when the 10 s ran out', () => {
-  assert.deepEqual(strictAbsence({ ...base, nowMs: T + s(11) }), { strike: true, endedAtMs: T + s(10) });
-});
-
-test('locking the phone is not leaving, however long', () => {
-  assert.equal(strictAbsence({ ...base, nowMs: T + s(3600), lockAtMs: T + s(1) }).strike, false);
-});
-
-test('a lock reported just before the background event still counts', () => {
-  assert.equal(strictAbsence({ ...base, nowMs: T + s(60), lockAtMs: T - s(2) }).strike, false);
-});
-
-test('locking the phone after the 10 s ran out does not undo the strike', () => {
-  assert.deepEqual(strictAbsence({ ...base, nowMs: T + s(600), lockAtMs: T + s(120) }), { strike: true, endedAtMs: T + s(10) });
-});
-
-test('locking during a break the user left in still counts as locked', () => {
-  assert.equal(strictAbsence({ ...base, freeUntilMs: T + s(300), nowMs: T + s(900), lockAtMs: T + s(200) }).strike, false);
-});
-
-test('an old lock from before this absence does not count', () => {
-  assert.deepEqual(strictAbsence({ ...base, nowMs: T + s(60), lockAtMs: T - s(600) }), { strike: true, endedAtMs: T + s(10) });
-});
-
-test('leaving during a break is allowed until the break ends', () => {
-  const brk = { ...base, freeUntilMs: T + s(300) };   // a 5-min break left at its start
-  assert.deepEqual(strictAbsence({ ...brk, nowMs: T + s(305) }), { strike: false, deadlineMs: T + s(310) });
-});
-
-test('still away 10 s after the break ended: strike at break end + 10 s', () => {
-  const brk = { ...base, freeUntilMs: T + s(300) };
-  assert.deepEqual(strictAbsence({ ...brk, nowMs: T + s(400) }), { strike: true, endedAtMs: T + s(310) });
-});
-
-test('a break that already ended before leaving changes nothing', () => {
-  assert.deepEqual(strictAbsence({ ...base, freeUntilMs: T - s(5), nowMs: T + s(11) }), { strike: true, endedAtMs: T + s(10) });
-});
-
-test('leaving while paused: no break window, so the 10 s applies', () => {
-  // The caller passes freeUntilMs null when paused (a paused break never ends).
-  assert.equal(strictAbsence({ ...base, nowMs: T + s(20) }).strike, true);
-});
-
-test('no strike when focus completes within the 10 s', () => {
-  assert.deepEqual(strictAbsence({ ...base, focusEndsAtMs: T + s(8), nowMs: T + s(60) }), { strike: false, deadlineMs: null });
-});
-
-test('focus completing after the deadline does not save the session', () => {
-  assert.equal(strictAbsence({ ...base, focusEndsAtMs: T + s(600), nowMs: T + s(60) }).strike, true);
-});
-
-test('grace defaults to 10 s and can be overridden', () => {
-  assert.equal(STRICT_GRACE_MS, 10_000);
-  assert.equal(strictAbsence({ ...base, graceMs: s(30), nowMs: T + s(20) }).strike, false);
-});
 
 test('mode handling', () => {
   assert.equal(DEFAULT_FOCUS_MODE, 'EASY');

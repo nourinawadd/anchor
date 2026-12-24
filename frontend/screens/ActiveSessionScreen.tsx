@@ -22,13 +22,15 @@ import {
 } from '../notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  parseFocusMode, shieldsApps, strictAbsence, modeLabel, tagNeededToStop, localStrike,
-  STRICT_GRACE_MS, STRICT_AWAY_STORAGE_KEY, type StrikeReason,
+  parseFocusMode, shieldsApps, modeLabel, tagNeededToStop, localStrike,
+  STRICT_AWAY_STORAGE_KEY, type StrikeReason,
 } from '../utils/focusMode';
+import { decideStrictAbsence, strictDeadline } from '../utils/presence';
+import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import {
   startMonitoring as startLockMonitoring,
   stopMonitoring as stopLockMonitoring,
-  lastLockAtMs,
+  getFacts as getPresenceFacts,
   beginBackgroundTask,
   endBackgroundTask,
 } from 'anchor-app-presence';
@@ -925,7 +927,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // task), else when the app comes back, else at the next launch
   // (App.reconcileOrphans reads the marker written here).
   type StrictAway = {
-    leftAtMs: number;
+    startedAtMs: number;            // when Anchor stopped being active ('inactive' or 'background')
+    leftAtMs: number;               // when it went to the background (the grace counts from here)
     focusSecs: number;              // focus time when the user left
     freeUntilMs: number | null;     // end of the break they left during
     focusEndsAtMs: number | null;   // all focus done by then: leaving after is fine
@@ -936,6 +939,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const strictWarnRef    = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runningRef       = useRef(running);
   runningRef.current     = running;
+  const inactiveAtRef    = useRef<number | null>(null);   // start of the current non-active spell
 
   /** Forget the current absence: timers, warning, marker and (unless kept,
    *  e.g. while /end is still in flight) the background task. */
@@ -1002,6 +1006,18 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     let strike: { reason: StrikeReason | null } | null = null;
     let serverAnswered = false;
 
+    const endBody = {
+      status:            finalStatus,
+      actualDurationSec: Math.round(elapsed),
+      timerState:        { actualDuration: actualMinutes },   // legacy backends
+      endedAt:           endedAt.toISOString(),
+      nfcTagUid,
+      ...(endReason ? { endReason } : {}),
+    };
+    // A strike must reach the server: cancel the "session complete" alert now
+    // (the screen may stay mounted in the background while /end is in flight).
+    if (endReason) cancelSessionAlert();
+
     if (nav.token && sessionIdRef.current) {
       try {
         const res = await apiFetch<{
@@ -1016,14 +1032,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         }>(
           `/sessions/${sessionIdRef.current}/end`, nav.token, {
             method: 'PATCH',
-            body: JSON.stringify({
-              status:            finalStatus,
-              actualDurationSec: Math.round(elapsed),
-              timerState:        { actualDuration: actualMinutes },   // legacy backends
-              endedAt:           endedAt.toISOString(),
-              nfcTagUid,
-              ...(endReason ? { endReason } : {}),
-            }),
+            body: JSON.stringify(endBody),
           },
         );
         finalScore      = res.session.focusScore ?? score;
@@ -1038,8 +1047,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         if (typeof res.session.breakMinutes === 'number') breakMinutes = res.session.breakMinutes;
         serverAnswered = true;
         nav.refreshSessions();
-      } catch {
-        // Network failure — continue with local values
+      } catch (e) {
+        // Network failure — continue with local values. A Strict strike is kept
+        // and sent once the server can be reached (utils/pendingEnds).
+        if (endReason && isRetryable(e)) queueEnd(sessionIdRef.current, endBody).catch(() => {});
       }
     }
 
@@ -1086,7 +1097,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   doEndRef.current = doEnd;
 
   /** Snapshot of where the session stands as the user leaves (Strict). */
-  const strictAwayNow = (nowMs: number): StrictAway | null => {
+  const strictAwayNow = (nowMs: number, startedAtMs: number = nowMs): StrictAway | null => {
     if (focusDone()) return null;   // all focus done: leaving is fine
     const running = runningRef.current;
     const cb = customBreakRef.current;
@@ -1102,21 +1113,27 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // the end of the last round's focus (its final break needs no presence).
     const lastFocus = isPomo ? roundRef.current >= maxRounds : nextPlannedIndex() === null;
     const focusEndsAtMs = running && !cb && !pomoBreak && lastFocus ? deadlineRef.current : null;
-    return { leftAtMs: nowMs, focusSecs: focusElapsedSecs(), freeUntilMs, focusEndsAtMs };
+    return { startedAtMs: Math.min(startedAtMs, nowMs), leftAtMs: nowMs, focusSecs: focusElapsedSecs(), freeUntilMs, focusEndsAtMs };
   };
 
-  /** Check the absence now; end with a strike or wait for the next deadline. */
+  /** The rules (utils/presence.ts decideStrictAbsence) applied to an absence now. */
+  const decideAway = (away: StrictAway, returnedAtMs: number | null) =>
+    decideStrictAbsence({ ...away, nowMs: Date.now(), returnedAtMs, closed: false, facts: getPresenceFacts() });
+
+  /** Check the absence now; end with a strike or wait for the deadline. */
   const checkStrictAway = () => {
     strictTimerRef.current = null;
     const away = strictAwayRef.current;
     if (!away || endStartedRef.current) return;
-    const r = strictAbsence({ ...away, nowMs: Date.now(), lockAtMs: lastLockAtMs() });
-    if (r.strike) {
-      doEndRef.current(null, { endedAt: new Date(r.endedAtMs), focusSecs: away.focusSecs });
-    } else if (r.deadlineMs !== null) {
-      strictTimerRef.current = setTimeout(checkStrictAway, Math.max(0, r.deadlineMs - Date.now()) + 250);
+    const d = decideAway(away, null);
+    if (d.kind === 'strike') {
+      doEndRef.current(null, { endedAt: new Date(d.endedAtMs), focusSecs: away.focusSecs });
+    } else if (d.kind === 'wait') {
+      strictTimerRef.current = setTimeout(checkStrictAway, Math.max(0, d.untilMs - Date.now()) + 250);
     } else {
-      endBackgroundTask();   // locked, or focus done in time: nothing more to watch
+      // Locked, unknown, or focus done in time: nothing more to watch. The
+      // absence is checked once more when the user comes back.
+      endBackgroundTask();
     }
   };
 
@@ -1132,10 +1149,15 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   }, [isStrict]);
 
   /** Persist the away marker read by App.reconcileOrphans after a kill. */
-  const writeStrictMarker = (away: StrictAway) =>
-    AsyncStorage.setItem(STRICT_AWAY_STORAGE_KEY, JSON.stringify({
+  // Also keeps whether lock detection was running and the passcode state,
+  // since at the next launch monitoring has only just restarted.
+  const writeStrictMarker = (away: StrictAway) => {
+    const f = getPresenceFacts();
+    return AsyncStorage.setItem(STRICT_AWAY_STORAGE_KEY, JSON.stringify({
       sessionId: sessionIdRef.current, ...away, focusSecs: Math.round(away.focusSecs),
+      lockSignal: f.lockSignal, passcodeSet: f.passcodeSet,
     })).catch(() => {});
+  };
   const inactiveMarkerRef = useRef(false);
 
   // Only 'background' is leaving. 'inactive' (Control Center, Notification
@@ -1147,6 +1169,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const sub = AppState.addEventListener('change', (state) => {
       if (endStartedRef.current) return;
       if (state === 'inactive') {
+        if (inactiveAtRef.current == null) inactiveAtRef.current = Date.now();
         if (!sessionIdRef.current || strictAwayRef.current) return;
         const away = strictAwayNow(Date.now());
         if (!away) return;
@@ -1156,7 +1179,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         // Not before the server has the session (nothing to strike), and once per absence.
         if (!sessionIdRef.current || strictAwayRef.current) return;
         const now = Date.now();
-        const away = strictAwayNow(now);
+        const away = strictAwayNow(now, inactiveAtRef.current ?? now);
         if (!away) return;
         strictAwayRef.current = away;
         beginBackgroundTask();
@@ -1164,17 +1187,20 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         writeStrictMarker(away);   // replaces the 'inactive' one with the real leaving time
         checkStrictAway();
         // Warn once it's clear this isn't a lock (iOS reports the lock around
-        // the same moment as the background switch).
-        const warnFromMs = Math.max(now, away.freeUntilMs ?? now);
+        // the same moment as the background switch), and only when a strike
+        // would follow (not when the detector can't tell). The warning goes off
+        // when the grace starts: now, or when the break the user left in ends.
+        const { deadlineMs, graceMs } = strictDeadline(away.leftAtMs, away.freeUntilMs);
         strictWarnRef.current = setTimeout(() => {
           strictWarnRef.current = null;
           const a = strictAwayRef.current;
           if (!a || endStartedRef.current || !nav.user.notificationsEnabled) return;
-          const r = strictAbsence({ ...a, nowMs: Date.now(), lockAtMs: lastLockAtMs() });
-          if (r.strike || r.deadlineMs === null) return;
-          scheduleStrictWarning(new Date(warnFromMs), STRICT_GRACE_MS / 1000).catch(() => {});
+          const d = decideAway(a, null);
+          if (d.kind !== 'wait' || !d.wouldStrike) return;
+          scheduleStrictWarning(new Date(deadlineMs - graceMs), graceMs / 1000).catch(() => {});
         }, 1500);
       } else if (state === 'active') {
+        inactiveAtRef.current = null;
         const away = strictAwayRef.current;
         if (!away) {
           // Back from 'inactive' only (Control Center, …): drop its marker.
@@ -1184,10 +1210,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           }
           return;
         }
-        const r = strictAbsence({ ...away, nowMs: Date.now(), lockAtMs: lastLockAtMs() });
-        if (r.strike) {
-          // The app was suspended before its timer could fire.
-          doEndRef.current(null, { endedAt: new Date(r.endedAtMs), focusSecs: away.focusSecs });
+        const d = decideAway(away, Date.now());
+        if (d.kind === 'strike') {
+          // The app was paused before its timer could fire.
+          doEndRef.current(null, { endedAt: new Date(d.endedAtMs), focusSecs: away.focusSecs });
         } else {
           clearStrictAway();
         }

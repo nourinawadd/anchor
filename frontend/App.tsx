@@ -4,7 +4,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs, isFirstCompletedOfDay, toDateStr } from './store/sessions';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
-import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking } from 'react-native';
+import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking, AppState } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
 import { StatusBar } from 'expo-status-bar';
 import { hLight } from './utils/haptics';
@@ -44,15 +44,18 @@ import NFCSetupScreen from './screens/NFCSetupScreen';
 import Drawer from './components/Drawer';
 import GlassBackdrop from './components/GlassBackdrop';
 import { apiFetch, loadTokens, logout as clearAuth, setOnAuthExpired, clearApiCache } from './api/client';
-import { registerForPush, unregisterPush, cancelLegacyDailyNudge } from './notifications';
+import { registerForPush, unregisterPush, cancelLegacyDailyNudge, cancelSessionAlert } from './notifications';
 import {
   isSupported as screenTimeSupported,
   clearShield as clearScreenTimeShield,
 } from 'anchor-screen-time';
 import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
-import { strictAbsence, STRICT_AWAY_STORAGE_KEY, type StrikeReason } from './utils/focusMode';
-import { lastLockAtMs } from 'anchor-app-presence';
+import { STRICT_AWAY_STORAGE_KEY, type StrikeReason } from './utils/focusMode';
+import { getFacts as getPresenceFacts } from 'anchor-app-presence';
+import { decideStrictAbsence } from './utils/presence';
+import { flushPendingEnds, pendingEndIds, queueEnd, isRetryable } from './utils/pendingEnds';
+import { endActivity as endLiveActivity } from 'anchor-live-activity';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
@@ -481,6 +484,17 @@ export default function App() {
     refreshStreak();
   }, [token, signOut, refreshStreak]);
 
+  // Strict strikes kept while offline (utils/pendingEnds): try again each
+  // time the app comes to the foreground. Each is sent once.
+  useEffect(() => {
+    if (!token) return;
+    const sub = AppState.addEventListener('change', st => {
+      if (st !== 'active') return;
+      flushPendingEnds(token).then(done => { if (done.length) refreshSessions(); }).catch(() => {});
+    });
+    return () => sub.remove();
+  }, [token, refreshSessions]);
+
   // A session is orphaned when the app is killed mid-session: only
   // ActiveSessionScreen ever calls /end, so the session stays ACTIVE in the DB
   // forever ("Incomplete" in History). On launch, finalize any orphan whose
@@ -512,7 +526,10 @@ export default function App() {
       return planned * 60_000;
     };
 
-    const orphans = list.filter(s => s.status === 'ACTIVE' && s.startedAtISO);
+    // A Strict strike still waiting to be sent (offline) is over: never resume
+    // or complete it (utils/pendingEnds sends it once the server can be reached).
+    const pendingEnds = await pendingEndIds();
+    const orphans = list.filter(s => s.status === 'ACTIVE' && s.startedAtISO && !pendingEnds.has(s.id));
     let ended = false;
     let live: SessionRecord | null = null;
     // The latest orphan finalised here, with its /end reply, for the summary.
@@ -529,8 +546,9 @@ export default function App() {
     // the app. If it's still here the app never came back to the foreground
     // (killed from the switcher, or suspended and then terminated).
     type StrictAwayMarker = {
-      sessionId: string; leftAtMs: number; focusSecs: number;
+      sessionId: string; startedAtMs?: number; leftAtMs: number; focusSecs: number;
       freeUntilMs: number | null; focusEndsAtMs: number | null;
+      lockSignal?: boolean; passcodeSet?: boolean | null;   // detector state when the user left
     };
     let strictAway: StrictAwayMarker | null = null;
     // Never while a session is running in this process: its screen owns the marker.
@@ -544,30 +562,44 @@ export default function App() {
       const startMs = new Date(s.startedAtISO!).getTime();
       const wallMs  = wallMsOf(s);
 
-      // A Strict session the user left: a strike, unless the phone was locked
-      // or the 10 s (from the end of the break they left in) isn't up yet.
+      // A Strict session Anchor was closed during: the same rules as when it
+      // is open (utils/presence.ts decideStrictAbsence), with this launch as
+      // the return. A strike only when the user left for sure; locked or
+      // unknown carries on as below. It is never completed just because its
+      // time ran out while the user was away for sure.
       if (s.focusMode === 'STRICT' && strictAway?.sessionId === s.id && typeof strictAway.leftAtMs === 'number') {
-        const r = strictAbsence({
+        const live = getPresenceFacts();
+        const d = decideStrictAbsence({
+          startedAtMs:   strictAway.startedAtMs ?? strictAway.leftAtMs,
           leftAtMs:      strictAway.leftAtMs,
           nowMs:         Date.now(),
-          lockAtMs:      lastLockAtMs(),
+          returnedAtMs:  null,
+          closed:        true,
           freeUntilMs:   strictAway.freeUntilMs ?? null,
           focusEndsAtMs: strictAway.focusEndsAtMs ?? null,
+          // Monitoring has only just restarted: use the detector state from when the user left.
+          facts: { ...live, lockSignal: strictAway.lockSignal ?? false, passcodeSet: strictAway.passcodeSet ?? null },
         });
-        if (r.strike) {
+        if (d.kind === 'strike') {
+          // Its "session complete" alert and Live Activity must not outlive it.
+          cancelSessionAlert().catch(() => {});
+          endLiveActivity().catch(() => {});
+          const body = {
+            status:            'ABANDONED',
+            endReason:         'LEFT_APP',
+            actualDurationSec: Math.max(0, Math.round(strictAway.focusSecs ?? 0)),
+            endedAt:           new Date(d.endedAtMs).toISOString(),
+          };
           try {
             const res = await apiFetch<EndReply>(`/sessions/${s.id}/end`, token, {
               method: 'PATCH',
-              body: JSON.stringify({
-                status:            'ABANDONED',
-                endReason:         'LEFT_APP',
-                actualDurationSec: Math.max(0, Math.round(strictAway.focusSecs ?? 0)),
-                endedAt:           new Date(r.endedAtMs).toISOString(),
-              }),
+              body: JSON.stringify(body),
             });
             ended = true;
             if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
           } catch (e) {
+            // Offline: keep the strike and send it later; the session is over either way.
+            if (isRetryable(e)) queueEnd(s.id, body).catch(() => {});
             console.warn('[sessions] failed to end left Strict session', e);
           }
           continue;
@@ -685,7 +717,9 @@ export default function App() {
       return;
     }
 
-    const reconciled = apiFetch<RawSessionRecord[]>('/sessions', token)
+    // Send any Strict strike kept while offline first, so the list is current.
+    const reconciled = flushPendingEnds(token).catch(() => [])
+      .then(() => apiFetch<RawSessionRecord[]>('/sessions', token))
       .then(raw => {
         const list = raw.map(normalizeBreakFields);
         setSessions(list);

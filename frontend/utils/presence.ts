@@ -30,6 +30,14 @@ export const COVERAGE_SLACK_MS = 2_500;
  * an absence with no lock on such a phone is "unknown", never "left".
  */
 export const TRUST_LOCK_WITHOUT_PASSCODE = false;
+/**
+ * Whether a lock that happens while iOS has paused Anchor is always delivered
+ * (late) when Anchor comes back. If so, coming back with no lock delivered
+ * proves there was no lock, even for long absences (a Strict break). Off
+ * until tested on a real iPhone (TESTING.md): while off, an absence longer
+ * than the ~30 s Anchor is watched is "unknown".
+ */
+export const TRUST_LOCK_DELIVERY_AFTER_PAUSE = false;
 
 /** The parts of the native facts (anchor-app-presence getFacts) used here. */
 export type PresenceFacts = {
@@ -56,7 +64,8 @@ export type AbsenceInput = {
   /** When this is checked. */
   nowMs: number;
   facts: PresenceFacts;
-  windowMs?: number;
+  /** A lock until this instant counts. Default: 10 s after the background switch. */
+  windowEndMs?: number;
 };
 
 export type AbsenceVerdict = {
@@ -72,7 +81,6 @@ const secs = (ms: number) => `${Math.round(ms / 100) / 10} s`;
 
 export function classifyAbsence(i: AbsenceInput): AbsenceVerdict {
   const f = i.facts;
-  const windowMs = i.windowMs ?? LOCK_WINDOW_MS;
 
   if (!f.nativeReady || !f.lockSignal) {
     return { result: 'unknown', leftAtMs: null, why: 'Lock detection is not running in this build.' };
@@ -95,7 +103,7 @@ export function classifyAbsence(i: AbsenceInput): AbsenceVerdict {
 
   // The part of the absence that decides: from leaving until the window ends,
   // the user came back, or now, whichever is first.
-  const until = Math.min(bg + windowMs, i.returnedAtMs ?? Infinity, i.nowMs);
+  const until = Math.min(i.windowEndMs ?? bg + LOCK_WINDOW_MS, i.returnedAtMs ?? Infinity, i.nowMs);
 
   // Fast signal ("lock complete"). The lock happened between lockEarliestAtMs
   // and lockAtMs: the two differ when it was delivered after iOS had paused Anchor.
@@ -128,9 +136,87 @@ export function classifyAbsence(i: AbsenceInput): AbsenceVerdict {
       why: f.passcodeSet === false ? 'No passcode: a lock may not be reported.' : "iOS didn't say whether a passcode is set.",
     };
   }
-  if (f.observedUntilMs == null || f.observedUntilMs < until - COVERAGE_SLACK_MS) {
+  // Watched the whole time, or back in the same process with late delivery trusted.
+  const watched = (f.observedUntilMs != null && f.observedUntilMs >= until - COVERAGE_SLACK_MS)
+    || (TRUST_LOCK_DELIVERY_AFTER_PAUSE && i.returnedAtMs != null && !i.closed);
+  if (!watched) {
     return { result: 'unknown', leftAtMs: bg, why: 'iOS paused or closed Anchor before the window ended.' };
   }
   const awayMs = (i.returnedAtMs ?? i.nowMs) - bg;
   return { result: 'left', leftAtMs: bg, why: `Left for ${secs(Math.max(0, awayMs))} with no lock.` };
+}
+
+// ─── Strict mode: what an absence means for the session ──────────────────────
+
+/** How long a Strict session may be left during focus before it's a strike. */
+export const STRICT_GRACE_MS = 10_000;
+/** After a break the user left during ends, they have this long to come back. */
+export const STRICT_AFTER_BREAK_GRACE_MS = 60_000;
+
+/**
+ * When the user must be back. Left during focus: 10 s after leaving. Left
+ * during a running break: 60 s after that break ends.
+ */
+export function strictDeadline(leftAtMs: number, freeUntilMs: number | null): { deadlineMs: number; graceMs: number } {
+  const onBreak = freeUntilMs != null && freeUntilMs > leftAtMs;
+  const graceMs = onBreak ? STRICT_AFTER_BREAK_GRACE_MS : STRICT_GRACE_MS;
+  return { deadlineMs: (onBreak ? freeUntilMs! : leftAtMs) + graceMs, graceMs };
+}
+
+export type StrictAbsenceInput = {
+  /** When Anchor stopped being active ('inactive' or 'background'); default leftAtMs. */
+  startedAtMs?: number;
+  /** When Anchor went to the background: the grace counts from here. */
+  leftAtMs: number;
+  nowMs: number;
+  /** Back in Anchor (same process); null = not back. */
+  returnedAtMs: number | null;
+  /** Checked at the next launch: Anchor was closed meanwhile. The launch
+   *  itself counts as coming back. */
+  closed: boolean;
+  /** End of the break running when the user left; null = none (or paused:
+   *  a paused break never ends, so it gives no free time). */
+  freeUntilMs: number | null;
+  /** All focus is done by then (the session completes by itself); null = not known. */
+  focusEndsAtMs: number | null;
+  facts: PresenceFacts;
+};
+
+export type StrictDecision =
+  /** End the session with a LEFT_APP strike, ended at endedAtMs. */
+  | { kind: 'strike'; endedAtMs: number }
+  /** Not decided yet: check again at untilMs. `wouldStrike`: the user has
+   *  left (no lock) as far as can be seen, so a warning is fair. */
+  | { kind: 'wait'; untilMs: number; wouldStrike: boolean }
+  /** No strike for this absence; stop watching it. */
+  | { kind: 'fine'; reason: 'back' | 'stayed' | 'locked' | 'unknown' | 'focus-done' };
+
+/**
+ * Strict mode (docs/focus-modes.md): did this absence earn a strike?
+ * - Back before the deadline: fine.
+ * - Phone locked before the deadline: fine (that time counts as focus).
+ * - Unknown (the detector can't tell): fine, no strike.
+ * - Left past the deadline: strike, ended at the deadline.
+ * - All focus done before the deadline: fine (the session completes).
+ */
+export function decideStrictAbsence(i: StrictAbsenceInput): StrictDecision {
+  const { deadlineMs } = strictDeadline(i.leftAtMs, i.freeUntilMs);
+  if (i.focusEndsAtMs != null && deadlineMs >= i.focusEndsAtMs) return { kind: 'fine', reason: 'focus-done' };
+
+  const backAtMs = i.returnedAtMs ?? (i.closed ? i.nowMs : null);
+  if (backAtMs != null && backAtMs <= deadlineMs) return { kind: 'fine', reason: 'back' };
+
+  const v = classifyAbsence({
+    startedAtMs: Math.min(i.startedAtMs ?? i.leftAtMs, i.leftAtMs), returnedAtMs: i.returnedAtMs, closed: i.closed,
+    nowMs: i.nowMs, facts: i.facts, windowEndMs: deadlineMs,
+  });
+  const stillOpen = backAtMs == null && i.nowMs <= deadlineMs;
+  switch (v.result) {
+    case 'locked': return { kind: 'fine', reason: 'locked' };
+    case 'stayed': return { kind: 'fine', reason: 'stayed' };
+    case 'unknown':
+      return stillOpen ? { kind: 'wait', untilMs: deadlineMs, wouldStrike: false } : { kind: 'fine', reason: 'unknown' };
+    case 'left':
+      return stillOpen ? { kind: 'wait', untilMs: deadlineMs, wouldStrike: true } : { kind: 'strike', endedAtMs: deadlineMs };
+  }
 }

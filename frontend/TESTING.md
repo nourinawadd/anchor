@@ -232,7 +232,9 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 - [ ] Leave for 15 s: a "Come back to Anchor" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "· Strict".
 - [ ] Lock the phone for a minute, then unlock: the session continues, with no notification.
 - [ ] Pull down Control Center or Notification Center for 15 s: the session continues.
-- [ ] Leave during a Pomodoro break or a Custom Break: allowed. Come back before it ends: nothing happens. Stay away more than 10 s after it ends: a strike.
+- [ ] Leave during a Pomodoro break or a Custom Break: allowed. Come back before it ends, or within 60 s after it ends: nothing happens.
+- [ ] Start a Custom Break of 1 min, leave at once, stay away until about 2 min 30 s: a "Come back" notification arrives when the break ends. Come back: no strike yet ("unknown": Anchor was only watched for about 30 s). That's expected until late lock delivery is trusted (see below).
+- [ ] Leave during focus for 15 s with the passcode **off**: no strike, no warning ("unknown").
 - [ ] Pause, then leave for 15 s: a strike.
 - [ ] Leave in the last few seconds of a Countdown: the session completes normally.
 
@@ -245,6 +247,15 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 **Strict: app killed**
 - [ ] Mid-focus, swipe Anchor away in the app switcher, wait 15 s, relaunch: the strike summary shows once ("Finished while Anchor was closed"), and History shows the strike.
 - [ ] Mid-focus, lock the phone, kill Anchor from Xcode, relaunch: the session resumes, with no strike.
+- [ ] Mid-focus, swipe Anchor away and relaunch within 8 s: the session resumes, with no strike.
+- [ ] A Strict strike from the app switcher: no "session complete" notification at the planned end, and no Live Activity left on the Lock Screen.
+
+**Strict: offline strikes**
+- [ ] Airplane mode on, Stop early → "End anyway": the summary shows the strike. Turn airplane mode off and bring Anchor back to the foreground: History shows the strike (once), not an active session.
+- [ ] Airplane mode on, leave for 15 s, come back: the strike summary shows. Kill Anchor, turn airplane mode off, relaunch: the session isn't resumed or completed, and History shows the strike.
+
+**Late lock delivery** (decides `TRUST_LOCK_DELIVERY_AFTER_PAUSE` in `utils/presence.ts`)
+- [ ] Lock detection test screen, Record on: open another app for 2 min, lock the phone for 30 s, unlock, come back to Anchor. The timing line should show `lock +150 s (late, from +30 s)` or similar. If the lock shows up late like that every time, late delivery works and the flag can be turned on, so long absences after a break get decided too.
 
 **Lock detection on a real iPhone** (dev build; Settings → Developer → Lock detection test → Record on)
 
