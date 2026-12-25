@@ -69,7 +69,8 @@ function buildSuggestionMessages(stats) {
   ];
 }
 
-async function buildLightStats(userId) {
+// Exported for tests (test/focusModes.test.js).
+export async function buildLightStats(userId) {
   const user = await User.findById(userId, 'settings.timezone').lean();
   const tz = resolveTimezone(user);
   const since = localDayStartUtc(shiftDateStr(userTodayStr(tz), -(WINDOW_DAYS - 1)), tz);

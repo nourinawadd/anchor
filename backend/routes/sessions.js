@@ -21,6 +21,9 @@ import {
   BREAK_TYPES, MAX_BREAK_LEN, validateBreakPlan, openBreak, breakDeadline, clampBreakEnd,
   allowanceRemaining, totalBreakSec, hasCustomBreaks, requireBreakInt,
 } from '../utils/breaks.js';
+import {
+  FOCUS_MODE, ACCEPTED_FOCUS_MODES, STRIKE_REASON, STRIKE_REASONS, modeBlocksApps, modeAllowsStrikes,
+} from '../constants/focusModes.js';
 
 const router = express.Router();
 
@@ -33,7 +36,12 @@ router.use(auth);
 const CLOCK_SKEW_TOLERANCE_SEC = 60;
 const MAX_PLANNED_SEC = 480 * 60;
 
-/** Compute score using the same formula as the frontend ActiveSessionScreen. */
+/**
+ * Focus score. `distractionCount` is DETECTED distractions only (DISTRACTION
+ * events during focus time): blocked-app attempts (APP_BLOCKED) no longer
+ * lower the score. The frontend ActiveSessionScreen preview still uses the
+ * old count and must be updated to match (see docs/focus-modes.md).
+ */
 export function computeFocusScore(actualSec, plannedSec, isPomo, distractionCount) {
   const ratio    = Math.min(1, actualSec / Math.max(60, plannedSec));
   const pomoBon  = isPomo ? 8 : 0;
@@ -41,7 +49,28 @@ export function computeFocusScore(actualSec, plannedSec, isPomo, distractionCoun
   return Math.min(99, Math.max(20, Math.round(ratio * 80) + pomoBon - penalty + 12));
 }
 
-/** Validate + normalize the blockedApps array (≤50 items, each ≤200 chars). */
+/** Optional focusMode on create: null when absent (older builds); HARD refused. */
+function readFocusMode(v) {
+  if (v === undefined || v === null) return null;
+  if (v === FOCUS_MODE.HARD) throw badRequest('Hard mode is not available yet. Choose EASY, MEDIUM or STRICT.');
+  return requireEnum(v, ACCEPTED_FOCUS_MODES, { field: 'focusMode' });
+}
+
+/**
+ * Server-side strike decision at /end (docs/focus-modes.md). Only STRICT
+ * sessions can get a strike. A STRICT session that isn't completed is a strike
+ * (reason from the app, default ENDED_EARLY); one reported COMPLETED with
+ * clearly less focus time than planned is a strike too (ENDED_EARLY).
+ * Returns { strike, reason }.
+ */
+export function decideStrike({ focusMode, requestedStatus, endReason, actualSec, plannedSec }) {
+  if (!modeAllowsStrikes(focusMode)) return { strike: false, reason: null };
+  if (requestedStatus !== 'COMPLETED') return { strike: true, reason: endReason ?? STRIKE_REASON.ENDED_EARLY };
+  if (typeof plannedSec === 'number' && actualSec + CLOCK_SKEW_TOLERANCE_SEC < plannedSec)
+    return { strike: true, reason: STRIKE_REASON.ENDED_EARLY };
+  return { strike: false, reason: null };
+}
+
 /** Parse an optional ISO timestamp from the body; 400 on garbage. */
 function parseInstant(v, field) {
   if (v === undefined || v === null || v === '') return null;
@@ -84,6 +113,7 @@ function readReportedActualSec(body) {
   return null;
 }
 
+/** Validate + normalize the blockedApps array (≤50 items, each ≤200 chars). */
 function validateBlockedApps(arr) {
   if (arr === undefined || arr === null) return [];
   if (!Array.isArray(arr)) throw badRequest('blockedApps must be an array');
@@ -131,8 +161,11 @@ router.get('/', asyncHandler(async (req, res) => {
 // Body: { categoryId, customName, timerMode, plannedDurationSec, timerConfig?,
 //         blockedApps, startedAt, timezone?, dateStr? (legacy), nfcTagUid?,
 //         riskPredictionId? (Focus-Risk prediction shown before Start),
-//         planBlockId?, routineId? (Routines), blockApps? (default true) }
+//         planBlockId?, routineId? (Routines), blockApps? (default true),
+//         focusMode? (EASY|MEDIUM|STRICT; HARD → 400) }
 // timerConfig.plannedDuration (minutes) is still accepted from older builds.
+// With a focusMode, blockApps is derived from it (only MEDIUM blocks) and any
+// blockApps sent alongside is ignored. Without one, nothing changes.
 router.post('/', asyncHandler(async (req, res) => {
   const { categoryId, customName, timerMode, blockedApps, dateStr, nfcTagUid } = req.body;
   const timerConfig = req.body.timerConfig ?? {};
@@ -177,10 +210,15 @@ router.post('/', asyncHandler(async (req, res) => {
   const rawBreakPlan = req.body.breakPlan !== undefined ? req.body.breakPlan : timerConfig.breakPlan;
   const breakPlan = validateBreakPlan(rawBreakPlan, { timerMode: finalMode, plannedDurationSec });
 
-  // Older builds don't send it; they always apply the shield.
-  const blockApps = req.body.blockApps === undefined || req.body.blockApps === null
-    ? true
-    : requireBool(req.body.blockApps, { field: 'blockApps' });
+  // Focus Modes (optional): the mode decides whether apps are blocked.
+  const focusMode = readFocusMode(req.body.focusMode);
+
+  // Without a mode: older builds don't send blockApps; they always apply the shield.
+  const blockApps = focusMode !== null
+    ? modeBlocksApps(focusMode)
+    : req.body.blockApps === undefined || req.body.blockApps === null
+      ? true
+      : requireBool(req.body.blockApps, { field: 'blockApps' });
 
   const userTz   = resolveTimezone(req.user);
   const sessionTz = req.body.timezone ?? userTz;
@@ -216,6 +254,7 @@ router.post('/', asyncHandler(async (req, res) => {
     planBlockId,
     routineId,
     blockApps,
+    focusMode,
   });
 
   if (planBlockId) await linkSessionToBlock(req.user._id, planBlockId, session._id, req.log);
@@ -237,9 +276,15 @@ router.post('/', asyncHandler(async (req, res) => {
 
 // ─── PATCH /api/sessions/:id/end ─────────────────────────────────────────────
 // Body: { status: 'COMPLETED'|'ABANDONED', actualDurationSec?, endedAt?, nfcTagUid?,
-//         timerState? (pomodoroRoundsCompleted, breaks; legacy actualDuration minutes) }
+//         timerState? (pomodoroRoundsCompleted, breaks; legacy actualDuration minutes),
+//         endReason? (LEFT_APP|ENDED_EARLY — only used for STRICT sessions) }
+// The server decides strikes (decideStrike). A strike session is stored as
+// ABANDONED with focusScore 0, strike: true and strikeReason.
 router.patch('/:id/end', asyncHandler(async (req, res) => {
   requireObjectId(req.params.id);
+  const endReason = req.body.endReason === undefined || req.body.endReason === null
+    ? null
+    : requireEnum(req.body.endReason, STRIKE_REASONS, { field: 'endReason' });
 
   const session = await Session.findOne({ _id: req.params.id, userId: req.user._id });
   if (!session) return res.status(404).json({ message: 'Session not found' });
@@ -247,7 +292,7 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     return res.status(400).json({ message: `Session is already ${session.status}` });
 
   const { status, timerState, nfcTagUid } = req.body;
-  const finalStatus = ['COMPLETED', 'ABANDONED'].includes(status) ? status : 'ABANDONED';
+  const requestedStatus = ['COMPLETED', 'ABANDONED'].includes(status) ? status : 'ABANDONED';
   const endTime     = parseInstant(req.body.endedAt, 'endedAt') ?? new Date();
   const startTime   = session.startedAt ?? session.createdAt;
   if (endTime < startTime) throw badRequest('endedAt must not be before the session start');
@@ -275,14 +320,27 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     ? focusWallSec
     : Math.min(reportedSec, focusWallSec + CLOCK_SKEW_TOLERANCE_SEC);
 
+  // Focus Modes: the server, not the app, decides strikes. A strike is kept
+  // as ABANDONED (no new status) with a score of 0.
+  const plannedSec = plannedSecOf(session);
+  const { strike, reason: strikeReason } = decideStrike({
+    focusMode: session.focusMode, requestedStatus, endReason, actualSec: actualDurationSec, plannedSec,
+  });
+  const finalStatus = strike ? 'ABANDONED' : requestedStatus;
+
   // Focus score is computed server-side from authoritative sources only.
   // Client-supplied focusScore / distractionCount values are ignored.
-  // Distractions during a Custom Break don't count (focus time only).
-  const distractionCount = await FocusLog.countFocusDistractions({ _id: session._id, breaks });
+  // Distractions during a Custom Break don't count (focus time only). Only
+  // detected distractions lower the score; blocked-app attempts are counted
+  // but not penalised.
+  const counts = await FocusLog.countFocusDistractionsByKind({ _id: session._id, breaks });
+  const distractionCount = counts.total;
   const isPomo     = session.timerMode === 'POMODORO';
-  const focusScore = finalStatus === 'COMPLETED'
-    ? computeFocusScore(actualDurationSec, plannedSecOf(session) ?? 0, isPomo, distractionCount)
-    : null;
+  const focusScore = strike
+    ? 0
+    : finalStatus === 'COMPLETED'
+      ? computeFocusScore(actualDurationSec, plannedSec ?? 0, isPomo, counts.detected)
+      : null;
 
   // Atomic transition: the guard on status:'ACTIVE' means only the first of two
   // racing end requests wins. The loser gets null and does no side effects, so
@@ -312,6 +370,8 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
         },
         ...(customBreaks ? { breaks, breakDurationSec } : {}),
         focusScore,
+        strike,
+        strikeReason,
         endedAt: endTime,
       },
     },
@@ -394,7 +454,10 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   res.json({
     session: Session.toFrontendRecord(updated, tz),
     streak:  streakData.streak,
+    // Total of both kinds (unchanged), plus the split.
     distractionCount,
+    blockedAppAttempts:   counts.appBlocked,
+    detectedDistractions: counts.detected,
   });
 }));
 

@@ -11,6 +11,7 @@ import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
 import { computeStreak } from '../store/sessions';
 import { GlassButton } from '../components/Glass';
+import { strikeMessage, type StrikeReason } from '../utils/focusMode';
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 function formatDuration(mins: number): string {
@@ -36,6 +37,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   const streak       = Number.isFinite(serverStreak) ? serverStreak : computeStreak(nav.sessions);
   const streakGrew   = Number.isFinite(serverStreak) && nav.params.streakDelta === '1';
   const whileClosed  = nav.params.finishedWhileClosed === '1';
+  // Strict mode strike (decided by the server): score 0, no streak.
+  const isStrike     = nav.params.strike === '1';
+  const strikeReason = (nav.params.strikeReason || null) as StrikeReason | null;
   // Custom Breaks — only sessions that took at least one break show break stats.
   const breaksTaken  = parseInt(nav.params.breaksTaken  ?? '0') || 0;
   const breakMins    = parseInt(nav.params.breakMinutes ?? '0') || 0;
@@ -81,16 +85,18 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
       showsVerticalScrollIndicator={false}
     >
       {/* ── Completion icon ─────────────────────────────────────────────────── */}
-      <Animated.View style={[styles.iconCircle, { transform: [{ scale: iconScale }] }]}>
-        <Ionicons name="checkmark-done" size={30} color={colors.white} />
+      <Animated.View style={[styles.iconCircle, isStrike && styles.iconCircleStrike, { transform: [{ scale: iconScale }] }]}>
+        <Ionicons name={isStrike ? 'alert' : 'checkmark-done'} size={30} color={isStrike ? ui.color.danger.text : colors.white} />
       </Animated.View>
 
       {/* ── Heading ─────────────────────────────────────────────────────────── */}
       <Animated.View
         style={[styles.content, { opacity: contentOpacity, transform: [{ translateY: contentY }] }]}
       >
-        <Text style={styles.title}>Session Complete</Text>
-        <Text style={styles.subtitle}>Great work! Here's your summary.</Text>
+        <Text style={styles.title}>{isStrike ? 'Session ended: strike' : 'Session Complete'}</Text>
+        <Text style={styles.subtitle}>
+          {isStrike ? strikeMessage(strikeReason) : "Great work! Here's your summary."}
+        </Text>
 
         {whileClosed && (
           <View style={styles.closedBanner}>
@@ -119,6 +125,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
             <Ionicons name="flame" size={24} color={colors.amber} style={styles.flameIcon} />
             {streakGrew && <Text style={styles.streakDelta}>+1 today</Text>}
           </View>
+          {isStrike && (
+            <Text style={styles.streakNote}>This session doesn't count toward your streak.</Text>
+          )}
         </Card>
 
         {/* ── Primary button ────────────────────────────────────────────────── */}
@@ -165,6 +174,8 @@ const styles = StyleSheet.create({
     shadowColor: colors.black, shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.18, shadowRadius: 14, elevation: 8,
   },
+
+  iconCircleStrike: { backgroundColor: ui.color.danger.bg, borderWidth: 1.5, borderColor: ui.color.danger.border },
 
   // Animated content wrapper
   content: { alignSelf: 'stretch', alignItems: 'center' },
@@ -222,6 +233,7 @@ const styles = StyleSheet.create({
   },
   flameIcon: { marginLeft: spacing.sm, marginTop: 2 },
   streakDelta: { marginLeft: 'auto', fontSize: fontSize.sm, fontWeight: '700', color: ui.color.success.text },
+  streakNote:  { fontSize: fontSize.sm, color: colors.muted, marginTop: spacing.xs + 2 },
 
   closedBanner: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2,

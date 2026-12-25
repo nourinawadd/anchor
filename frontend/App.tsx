@@ -49,6 +49,8 @@ import {
 } from 'anchor-screen-time';
 import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
+import { strictAbsence, STRICT_AWAY_STORAGE_KEY, type StrikeReason } from './utils/focusMode';
+import { lastLockAtMs } from 'anchor-app-presence';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
@@ -509,14 +511,63 @@ export default function App() {
     let live: SessionRecord | null = null;
     // The latest orphan finalised here, with its /end reply, for the summary.
     type EndReply = {
-      session: { dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number };
+      session: {
+        dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number;
+        strike?: boolean; strikeReason?: StrikeReason | null;
+      };
       streak: number;
     };
     let finished: { s: SessionRecord; res: EndReply } | null = null;
 
+    // Strict mode: the marker ActiveSessionScreen writes when the user leaves
+    // the app. If it's still here the app never came back to the foreground
+    // (killed from the switcher, or suspended and then terminated).
+    type StrictAwayMarker = {
+      sessionId: string; leftAtMs: number; focusSecs: number;
+      freeUntilMs: number | null; focusEndsAtMs: number | null;
+    };
+    let strictAway: StrictAwayMarker | null = null;
+    // Never while a session is running in this process: its screen owns the marker.
+    if (!liveSessionRef.current) try {
+      const raw = await AsyncStorage.getItem(STRICT_AWAY_STORAGE_KEY);
+      strictAway = raw ? JSON.parse(raw) : null;
+    } catch { /* ignore */ }
+    if (strictAway) AsyncStorage.removeItem(STRICT_AWAY_STORAGE_KEY).catch(() => {});
+
     for (const s of orphans) {
       const startMs = new Date(s.startedAtISO!).getTime();
       const wallMs  = wallMsOf(s);
+
+      // A Strict session the user left: a strike, unless the phone was locked
+      // or the 10 s (from the end of the break they left in) isn't up yet.
+      if (s.focusMode === 'STRICT' && strictAway?.sessionId === s.id && typeof strictAway.leftAtMs === 'number') {
+        const r = strictAbsence({
+          leftAtMs:      strictAway.leftAtMs,
+          nowMs:         Date.now(),
+          lockAtMs:      lastLockAtMs(),
+          freeUntilMs:   strictAway.freeUntilMs ?? null,
+          focusEndsAtMs: strictAway.focusEndsAtMs ?? null,
+        });
+        if (r.strike) {
+          try {
+            const res = await apiFetch<EndReply>(`/sessions/${s.id}/end`, token, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                status:            'ABANDONED',
+                endReason:         'LEFT_APP',
+                actualDurationSec: Math.max(0, Math.round(strictAway.focusSecs ?? 0)),
+                endedAt:           new Date(r.endedAtMs).toISOString(),
+              }),
+            });
+            ended = true;
+            if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
+          } catch (e) {
+            console.warn('[sessions] failed to end left Strict session', e);
+          }
+          continue;
+        }
+      }
+
       if (Date.now() >= startMs + wallMs) {
         // Break-plan sessions end when the focus would have, counting only the
         // breaks actually recorded; everything else ends at the window, as before.
@@ -570,6 +621,8 @@ export default function App() {
         pomodoroBreak:   String(live.pomodoroBreak ?? 5),
         categoryId:      live.categoryId,
         customName:      live.title,
+        // Always set: '' (no mode) must not inherit a mode from merged params.
+        focusMode:       live.focusMode ?? '',
         blockedApps:     (live.blockedApps ?? []).join(','),
         nfcTag:          '',
       });
@@ -601,6 +654,8 @@ export default function App() {
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',
+          strike:          res.session.strike ? '1' : '',
+          strikeReason:    res.session.strike ? (res.session.strikeReason ?? '') : '',
         });
         return 'summary';
       }

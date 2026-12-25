@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { FOCUS_EVENTS, DISTRACTION_EVENTS, EVENT_SOURCES } from '../constants/focusEvents.js';
+import { FOCUS_EVENT, FOCUS_EVENTS, DISTRACTION_EVENTS, EVENT_SOURCES } from '../constants/focusEvents.js';
 import { breakWindows, isDuringBreak } from '../utils/breaks.js';
 
 // Event semantics live in constants/focusEvents.js (and docs/step0.md).
@@ -44,18 +44,32 @@ FocusLogSchema.statics.countDistractions = function (sessionId) {
 };
 
 /**
- * Distraction total counted during FOCUS time only: events that fall inside a
- * Custom Break window are not temptations (apps may even be unlocked then).
- * Identical to countDistractions for sessions without Custom Breaks.
+ * Distraction events counted during FOCUS time only, split by kind: events
+ * that fall inside a Custom Break window are not temptations (apps may even be
+ * unlocked then). Returns { appBlocked, detected, total }.
+ *   appBlocked  APP_BLOCKED — blocked-app attempts (counted, never scored)
+ *   detected    DISTRACTION — detected distractions (lower the focus score)
  */
-FocusLogSchema.statics.countFocusDistractions = async function (session, now = new Date()) {
-  if (!session.breaks?.length) return this.countDistractions(session._id);
-  const windows = breakWindows(session, now);
+FocusLogSchema.statics.countFocusDistractionsByKind = async function (session, now = new Date()) {
+  const windows = session.breaks?.length ? breakWindows(session, now) : null;
   const logs = await this.find(
     { sessionId: session._id, event: { $in: DISTRACTION_EVENTS } },
-    { timestamp: 1 },
+    { event: 1, timestamp: 1 },
   );
-  return logs.filter(l => !isDuringBreak(l.timestamp, windows)).length;
+  let appBlocked = 0, detected = 0;
+  for (const l of logs) {
+    if (windows && isDuringBreak(l.timestamp, windows)) continue;
+    if (l.event === FOCUS_EVENT.APP_BLOCKED) appBlocked++; else detected++;
+  }
+  return { appBlocked, detected, total: appBlocked + detected };
+};
+
+/**
+ * Distraction total (APP_BLOCKED + DISTRACTION) counted during FOCUS time
+ * only. Identical to countDistractions for sessions without Custom Breaks.
+ */
+FocusLogSchema.statics.countFocusDistractions = async function (session, now = new Date()) {
+  return (await this.countFocusDistractionsByKind(session, now)).total;
 };
 
 export default mongoose.model('FocusLog', FocusLogSchema);

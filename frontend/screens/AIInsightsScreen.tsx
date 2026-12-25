@@ -306,7 +306,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
                       <Text style={styles.recentMeta}>{dayOf(s.dateStr)} · {s.duration} min</Text>
                     </View>
                     <Text style={[styles.recentScore, !s.completed && styles.recentStopped]}>
-                      {s.completed ? (s.focusScore ?? '—') : 'stopped early'}
+                      {s.completed ? (s.focusScore ?? '—') : s.strike ? 'strike' : 'stopped early'}
                     </Text>
                   </View>
                 ))}

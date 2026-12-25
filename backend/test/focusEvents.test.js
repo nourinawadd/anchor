@@ -100,7 +100,7 @@ describe('POST /api/sessions/:id/log', () => {
 });
 
 describe('consumers', () => {
-  it('scoring counts APP_BLOCKED + DISTRACTION and /end returns the count', async () => {
+  it('/end counts APP_BLOCKED + DISTRACTION, but only DISTRACTION lowers the score', async () => {
     const { token, id } = await setup();
     await log(token, id, { event: 'APP_BLOCKED', metadata: { packageName: 'com.a' } });
     await log(token, id, { event: 'DISTRACTION', metadata: { appName: 'B' } });
@@ -108,9 +108,9 @@ describe('consumers', () => {
 
     const res = await end(token, id);
     expect(res.status).toBe(200);
-    expect(res.body.distractionCount).toBe(2);
-    // 25/25 → 80 + 12 − 2×4 = 84
-    expect(res.body.session.focusScore).toBe(84);
+    expect(res.body).toMatchObject({ distractionCount: 2, blockedAppAttempts: 1, detectedDistractions: 1 });
+    // 25/25 → 80 + 12 − 1×4 (the DISTRACTION only) = 88
+    expect(res.body.session.focusScore).toBe(88);
   });
 
   it('Statistics.topBlockedApp counts enforced blocks only', async () => {

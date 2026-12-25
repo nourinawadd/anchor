@@ -2,6 +2,8 @@
 // Single source of truth consumed by HistoryScreen, DashboardScreen,
 // ActiveSessionScreen, and SessionCompleteScreen.
 
+import type { FocusMode, StrikeReason } from '../utils/focusMode';
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 // Custom Breaks (Countdown sessions). `startAfter` / `duration` are minutes.
 export type BreakPlan = {
@@ -43,6 +45,12 @@ export type SessionRecord = {
   blockedApps?: string[];
   /** Blocked attempts in this session — not sent yet; see utils/blocked.blockedAttemptsSupported. */
   blockedAttempts?: number | null;
+
+  // Focus Modes (docs/focus-modes.md). Absent / null on older sessions. A
+  // strike session is ABANDONED (completed: false) with focusScore 0.
+  focusMode?: FocusMode | null;
+  strike?: boolean;
+  strikeReason?: StrikeReason | null;
 
   // Custom Breaks — always present after normalizeBreakFields().
   breakPlan: BreakPlan | null;

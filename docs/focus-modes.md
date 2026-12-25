@@ -1,0 +1,135 @@
+# Focus Modes
+
+The user picks a **focus mode** when creating a session. The mode decides whether apps are blocked and what counts as breaking the session. It works with every timer type (Countdown, Pomodoro, Stopwatch). Later work on Focus Modes follows this doc.
+
+Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tests: `backend/test/focusModes.test.js`.
+
+**Status:** the backend and the iOS app are built (see [In the app](#in-the-app)). Hard is not built.
+
+## Modes
+
+| Mode | Blocked apps | Leaving the app | Ending early | Status |
+|---|---|---|---|---|
+| **Easy** | No | Allowed | Allowed, no strike | Built |
+| **Medium** | Yes | Allowed | Allowed, no strike | Built |
+| **Strict** | No | More than 10 s is a **strike** | **Strike** | Built |
+| **Hard** | Yes, until the planned end | n/a (apps stay blocked) | Only with the NFC tag | **Not built yet** |
+
+### Strict
+- There are no blocked apps, but the user must stay on the session screen.
+- Leaving the app for **more than 10 seconds** ends the session with a strike.
+- **Locking the phone is not leaving.**
+- **Leaving during a break is allowed** (Pomodoro breaks and Custom Breaks).
+- Ending the session early is also a strike.
+
+### Hard (not built yet)
+- Apps stay blocked until the **planned end**.
+- Only the **NFC tag** can end the session early.
+- The **3rd attempt** to open a blocked app is a strike.
+- The API refuses `HARD` today (see below).
+
+## Strikes
+- A session with a strike gets a **focus score of 0**.
+- It **doesn't count toward the streak**.
+- A strike **doesn't break the streak by itself**: the streak still only needs one completed session on each day, and today stays open until it ends.
+- A strike's score of 0 **never lowers an average**: daily focus score, the analytics average, AI insights, AI suggestions, the AI coach and Study Planner hour scores all use completed sessions only, and a strike session is never completed.
+
+## Scoring (all sessions, with or without a mode)
+- Only **detected distractions** (`DISTRACTION`) lower the focus score: −4 each, at most −24.
+- **Blocked-app attempts** (`APP_BLOCKED`) no longer lower it, since the shield did its job. They are still counted.
+- Both are still recorded and reported. `/end` returns the total plus the split.
+- Events inside a Custom Break still don't count at all (see `custom-breaks.md`).
+
+## Backend contract
+
+### Create: `POST /api/sessions`
+`focusMode` is optional: `EASY`, `MEDIUM` or `STRICT`.
+
+- **Not sent (or `null`):** for older app versions. The session is saved with `focusMode: null`, and behaviour stays exactly as before: `blockApps` is taken from the request (default `true`), and a session never gets a strike.
+- **`HARD`:** 400, `"Hard mode is not available yet. Choose EASY, MEDIUM or STRICT."`
+- **Anything else:** 400, `"focusMode must be one of: EASY, MEDIUM, STRICT"`. Values are upper case.
+- **The mode decides blocking:** `blockApps` is `true` for `MEDIUM` only. A `blockApps` sent with a mode is ignored.
+
+### End: `PATCH /api/sessions/:id/end`
+**The server decides strikes, not the app.** Only `STRICT` sessions can get one.
+
+`endReason` is optional: `LEFT_APP` or `ENDED_EARLY`. It is only used for Strict sessions and ignored otherwise. Any other value is a 400.
+
+| Strict session ends with | Result |
+|---|---|
+| `status: 'ABANDONED'` (or a missing or unknown status) | Strike. Reason = `endReason`, or `ENDED_EARLY` when not sent. |
+| `status: 'COMPLETED'`, focus time within 60 s of planned | Completed, normal score. |
+| `status: 'COMPLETED'`, focus time more than 60 s short of planned | Strike, reason `ENDED_EARLY`. |
+
+- "Focus time" is the server-clamped `actualDurationSec` (never more than wall-clock time minus break time, plus 60 s). The 60 s is the existing clock tolerance, `CLOCK_SKEW_TOLERANCE_SEC`.
+- A strike session is stored as **`ABANDONED`** (no new status), with `focusScore: 0`, `strike: true` and `strikeReason`.
+- Easy, Medium and no-mode sessions keep the usual rules: ABANDONED gets score `null` and no strike; COMPLETED gets the normal score.
+
+The `/end` response adds the distraction split:
+
+```json
+{
+  "session": { "...": "...", "focusMode": "STRICT", "strike": true, "strikeReason": "LEFT_APP", "focusScore": 0 },
+  "streak": 3,
+  "distractionCount": 4,
+  "blockedAppAttempts": 3,
+  "detectedDistractions": 1
+}
+```
+
+`distractionCount` is the total, unchanged in meaning.
+
+### Session records
+Every session record (create, list, end, breaks) has:
+
+| Field | Type | Notes |
+|---|---|---|
+| `focusMode` | `'EASY' \| 'MEDIUM' \| 'STRICT' \| null` | `null` for sessions without a mode |
+| `strike` | boolean | `false` unless the server gave a strike |
+| `strikeReason` | `'LEFT_APP' \| 'ENDED_EARLY' \| null` | Set only with a strike |
+
+No migration is needed: older rows read as `focusMode: null, strike: false, strikeReason: null`.
+
+The AI coach's `getSessionsByRange` tool returns the same three fields, so it doesn't read a strike's 0 as a real score.
+
+## In the app
+Code: `frontend/utils/focusMode.ts` (pure rules, tested by `utils/focusMode.test.ts`), `screens/CreateSessionScreen.tsx`, `screens/ActiveSessionScreen.tsx`, `App.tsx` (`reconcileOrphans`) and the native module `modules/anchor-app-presence`. Manual checks: `frontend/TESTING.md` §12.
+
+### Picking a mode
+- New Session has a **Focus Mode** row: Easy, Medium, Strict, and Hard (disabled, "Soon").
+- The default is the last mode picked (AsyncStorage `anchor.focusMode`), or **Medium** the first time. Medium matches what the app did before Focus Modes.
+- The Screen Time card and "Unlock blocked apps during breaks" only show for Medium. Other modes send `unlockAppsDuringBreak: false`.
+- The app sends `focusMode` and `blockApps` (true for Medium only).
+
+### During a session
+- Only Medium applies the Screen Time shield. A session with no mode (resumed from before Focus Modes) is still shielded, as before.
+- The top label shows the mode ("STRICT MODE"). In Easy and Strict the status reads "Focusing", not "Locked".
+
+### Strict
+- **Minimise** (the chevron) is hidden, except during a Pomodoro or Custom Break. If the user browsed Anchor during a break, the session screen comes back when focus resumes.
+- **Stop** before the end asks first: "Ending now counts as a strike: score 0 and no streak for this session." With an NFC tag, the scan comes after that warning. The app sends `endReason: 'ENDED_EARLY'`.
+- **Pause** works, but leaving while paused still counts: a paused break never ends, so it gives no free time.
+- **Leaving** means the app went to the `background`. `inactive` (Control Center, Notification Center, Face ID, opening the app switcher) is not leaving.
+  - When the app goes to the background, the app records when the user left and the end of any running break. Away time counts from whichever is later.
+  - A **device lock** before the 10 s run out means the phone was locked, not left. A lock after that doesn't undo the strike.
+  - Once all focus would be done within the 10 s, leaving is fine (the session completes by itself).
+  - After about 1.5 s, if no lock was seen, a local notification says "Come back to Anchor. Your Strict session ends with a strike in 10 seconds." When the user left during a break, it's scheduled for the end of the break. It is removed when the user comes back.
+  - At the 10 s mark, if the user hasn't come back and the phone wasn't locked, the session ends with `status: 'ABANDONED', endReason: 'LEFT_APP'`, `endedAt` = the moment the 10 s ran out, and the focus time when the user left.
+- **Where the strike is sent from:** iOS suspends a backgrounded app quickly, so the app asks for a short background task (about 30 s) to keep the timer running.
+  - If iOS suspends the app before the deadline (for example, a long break), the check runs again when the app comes back to the foreground.
+  - If the app was killed (for example, swiped away in the app switcher), the next launch finds the marker `anchor.strictAway` and ends the session with the strike. Swiping Anchor away kills it straight from `inactive`, with no `background` event, so the marker is also written on `inactive` (and removed on return). A Strict session with no marker (a crash while open) or with a lock seen is resumed or completed as before.
+
+### Lock detection
+The native module `anchor-app-presence` listens for SpringBoard's `com.apple.springboard.lockcomplete` Darwin notification. It saves the last lock time in UserDefaults, so it can still be read after the app was killed. iOS has no documented API for "the screen locked", and this notification is not a documented Apple API, so **App Store review may question it**. If it has to go, the fallback is Apple's `protectedDataWillBecomeUnavailable`. That only fires when a passcode is set, and only about 10 s after the lock, so the 10 s rule would need a longer grace.
+
+The module needs a dev build (`npx expo run:ios`). Without it, no lock is ever seen: every lock would count as leaving.
+
+### Known edge cases
+- Unlocking the phone straight into another app (from a notification, or the camera on the Lock Screen) after locking it within Anchor is treated as locked for that absence.
+- Answering a phone call sends the app to the background, so it counts as leaving.
+- Offline: the strike can't reach the server. The session ends as a plain abandon, as any session would offline.
+- Showing strikes:
+  - The result screen says "Session ended: strike" with the reason, a score of 0, and "This session doesn't count toward your streak."
+  - History shows a "Strike" pill instead of a score and adds the mode to the row.
+  - AI Insights lists it as "strike".
+- Routines don't store a mode yet. A session started from a routine goes through New Session, so it gets a mode there.

@@ -18,7 +18,7 @@ Tool calling is done through structured output rather than provider-native funct
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `getSessionsByRange` | `from`, `to`, `limit?` (1–50) | Ended sessions: date, local start time, status, mode, planned/focus minutes, score |
+| `getSessionsByRange` | `from`, `to`, `limit?` (1–50) | Ended sessions: date, local start time, status, mode, planned/focus minutes, score, `focusMode`, `strike`, `strikeReason` (a strike's score of 0 is a penalty, see `focus-modes.md`) |
 | `getDailyAggregates` | `from`, `to` | Per day: focus minutes, completed, abandoned, average score |
 | `getHourlyAverages` | `from`, `to` | Per local start hour: sessions, average minutes, average score |
 | `getStreak` | — | Current and longest streak, in days |

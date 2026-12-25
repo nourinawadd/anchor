@@ -32,7 +32,7 @@ Never call `Date#getHours`, `getDay`, or `setHours` on the server. They read the
 | `DISTRACTION` | A distraction was **detected** that no shield stopped. | Client |
 | `BREAK_STARTED` / `BREAK_ENDED` | Pomodoro breaks. | Client |
 
-- **One occurrence produces exactly one event.** A blocked attempt is logged as `APP_BLOCKED` only. Distraction total = `APP_BLOCKED` + `DISTRACTION` (`DISTRACTION_EVENTS`, `FocusLog.countDistractions`). That total drives the focus score, the `distractionCount` returned by `/end`, and the AI "top distractions" list.
+- **One occurrence produces exactly one event.** A blocked attempt is logged as `APP_BLOCKED` only. Distraction total = `APP_BLOCKED` + `DISTRACTION` (`DISTRACTION_EVENTS`, `FocusLog.countDistractions`). That total drives the `distractionCount` returned by `/end` and the AI "top distractions" list. **Only `DISTRACTION` lowers the focus score.** `APP_BLOCKED` means the shield worked, so it is still counted but no longer penalised (`FocusLog.countFocusDistractionsByKind`; `/end` also returns `blockedAppAttempts` and `detectedDistractions`). See `focus-modes.md`.
 - **"Top blocked app".** `Statistics.topBlockedApp` counts `APP_BLOCKED` only.
 - **Metadata.** Allowed keys are `appName`, `packageName` (bundle ID, preferred as the app key), `reason`, `source` (`shield | app_state | manual | system`), and `tagUid`. Unknown keys are dropped.
 - **`POST /api/sessions/:id/log`.** Accepts client events only, and only while the session is `ACTIVE` (otherwise 409). An optional client `timestamp` is kept if it falls inside the session window.

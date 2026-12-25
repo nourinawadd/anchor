@@ -47,7 +47,7 @@ This page covers the backend: `backend/models/Routine.js`, `backend/models/Routi
 
 **`RoutineSkip`**: `{ userId, routineId, dateStr }`, unique per routine and day. This is the only status that is stored.
 
-**`Session.routineId`**: the routine a session was started from, or null. **`Session.blockApps`**: whether the app applied the shield (default true).
+**`Session.routineId`**: the routine a session was started from, or null. **`Session.blockApps`**: whether the app applied the shield (default true). With a focus mode, it comes from the mode (only Medium blocks; see `focus-modes.md`).
 
 **`User.settings.notify.routineReminders`** (default true): syncs the reminder toggle across devices. The server sends nothing for routines.
 
@@ -221,7 +221,7 @@ Undoes a skip, for today or a future day. `occurrence` is null if the day isn't 
 - `adherenceRate` is null when `total` is 0.
 
 ### Session fields
-- `POST /api/sessions` accepts `routineId` (a string, optional) and `blockApps` (a boolean, default true).
+- `POST /api/sessions` accepts `routineId` (a string, optional) and `blockApps` (a boolean, default true). When a `focusMode` is also sent, the mode decides blocking and `blockApps` is ignored (see `focus-modes.md`).
 - Session records now include `routineId` (a string or null) and `blockApps`.
 
 ### Settings
