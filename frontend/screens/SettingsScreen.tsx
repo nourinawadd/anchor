@@ -279,6 +279,13 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
           />
         </SettingsSection>
 
+        {/* Development builds only: Strict mode lock detection test. */}
+        {__DEV__ && (
+          <SettingsSection label="DEVELOPER">
+            <SettingsRow label="Lock detection test" onPress={() => nav.navigate('PresenceTest')} />
+          </SettingsSection>
+        )}
+
         {/* 5. Sign out / delete */}
         <SettingsSection>
           <SettingsRow label="Sign out" labelStyle={s.signOut} onPress={nav.requestSignOut} chevron={false} />

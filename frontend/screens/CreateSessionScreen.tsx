@@ -11,7 +11,7 @@ import SectionLabel from '../components/SectionLabel';
 import WheelPicker from '../components/WheelPicker';
 import { colors, spacing, radii, fontSize, ui } from '../constants/theme';
 import { apiFetch } from '../api/client';
-import { hSelection, hLight, hMedium } from '../utils/haptics';
+import { hSelection, hLight, hMedium, hWarning } from '../utils/haptics';
 import { isPadDevice, useResponsive } from '../utils/responsive';
 import { SessionCategory } from '../store/user';
 import type { BreakPlan } from '../store/sessions';
@@ -35,7 +35,8 @@ import {
 } from 'anchor-screen-time';
 import { GlassButton } from '../components/Glass';
 import {
-  MODES, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps, type FocusMode,
+  PICKABLE_MODES, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps,
+  initialFocusMode, mediumStartIssue, type FocusMode,
 } from '../utils/focusMode';
 
 const DURATIONS = [15, 25, 30, 45, 60, 90];
@@ -188,10 +189,12 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const [odMaxMinutes,  setOdMaxMinutes]  = useState(0);
   const [unlockApps,    setUnlockApps]    = useState(false);
 
-  // Focus mode (docs/focus-modes.md): the last one picked, else Medium.
+  // Focus mode (docs/focus-modes.md): the last one picked on this device; the
+  // first time, Medium when blocked apps are set up, else Easy (initialFocusMode).
   const [focusMode, setFocusMode] = useState<FocusMode>(DEFAULT_FOCUS_MODE);
-  const focusModeHydrated = useRef(false);
+  const modePickedRef = useRef(false);   // the user tapped a mode before the default loaded
   const modeBlocks = shieldsApps(focusMode);
+  const startingRef = useRef(false);     // Start is checking Medium's setup (no double start)
 
   // Focus-Risk warning (optional; never blocks Start)
   const [riskFetch,     setRiskFetch]     = useState<RiskFetchState>({ status: 'idle' });
@@ -229,18 +232,31 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     AsyncStorage.setItem(LAST_DURATION_KEY, String(duration)).catch(() => {});
   }, [duration]);
 
-  // Restore the last focus mode picked, then persist any change.
+  // Open with the last mode picked; the first time, Medium only when blocked
+  // apps are already set up. Only a mode the user taps is saved, so the
+  // first-time default follows their Screen Time setup until they choose.
   useEffect(() => {
-    AsyncStorage.getItem(FOCUS_MODE_STORAGE_KEY)
-      .then(saved => { const m = parseFocusMode(saved); if (m) setFocusMode(m); })
-      .catch(() => {})
-      .finally(() => { focusModeHydrated.current = true; });
+    let alive = true;
+    (async () => {
+      let saved: string | null = null;
+      try { saved = await AsyncStorage.getItem(FOCUS_MODE_STORAGE_KEY); } catch { /* none */ }
+      let blockedAppsReady = false;
+      if (!parseFocusMode(saved) && screenTimeNativeReady()) {
+        try {
+          const [status, summary] = await Promise.all([getAuthorizationStatus(), getSelectionSummary()]);
+          blockedAppsReady = status === 'approved' && summaryTotal(summary) > 0;
+        } catch { /* treat as not set up */ }
+      }
+      if (alive && !modePickedRef.current) setFocusMode(initialFocusMode(saved, blockedAppsReady));
+    })();
+    return () => { alive = false; };
   }, []);
 
-  useEffect(() => {
-    if (!focusModeHydrated.current) return;
-    AsyncStorage.setItem(FOCUS_MODE_STORAGE_KEY, focusMode).catch(() => {});
-  }, [focusMode]);
+  const pickMode = (mode: FocusMode) => {
+    modePickedRef.current = true;
+    setFocusMode(mode);
+    AsyncStorage.setItem(FOCUS_MODE_STORAGE_KEY, mode).catch(() => {});
+  };
 
   useEffect(() => {
     if (!screenTimeNativeReady()) return;
@@ -509,15 +525,53 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     ...(prefill?.planBlockId ? { planBlockId: prefill.planBlockId } : {}),
   } : null;
 
-  // Blocks Start while a planned break no longer fits (e.g. the session was shortened).
-  const startTo = (screen: 'ActiveSession' | 'NFCScan') => {
-    if (!startParams) return;
+  // Medium blocks apps, so it needs Screen Time access and at least one
+  // blocked app. Reads the live state (the user may have changed it in
+  // Settings), then explains what's missing and opens the setup.
+  const mediumReady = async (): Promise<boolean> => {
+    let status = stStatus;
+    let summary = stSummary;
+    if (screenTimeNativeReady()) {
+      try {
+        [status, summary] = await Promise.all([getAuthorizationStatus(), getSelectionSummary()]);
+        setStStatus(status);
+        setStSummary(summary);
+      } catch { /* use what we have */ }
+    }
+    const issue = mediumStartIssue({
+      supported: screenTimeSupported(), status, blockedCount: summaryTotal(summary),
+    });
+    if (!issue) return true;
+    hWarning();
+    Alert.alert(
+      issue === 'NO_ACCESS' ? 'Screen Time access needed' : 'Choose apps to block',
+      issue === 'NO_ACCESS'
+        ? 'Medium blocks your chosen apps, so Anchor needs Screen Time access first. You can also pick Easy to focus without blocking.'
+        : 'Medium blocks the apps you choose. Pick at least one app, category or site first, or pick Easy to focus without blocking.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        { text: issue === 'NO_ACCESS' ? 'Allow access' : 'Choose apps', onPress: () => { configureScreenTime(); } },
+      ],
+    );
+    return false;
+  };
+
+  // Blocks Start while a planned break no longer fits (e.g. the session was
+  // shortened), or while Medium's blocked apps aren't set up.
+  const startTo = async (screen: 'ActiveSession' | 'NFCScan') => {
+    if (!startParams || startingRef.current) return;
     if (breakIssue) {
       Alert.alert('Check your breaks', breakIssue);
       return;
     }
-    hMedium();
-    nav.navigate(screen, startParams);
+    startingRef.current = true;
+    try {
+      if (focusMode === 'MEDIUM' && !(await mediumReady())) return;
+      hMedium();
+      nav.navigate(screen, startParams);
+    } finally {
+      startingRef.current = false;
+    }
   };
 
   // ✕: back to where New Session was opened from (the Dashboard if nothing is below).
@@ -714,35 +768,34 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           maxLength={100}
         />
 
-        {/* Focus mode (docs/focus-modes.md). Hard isn't built yet. */}
+        {/* Focus mode (docs/focus-modes.md). Hard isn't built yet, so it isn't offered. */}
         <SectionLabel>Focus Mode</SectionLabel>
         <View style={styles.durationRow}>
-          {MODES.map(m => {
+          {PICKABLE_MODES.map(m => {
             const active = m.key === focusMode;
             return (
               <GlassButton
                 key={m.key}
-                style={[styles.durationChip, active && styles.durationChipActive, !m.available && styles.modeChipDisabled]}
+                style={[styles.durationChip, active && styles.durationChipActive]}
                 onPress={() => {
                   const mode = parseFocusMode(m.key);
                   if (!mode) return;
                   hSelection();
-                  setFocusMode(mode);
+                  pickMode(mode);
                 }}
-                disabled={!m.available}
                 activeOpacity={0.75}
-                accessibilityLabel={m.available ? `${m.label} mode` : `${m.label} mode, coming soon`}
-                accessibilityState={{ selected: active, disabled: !m.available }}
+                accessibilityLabel={`${m.label} mode`}
+                accessibilityState={{ selected: active }}
               >
                 <Text style={[styles.durationChipText, active && styles.durationChipTextActive]}>
-                  {m.label}{m.available ? '' : ' · Soon'}
+                  {m.label}
                 </Text>
               </GlassButton>
             );
           })}
         </View>
         <Text style={styles.modeDescription}>
-          {MODES.find(m => m.key === focusMode)?.description}
+          {PICKABLE_MODES.find(m => m.key === focusMode)?.description}
         </Text>
 
         {/* Duration (non-Pomodoro) OR Preset + Total Duration (Pomodoro) */}
@@ -978,9 +1031,10 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           />
         )}
 
-        {/* Actions — with a registered tag, NFC is required to start (and end);
-            without one, the session starts and ends with no taps. iPads have no
-            NFC hardware, so they always take the no-tap path. */}
+        {/* Actions — with a registered tag, NFC is required to start; without
+            one, the session starts with no taps. Easy, Medium and Strict end
+            without the tag (docs/focus-modes.md). iPads have no NFC hardware,
+            so they always take the no-tap path. */}
         {nav.userTags.length > 0 && !isPadDevice ? (
           <GlassButton
             style={styles.nfcBtn}
@@ -1114,7 +1168,6 @@ const styles = StyleSheet.create({
   durationChipActive:     { backgroundColor: colors.ink },
   durationChipText:       { fontSize: fontSize.sm + 1, fontWeight: '600', color: colors.inkSoft },
   durationChipTextActive: { color: colors.white },
-  modeChipDisabled:       { opacity: 0.45 },
   modeDescription:        { fontSize: fontSize.sm, color: colors.muted, textAlign: 'center', marginTop: spacing.xs },
 
   toggleCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },

@@ -330,13 +330,14 @@ describe('coach turn: answer validation', () => {
     const id = await startConversation(token);
     script({
       gemini: [geminiOk('not json at all'), geminiOk(answer([{ kind: 'opinion', text: 'x' }]))],
-      openai: [openaiOk(answer([suggestion('Try one 25-minute session.')])), openaiOk(answer([suggestion('Start with one short session.')]))],
+      // 47: never part of a date, so it can't be grounded by today's date in the system prompt.
+      openai: [openaiOk(answer([suggestion('Try one 47-minute session.')])), openaiOk(answer([suggestion('Start with one short session.')]))],
     });
     const res = await send(token, id, 'tip?');
     expect(res.body.reply).toMatchObject({ status: 'ok', sections: [suggestion('Start with one short session.')] });
 
     const urls = fetchMock.mock.calls.map(([u]) => (isGemini(u) ? 'gemini' : 'openai'));
-    expect(urls).toEqual(['gemini', 'gemini', 'openai', 'openai']);   // ungrounded "25" also retried
+    expect(urls).toEqual(['gemini', 'gemini', 'openai', 'openai']);   // ungrounded "47" also retried
   });
 
   it('fails safe when every provider errors', async () => {

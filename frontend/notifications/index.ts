@@ -96,7 +96,9 @@ export async function cancelLegacyDailyNudge(): Promise<void> {
 // Anchored to the phase's wall-clock deadline so the user is alerted to a
 // break / resume / completion even with the app backgrounded. All ops are
 // serialized through a single promise chain so a rapid cancel→schedule on a
-// phase change can't race on `scheduledId`.
+// phase change can't race on `scheduledId`. It has a fixed identifier, so it
+// can also be cancelled after a relaunch (a Strict strike found at launch).
+const SESSION_ALERT_ID = 'session-phase-alert';
 let scheduledId: string | null = null;
 let opChain: Promise<void> = Promise.resolve();
 
@@ -106,10 +108,11 @@ function enqueue(fn: () => Promise<void>): Promise<void> {
 }
 
 async function clearScheduled(): Promise<void> {
-  if (scheduledId) {
+  if (scheduledId && scheduledId !== SESSION_ALERT_ID) {
     await Notifications.cancelScheduledNotificationAsync(scheduledId).catch(() => {});
-    scheduledId = null;
   }
+  await Notifications.cancelScheduledNotificationAsync(SESSION_ALERT_ID).catch(() => {});
+  scheduledId = null;
 }
 
 export function scheduleSessionAlert(date: Date, title: string, body: string): Promise<void> {
@@ -118,6 +121,7 @@ export function scheduleSessionAlert(date: Date, title: string, body: string): P
     // Skip deadlines in the past / about to pass — nothing useful to deliver.
     if (date.getTime() <= Date.now() + 500) return;
     scheduledId = await Notifications.scheduleNotificationAsync({
+      identifier: SESSION_ALERT_ID,
       content: { title, body, sound: true },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date },
     });
@@ -134,14 +138,14 @@ export function cancelSessionAlert(): Promise<void> {
 // starts (at once, or when the break the user left during ends).
 const STRICT_WARNING_ID = 'strict-away-warning';
 
-export function scheduleStrictWarning(date: Date, graceSecs: number): Promise<void> {
+export function scheduleStrictWarning(date: Date, secsLeft: number): Promise<void> {
   return enqueue(async () => {
     await Notifications.cancelScheduledNotificationAsync(STRICT_WARNING_ID).catch(() => {});
     await Notifications.scheduleNotificationAsync({
       identifier: STRICT_WARNING_ID,
       content: {
         title: 'Come back to Anchor',
-        body:  `Your Strict session ends with a strike in ${graceSecs} seconds.`,
+        body:  `Your Strict session ends with a strike in ${secsLeft} seconds.`,
         sound: true,
       },
       trigger: date.getTime() <= Date.now() + 500
