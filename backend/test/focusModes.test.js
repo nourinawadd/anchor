@@ -301,8 +301,11 @@ describe('strikes and the streak', () => {
     const s = await create(u, { focusMode: 'STRICT', startedAt: start.toISOString() });
     await end(u, s.body.id, { status: 'ABANDONED' });
 
-    const c = await create(u, { plannedDurationSec: 60, startedAt: start.toISOString() });
-    const res = await end(u, c.body.id, { status: 'COMPLETED', actualDurationSec: 60 });
+    // 25 minutes: a focus day under the 15-minute rule (docs/gamification.md).
+    const c = await create(u, { plannedDurationSec: 1500, startedAt: start.toISOString() });
+    const res = await end(u, c.body.id, {
+      status: 'COMPLETED', actualDurationSec: 1500, endedAt: new Date(start.getTime() + 1500_000).toISOString(),
+    });
     expect(res.body.session.status).toBe('COMPLETED');
     expect(res.body.streak).toBe(1);
 

@@ -6,7 +6,7 @@ vi.mock('../utils/push.js', () => ({
 }));
 
 import { sendPush } from '../utils/push.js';
-import { processUser } from '../jobs/notificationCron.js';
+import { processUser, streakAtRiskBody } from '../jobs/notificationCron.js';
 import User from '../models/User.js';
 import Session from '../models/Session.js';
 import Statistics from '../models/Statistics.js';
@@ -267,13 +267,19 @@ describe('goal-progress nudge', () => {
 });
 
 // ─── Streak-at-risk ───────────────────────────────────────────────────────────
+// The streak is replayed from sessions (services/streak), so these seed
+// completed 30-minute sessions: focus days under any release-day rule.
+
+/** A completed 30-minute session on `dateStr`. */
+const focusOn = (userId, dateStr) => makeSession(userId, dateStr, {
+  status: 'COMPLETED', plannedDurationSec: 1800, actualDurationSec: 1800,
+  startedAt: new Date(`${dateStr}T08:00:00Z`), endedAt: new Date(`${dateStr}T08:30:00Z`),
+});
 
 describe('streak-at-risk', () => {
-  it('sends at reminderHour+1 when a streak is live but no focus today', async () => {
+  it('sends at reminderHour+1 when a streak is live but today is not a focus day', async () => {
     const user = await makeUser();
-    // Yesterday had a completed session → computeStreak returns 1.
-    await makeStat(user._id, yesterday, { sessionsCompleted: 1, currentStreak: 1 });
-    // No stats for today (totalFocusMinutes defaults to 0).
+    await focusOn(user._id, yesterday);
 
     await processUser(user, nowAtHour(21)); // reminderHour(20) + 1
 
@@ -285,17 +291,16 @@ describe('streak-at-risk', () => {
 
   it('does not send when there is no streak', async () => {
     const user = await makeUser();
-    // No sessions at all → computeStreak returns 0.
 
     await processUser(user, nowAtHour(21));
 
     expect(sendPush).not.toHaveBeenCalled();
   });
 
-  it('does not send when the user already focused today', async () => {
+  it('does not send when today is already a focus day', async () => {
     const user = await makeUser();
-    await makeStat(user._id, yesterday, { sessionsCompleted: 1 });
-    await makeStat(user._id, today,     { sessionsCompleted: 1, totalFocusMinutes: 30 });
+    await focusOn(user._id, yesterday);
+    await focusOn(user._id, today);
 
     await processUser(user, nowAtHour(21));
 
@@ -304,7 +309,7 @@ describe('streak-at-risk', () => {
 
   it('does not send at the wrong hour', async () => {
     const user = await makeUser(); // reminderHour = 20, so streak hour = 21
-    await makeStat(user._id, yesterday, { sessionsCompleted: 1 });
+    await focusOn(user._id, yesterday);
 
     await processUser(user, nowAtHour(20)); // reminderHour, not reminderHour+1
 
@@ -314,7 +319,7 @@ describe('streak-at-risk', () => {
 
   it('is idempotent — does not send twice on the same day', async () => {
     const user = await makeUser();
-    await makeStat(user._id, yesterday, { sessionsCompleted: 1, currentStreak: 1 });
+    await focusOn(user._id, yesterday);
 
     await processUser(user, nowAtHour(21));
     expect(sendPush).toHaveBeenCalledOnce();
@@ -324,6 +329,34 @@ describe('streak-at-risk', () => {
     await processUser(fresh, nowAtHour(21));
 
     expect(sendPush).not.toHaveBeenCalled();
+  });
+});
+
+// The decision itself, on a streak status (services/streak/engine.js shape).
+describe('streakAtRiskBody', () => {
+  const daily  = (o = {}) => ({ mode: 'DAILY', current: 4, freezes: 0, todayIsFocusDay: false, week: { target: null, focusDays: 0, daysLeft: 3 }, ...o });
+  const weekly = (week, o = {}) => ({ mode: 'WEEKLY', current: 3, freezes: 0, todayIsFocusDay: false, ...o, week: { target: 5, ...week } });
+
+  it('Daily: only when today is not a focus day and no freeze is held', () => {
+    expect(streakAtRiskBody(daily())).toMatch(/4-day streak/);
+    expect(streakAtRiskBody(daily({ freezes: 1 }))).toBeNull();
+    expect(streakAtRiskBody(daily({ todayIsFocusDay: true }))).toBeNull();
+    expect(streakAtRiskBody(daily({ current: 0 }))).toBeNull();
+  });
+
+  it('Weekly: only when every day left in the week is needed', () => {
+    // 2 of 5 done, 3 days left (today included): all needed.
+    expect(streakAtRiskBody(weekly({ focusDays: 2, daysLeft: 3 }))).toMatch(/3-week streak.*every day left/);
+    // 4 of 5 done, today is the last day: needed today.
+    expect(streakAtRiskBody(weekly({ focusDays: 4, daysLeft: 1 }))).toMatch(/focus today/);
+    // Slack: 2 needed, 4 days left.
+    expect(streakAtRiskBody(weekly({ focusDays: 3, daysLeft: 4 }))).toBeNull();
+    // Target already reached this week.
+    expect(streakAtRiskBody(weekly({ focusDays: 5, daysLeft: 2 }))).toBeNull();
+    // Already out of reach: no nagging.
+    expect(streakAtRiskBody(weekly({ focusDays: 0, daysLeft: 2 }))).toBeNull();
+    // Freezes don't matter in Weekly mode.
+    expect(streakAtRiskBody(weekly({ focusDays: 2, daysLeft: 3 }, { freezes: 2 }))).not.toBeNull();
   });
 });
 

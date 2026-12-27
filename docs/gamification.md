@@ -198,6 +198,33 @@ The spec above doesn't settle these points, and the code needs an answer for eac
 - **Streak-at-risk notification:** keep the existing one and add no new ones.
     - Daily: send it only when today isn't a focus day yet and the user has no freeze.
     - Weekly: send it only when every day left in the week is needed to reach the target.
+- **Release day** is 28 December 2026 (`STREAK_RELEASE_DATE`). Focus days before it don't count toward earning a freeze.
+- **The 15-minute minimum** with the 60-second tolerance: a completed session counts when its focus time is 14 minutes or more.
+- **Daily → Weekly recount** counts back only through weeks that overlap the current daily run, so weeks before a missed day that broke the daily streak aren't added back.
+- **Freezes in Weekly mode** are kept: shown, not earned or used, and they work again after switching back to Daily. Switching to Daily starts the count toward the next freeze from 0.
+- **A target-only change** in Weekly mode keeps the weeks already counted. In Daily mode the target changes nothing until Weekly is chosen.
+- **The preview** assumes the user keeps having a focus day every day until the change starts.
+
+#### Backend API
+
+The streak is worked out from session history (`backend/services/streak/`). Wherever it's returned, `focusStreak` has:
+
+| Field | Meaning |
+| --- | --- |
+| `current`, `unit` | The streak, in `days` or `weeks` |
+| `mode`, `weeklyTarget` | The rule in effect today |
+| `longest`, `longestDays`, `longestWeeks` | Longest in the current unit, and in each unit. Never lowered |
+| `freezes`, `maxFreezes` | Freezes held (max 2) |
+| `freezeUsesUnseen` | `[{ date, streak }]`: freezes used in the live streak that the app hasn't marked seen. Empty when the streak is 0 |
+| `todayIsFocusDay`, `week` | Today's state, and `{ start, end, focusDays, target, daysLeft }` for this week |
+| `pendingChange` | `{ mode, weeklyTarget, startsOn }` for a change waiting for Saturday, or `null` |
+
+- `PATCH /api/sessions/:id/end` returns `streak` (number, as before), `focusStreak` and `streakExtended` (this session made the streak go up).
+- `GET /api/analytics/summary` keeps `currentStreak` and `longestStreak` and adds `focusStreak`. `DELETE /api/sessions` keeps `streak` and `longestStreak` and adds `focusStreak`. `DELETE /api/sessions/:id` adds `focusStreak`.
+- `GET /api/streak` returns `focusStreak`.
+- `GET /api/streak/preview?mode=&weeklyTarget=` returns `{ change, startsOn, current, unit, mode, weeklyTarget }`. `change` is `NEW`, `REPLACED`, `CANCELLED` or `NONE`.
+- `POST /api/streak/freeze-notes/seen` (body `{ through? }`) marks the freeze notes seen and returns `focusStreak`.
+- `PATCH /api/user/settings` accepts `streakMode` (`DAILY`/`WEEKLY`) and `weeklyTarget` (1–7). `settings` holds the latest choice. `streakRuleHistory` holds the dated rules, each with `effectiveFrom`, a Saturday.
 
 ### Temptations Resisted
 

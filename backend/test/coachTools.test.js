@@ -4,7 +4,6 @@ import { describe, it, expect } from 'vitest';
 import mongoose from 'mongoose';
 import Session from '../models/Session.js';
 import FocusLog from '../models/FocusLog.js';
-import Statistics from '../models/Statistics.js';
 import { executeTool, toolContextFor, TOOLS, TOOL_NAMES, MAX_RANGE_DAYS } from '../services/coach/tools.js';
 import { userTodayStr, shiftDateStr, localDayStartUtc } from '../utils/datetime.js';
 
@@ -84,12 +83,13 @@ describe('coach tools — scoped to the authenticated user', () => {
     expect(r.hours.map(h => h.hour)).toEqual([9]);
   });
 
-  it('getStreak reads only the caller\'s statistics', async () => {
-    await Statistics.create({ userId: userA._id, date: new Date(), dateStr: yesterday, sessionsCompleted: 1, longestStreak: 3 });
-    for (let i = 1; i <= 5; i++) {
-      await Statistics.create({ userId: userB._id, date: new Date(), dateStr: shiftDateStr(today, -i), sessionsCompleted: 2, longestStreak: 9 });
-    }
-    expect(await run('getStreak', {})).toEqual({ currentStreakDays: 1, longestStreakDays: 3 });
+  it('getStreak reads only the caller\'s sessions', async () => {
+    await seedSession(userA, { dateStr: yesterday, minutes: 30 });
+    for (let i = 1; i <= 5; i++) await seedSession(userB, { dateStr: shiftDateStr(today, -i), minutes: 30 });
+    expect(await run('getStreak', {})).toMatchObject({
+      mode: 'DAILY', unit: 'days', currentStreak: 1, longestStreak: 1, longestStreakDays: 1,
+      longestStreakWeeks: 0, freezesHeld: 0, weeklyTarget: null, todayIsFocusDay: false, pendingModeChange: null,
+    });
   });
 
   it('getDistractionStats counts only the caller\'s events, even for a log pointing at their session', async () => {
@@ -183,7 +183,7 @@ describe('coach tools — missing data', () => {
     expect(await run('getSessionsByRange', range)).toMatchObject({ totalSessions: 0, sessions: [] });
     expect(await run('getDailyAggregates', range)).toMatchObject({ daysWithSessions: 0, totalFocusMinutes: 0, days: [] });
     expect(await run('getHourlyAverages', range)).toMatchObject({ completedSessions: 0, hours: [] });
-    expect(await run('getStreak', {})).toEqual({ currentStreakDays: 0, longestStreakDays: 0 });
+    expect(await run('getStreak', {})).toMatchObject({ currentStreak: 0, longestStreak: 0, freezesHeld: 0 });
     expect(await run('getDistractionStats', range)).toMatchObject({
       sessionsInRange: 0, totalDistractions: 0, avgDistractionsPerSession: null, topApps: [],
     });

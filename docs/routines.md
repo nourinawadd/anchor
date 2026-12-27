@@ -13,7 +13,7 @@ This page covers the backend: `backend/models/Routine.js`, `backend/models/Routi
 | Adherence stats | **Backend** (`GET /api/routines/stats`) |
 | Reminders at the scheduled time (Start / Snooze 10 min / Skip today) | **App**: local notifications scheduled from `GET /api/routines/occurrences`. There is no server cron for routines. |
 | Snooze | **App only** (re-schedules a local notification) |
-| Streak | Unchanged: a completed routine session is a normal completed session |
+| Streak | Unchanged: a completed routine session is a normal completed session (it counts under the usual Focus Streak rules, `gamification.md` §1) |
 
 ## Decisions
 

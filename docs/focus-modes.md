@@ -31,7 +31,7 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 ## Strikes
 - A session with a strike gets a **focus score of 0**.
 - It **doesn't count toward the streak**.
-- A strike **doesn't break the streak by itself**: the streak still only needs one completed session on each day, and today stays open until it ends.
+- A strike **doesn't break the streak by itself**: the streak only needs a focus day (one completed session of 15 minutes or more, see `gamification.md` §1), and today stays open until it ends.
 - A strike's score of 0 **never lowers an average**: daily focus score, the analytics average, AI insights, AI suggestions, the AI coach and Study Planner hour scores all use completed sessions only, and a strike session is never completed.
 
 ## Scoring (all sessions, with or without a mode)
@@ -65,12 +65,14 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 - A strike session is stored as **`ABANDONED`** (no new status), with `focusScore: 0`, `strike: true` and `strikeReason`.
 - Easy, Medium and no-mode sessions keep the usual rules: ABANDONED gets score `null` and no strike; COMPLETED gets the normal score.
 
-The `/end` response adds the distraction split:
+The `/end` response adds the distraction split (and, since the Focus Streak, `focusStreak` and `streakExtended`; see `gamification.md`):
 
 ```json
 {
   "session": { "...": "...", "focusMode": "STRICT", "strike": true, "strikeReason": "LEFT_APP", "focusScore": 0 },
   "streak": 3,
+  "focusStreak": { "current": 3, "unit": "days", "...": "..." },
+  "streakExtended": false,
   "distractionCount": 4,
   "blockedAppAttempts": 3,
   "detectedDistractions": 1

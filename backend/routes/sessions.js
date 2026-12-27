@@ -14,6 +14,8 @@ import { resolveRoutineLink } from '../services/routines/routineService.js';
 import { linkPredictionToSession } from '../services/focusRisk/service.js';
 import { sendPush } from '../utils/push.js';
 import { resolveTimezone, isValidTimezone, localDayOf, diffDays, userTodayStr } from '../utils/datetime.js';
+import { getStreakStatus, streakAfterSessionEnd } from '../services/streak/index.js';
+import { FOCUS_TOLERANCE_SEC } from '../constants/streak.js';
 import {
   FOCUS_EVENT, CLIENT_LOGGABLE_EVENTS, normalizeEventMetadata,
 } from '../constants/focusEvents.js';
@@ -33,7 +35,8 @@ router.use(auth);
 
 // Client and server clocks can disagree slightly when endedAt is server-filled;
 // allow this much slack before clamping reported focus time to wall-clock time.
-const CLOCK_SKEW_TOLERANCE_SEC = 60;
+// Same 60 s the Focus Streak allows on its 15-minute minimum.
+const CLOCK_SKEW_TOLERANCE_SEC = FOCUS_TOLERANCE_SEC;
 const MAX_PLANNED_SEC = 480 * 60;
 
 /**
@@ -122,15 +125,19 @@ function validateBlockedApps(arr) {
 }
 
 /**
- * After any session mutation: rebuild the affected day's metrics, recompute the
- * streak efficiently (Statistics.computeStreak), and persist it. Statistics is
- * never mutated directly.
+ * After any session mutation: rebuild the affected day's metrics, replay the
+ * Focus Streak from the session history (services/streak), and copy it onto
+ * the day's Statistics doc. Statistics is never mutated directly.
+ * With `endedSession`, also says whether that session extended the streak.
+ * Returns { status, extended }.
  */
-async function syncStats(userId, dateStr, tz) {
-  await Statistics.rebuildForDay(userId, dateStr, tz);
-  const { current, longest } = await Statistics.computeStreak(userId, tz);
-  await Statistics.setStreak(userId, dateStr, current, longest);
-  return { streak: current, longestStreak: longest };
+async function syncStats(user, dateStr, tz, endedSession = null) {
+  await Statistics.rebuildForDay(user._id, dateStr, tz);
+  const { status, extended } = endedSession
+    ? await streakAfterSessionEnd(user, endedSession)
+    : { status: await getStreakStatus(user), extended: false };
+  await Statistics.setStreak(user._id, dateStr, status.current, status.longest);
+  return { status, extended };
 }
 
 // ─── GET /api/sessions ────────────────────────────────────────────────────────
@@ -421,7 +428,7 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   );
   const prevMinutes = prevStat?.totalFocusMinutes ?? 0;
 
-  const streakData = await syncStats(req.user._id, updated.dateStr, tz);
+  const streak = await syncStats(req.user, updated.dateStr, tz, updated);
 
   // Goal-achieved push — fires once when the session that crosses the daily goal completes.
   if (
@@ -453,7 +460,12 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
 
   res.json({
     session: Session.toFrontendRecord(updated, tz),
-    streak:  streakData.streak,
+    // Current streak (number, kept for older app builds), the full Focus
+    // Streak (unit, longest, freezes, unseen freeze uses…), and whether this
+    // session extended it.
+    streak:          streak.status.current,
+    focusStreak:     streak.status,
+    streakExtended:  streak.extended,
     // Total of both kinds (unchanged), plus the split.
     distractionCount,
     blockedAppAttempts:   counts.appBlocked,
@@ -667,12 +679,14 @@ router.delete('/', asyncHandler(async (req, res) => {
   const tz = resolveTimezone(req.user);
   const days = [...new Set(sessions.map(s => s.dateStr).filter(Boolean))];
   for (const day of days) await Statistics.rebuildForDay(userId, day, tz);
-  const { current, longest } = await Statistics.computeStreak(userId, tz);
-  await Statistics.setStreak(userId, userTodayStr(tz), current, longest);
+  const status = await getStreakStatus(req.user);
+  await Statistics.setStreak(userId, userTodayStr(tz), status.current, status.longest);
 
   invalidateSuggestion(userId);
 
-  res.json({ deleted: sessions.length, streak: current, longestStreak: longest });
+  res.json({
+    deleted: sessions.length, streak: status.current, longestStreak: status.longest, focusStreak: status,
+  });
 }));
 
 // ─── DELETE /api/sessions/:id ─────────────────────────────────────────────────
@@ -684,11 +698,11 @@ router.delete('/:id', asyncHandler(async (req, res) => {
 
   await FocusLog.deleteMany({ sessionId: session._id });
   const tz = resolveTimezone(req.user);
-  await syncStats(req.user._id, session.dateStr, tz);
+  const { status } = await syncStats(req.user, session.dateStr, tz);
 
   invalidateSuggestion(req.user._id);
 
-  res.json({ deleted: true });
+  res.json({ deleted: true, focusStreak: status });
 }));
 
 export default router;

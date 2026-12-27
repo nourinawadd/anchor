@@ -5,8 +5,8 @@ import { userTodayStr, shiftDateStr } from '../utils/datetime.js';
 
 const app = createApp();
 
-// Dates anchored to the server's default-tz (UTC) "today", matching how
-// computeStreaks walks back day-by-day.
+// Dates anchored to the server's default-tz (UTC) "today", the zone the
+// streak is worked out in for these users.
 const today = userTodayStr('UTC');
 const day = (n) => shiftDateStr(today, -n); // n days ago, YYYY-MM-DD
 
@@ -86,28 +86,24 @@ describe('streaks', () => {
     expect(summary.body.currentStreak).toBe(1);
   });
 
-  // LIMITATION (characterization): computeStreaks always counts back from the
-  // *real* current date, so backfilling past-dated sessions never reconstructs
-  // a historical streak, and longestStreak only ever captures a run that
-  // included the actual "today" when it was recorded. In normal day-by-day use
-  // (a session completed each real day) this is correct; bulk/retroactive
-  // imports are not credited.
-  it('does not reconstruct streaks from backdated sessions', async () => {
+  // The streak is replayed from the whole session history, so past-dated
+  // sessions (sent late from offline) count where they belong.
+  it('credits backdated sessions to their own days', async () => {
     const token = await makeUser();
-    // "today" is empty, so completing past days yields streak 0 each time.
+    // Nothing yesterday or today, so a run 2–4 days ago isn't the current streak.
     const peak = await sessionOn(token, day(2));
     expect(peak.streak).toBe(0);
     await sessionOn(token, day(3));
     await sessionOn(token, day(4));
 
-    // Completing today walks back, but the day(1) gap stops it at 1.
+    // Today starts a new run: the day(1) gap broke the old one.
     const todayEnd = await sessionOn(token, day(0));
     expect(todayEnd.streak).toBe(1);
 
     const summary = await authGet(token, '/api/analytics/summary?period=week');
     expect(summary.body.currentStreak).toBe(1);
-    // The 4/3/2-days-ago run was never live "today", so it isn't counted.
-    expect(summary.body.longestStreak).toBe(1);
+    // …but the 4/3/2-days-ago run is the longest streak.
+    expect(summary.body.longestStreak).toBe(3);
   });
 });
 

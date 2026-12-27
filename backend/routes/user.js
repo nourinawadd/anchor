@@ -28,6 +28,8 @@ import {
   requireObjectId, requireInt, requireEnum, requireBool, badRequest,
 } from '../middleware/validate.js';
 import { isValidTimezone } from '../utils/datetime.js';
+import { streakRuleUpdate } from '../services/streak/index.js';
+import { readStreakMode, readWeeklyTarget } from './streak.js';
 
 const router = express.Router();
 
@@ -73,8 +75,17 @@ router.get('/me', asyncHandler(async (req, res) => {
 
 // ─── PATCH /api/user/settings ─────────────────────────────────────────────────
 // Body: any subset of the settings sub-document fields.
+// streakMode (DAILY|WEEKLY) / weeklyTarget (1–7): the Focus Streak goal mode.
+// The change starts next Saturday and is kept in User.streakRuleHistory; a
+// second change before then replaces it, changing back cancels it (see
+// services/streak). GET /api/streak/preview shows the effect first.
 router.patch('/settings', asyncHandler(async (req, res) => {
   const updates = {};
+  const streakChoice = {};
+  if (req.body.streakMode !== undefined)   streakChoice.mode = readStreakMode(req.body.streakMode);
+  if (req.body.weeklyTarget !== undefined) streakChoice.weeklyTarget = readWeeklyTarget(req.body.weeklyTarget);
+  if (Object.keys(streakChoice).length) Object.assign(updates, streakRuleUpdate(req.user, streakChoice).set);
+
   for (const [key, validate] of Object.entries(SETTING_VALIDATORS)) {
     if (req.body[key] !== undefined) updates[`settings.${key}`] = validate(req.body[key]);
   }
