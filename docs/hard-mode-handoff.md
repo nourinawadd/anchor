@@ -31,16 +31,22 @@ Two commits: `79f312f` (steps 0–2) and `8ff834c` (step 3). Tests at `8ff834c`:
 5. **Android:** hide Hard for now. The Android app will be built after these features.
 
 ## To do
-### Step 4: native iOS (needs a Mac with Xcode, or EAS; can't be built on Windows)
-Today `modules/anchor-screen-time` applies and removes the shield from the main app only. There are no app extensions and no App Group.
-- **App Group** shared by the app and the extensions (attempt count, session end time, selection).
-- **DeviceActivity schedule** for each Hard session, plus a **DeviceActivityMonitor extension** whose `intervalDidEnd` removes the shield. Apps then stay blocked until the planned end even if Anchor is killed, or after a strike.
-- **ShieldConfiguration extension:** the shield text "Attempt N of 3", read from the App Group.
-- **ShieldAction extension:** a button tap records an attempt (time) in the App Group. It doesn't call the API.
-- **Expo config plugin** for the extension targets (for example `@bacons/apple-targets`), then a new EAS build.
-- **Apple:** each extension needs the Family Controls entitlement. The distribution entitlement must be requested from Apple for every new bundle ID, so request it early.
+### Step 4: native iOS (code written, never compiled or run)
+Written on Windows, so it still needs an EAS build and an iPhone. How it works: `focus-modes.md`, "Hard lock (native)".
+- **Before the build, in the Apple Developer account:** App Groups and Family Controls (Distribution) must be switched on (Identifiers → the App ID → Capabilities) for `dev.gradproject.anchor`, `dev.gradproject.anchor.shieldconfig`, `dev.gradproject.anchor.shieldaction` and `dev.gradproject.anchor.activitymonitor`. Our `development` profile needs it too, not only TestFlight: it uses `distribution: internal`, which signs with an ad hoc (distribution) profile. Apple already shows it as Assigned for `shieldconfig`; check the others under Capability Requests.
+- **Build:** `npx eas-cli@latest build -p ios --profile development` from `frontend/`, run interactively so EAS can create the new bundle IDs, the App Group and the profiles.
+- **Nothing calls the lock yet.** Step 5 does. Check on the phone then: the shield text updates after each tap, and the apps unblock at the planned end with Anchor killed.
 
 ### Step 5: app (frontend)
+- **Lock calls** (`modules/anchor-screen-time/src/index.ts`; offer Hard only when `isHardLockReady()`):
+  - Start and resume: `beginAttempts(key, 3)`, then `startHardLock(key, plannedEndMs)`. Use a key that's the same after a resume.
+  - A break that unlocks apps: `openHardLock(breakEndMs, plannedEndMs)`, with the end including the break. When focus resumes: `startHardLock` again with the new end.
+  - Tag end or completed: `endHardLock()` and `endAttempts()`. After a strike: neither.
+  - `ERR_LOCK_ACTIVE`: an earlier Hard session's apps are still blocked, so a new one can't start yet.
+  - The lock must end less than 23 hours away.
+  - Don't also call `applyShield()` for Hard: `clearShield()` doesn't lift the Hard lock.
+  - Medium: `beginAttempts(key, null)`, and `endAttempts()` at the end.
+  - Keep how many attempts were already sent, so a relaunch doesn't send them twice.
 - `utils/focusMode.ts`:
   - Add `HARD` to the types and the picker. Hide it without a registered tag, without NFC, and on Android.
   - `shieldsApps`: Hard shields apps.
