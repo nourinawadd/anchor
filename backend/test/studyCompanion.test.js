@@ -440,3 +440,67 @@ describe('learning memory', () => {
     expect(await MaterialChunk.countDocuments({})).toBe(0);
   });
 });
+
+// ─── Photo of a question ─────────────────────────────────────────────────────
+describe('photo questions', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+  const isOcr = (url, opts) => String(url).includes(':generateContent') && JSON.parse(opts.body).contents?.[0]?.parts?.some(p => p.inline_data);
+  const ocrCalls = () => fetchMock.mock.calls.filter(([url, o]) => isOcr(url, o));
+  function photoReads(text) {
+    const base = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (url, opts) => (isOcr(url, opts) ? geminiOk({ pages: [{ page: 1, text }] }) : base(url, opts)));
+  }
+  const askPhoto = (token, chatId, { image = PNG, message } = {}) => {
+    const r = authed('post', `/api/study/chats/${chatId}/photo-messages`, token).attach('image', image, 'question.png');
+    return message === undefined ? r : r.field('message', message);
+  };
+
+  it('reads the question from the photo and answers it from the notes', async () => {
+    const { token, course } = await readyCourse();
+    const chat = await newChat(token, course.id);
+    photoReads('Q3. What does a left join keep?');
+    answerReplies = [{ notFound: false, answer: 'A left join keeps every row of the left table [S1].', citations: [1] }];
+
+    const r = await askPhoto(token, chat.id, { message: 'Explain this simply' });
+    expect(r.status).toBe(201);
+    expect(r.body.photoText).toBe('Q3. What does a left join keep?');
+    expect(r.body.reply).toMatchObject({ status: 'answered' });
+    expect(r.body.reply.citations[0]).toMatchObject({ page: 3 });
+    // The model saw both the student's note and the photo text.
+    const sent = JSON.parse(answerCalls()[0][1].body).contents.at(-1).parts[0].text;
+    expect(sent).toContain('Explain this simply');
+    expect(sent).toContain('What does a left join keep?');
+
+    const saved = await StudyChat.findById(chat.id);
+    expect(saved.messages[0].content).toBe('Explain this simply\n\n📷 Q3. What does a left join keep?');
+    expect(saved.title).toMatch(/left join/);
+  });
+
+  it('says so when the photo has no readable text', async () => {
+    const { token, course } = await readyCourse();
+    const chat = await newChat(token, course.id);
+    photoReads('');
+    const r = await askPhoto(token, chat.id);
+    expect(r.status).toBe(422);
+    expect(r.body.code).toBe('PHOTO_UNREADABLE');
+    expect((await StudyChat.findById(chat.id)).messages).toHaveLength(0);
+  });
+
+  it('accepts photos only, and only in your own chat', async () => {
+    const { token, course } = await readyCourse();
+    const chat = await newChat(token, course.id);
+    const other = await makeUser();
+    expect((await askPhoto(token, chat.id, { image: makePdf(['not a photo']) })).status).toBe(400);
+    expect((await askPhoto(other.token, chat.id)).status).toBe(404);
+    expect(ocrCalls()).toHaveLength(0);   // nothing was read for a refused request
+  });
+
+  it('is unavailable without a Gemini key', async () => {
+    const { token, course } = await readyCourse();
+    const chat = await newChat(token, course.id);
+    delete process.env.GEMINI_API_KEY;
+    const r = await askPhoto(token, chat.id);
+    expect(r.status).toBe(503);
+    expect(r.body.code).toBe('OCR_UNAVAILABLE');
+  });
+});

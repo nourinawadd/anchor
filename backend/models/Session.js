@@ -114,6 +114,16 @@ const SessionSchema = new mongoose.Schema({
   // ABANDONED with focusScore 0, so it never counts toward streaks or averages.
   strike:       { type: Boolean, default: false },
   strikeReason: { type: String, enum: [...STRIKE_REASONS, null], default: null },
+  // AI recap shown on "Session complete" (services/sessions/recap.js). Written
+  // once after the session ends; not part of toFrontendRecord.
+  aiRecap: {
+    type: new mongoose.Schema({
+      text:        { type: String, maxlength: 300 },
+      source:      { type: String, enum: ['llm', 'fallback'] },
+      generatedAt: { type: Date },
+    }, { _id: false }),
+    default: null,
+  },
 }, {
   timestamps: true,
 });

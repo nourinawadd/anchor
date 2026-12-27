@@ -1091,6 +1091,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       // Always set, so a previous session's strike can't carry over.
       strike:        strike ? '1' : '',
       strikeReason:  strike?.reason ?? '',
+      // AI recap needs the ended session on the server ('' = offline, no recap).
+      endedSessionId: serverAnswered && sessionIdRef.current ? sessionIdRef.current : '',
     });
     if (isStrict) endBackgroundTask();
   };

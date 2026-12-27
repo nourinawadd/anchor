@@ -17,6 +17,7 @@ import {
 } from '../services/study/materialService.js';
 import { searchCourse } from '../services/study/search.js';
 import { answerQuestion } from '../services/study/answer.js';
+import { ocrPages, isOcrAvailable } from '../services/study/ocr.js';
 import { generateStudySet, MIN_ITEMS, MAX_ITEMS } from '../services/study/quiz.js';
 import { recordQuizResult } from '../services/memory/memoryService.js';
 import StudyChat, { MAX_CHATS_PER_COURSE, MAX_MESSAGES_PER_CHAT } from '../models/StudyChat.js';
@@ -258,7 +259,50 @@ router.post('/chats/:chatId/messages', aiLimiter, asyncHandler(async (req, res) 
   const body = onlyKeys(req.body, ['message']);
   const question = requireString(body.message, { min: 1, max: 1000, field: 'message' }).trim();
   if (!question) throw badRequest('message must not be empty');
+  return askInChat(req, res, id, { question, shown: question });
+}));
 
+// POST /chats/:id/photo-messages  multipart: "image" (JPEG/PNG/WebP) + optional
+// "message" ("explain step 2"). The photo of a textbook question is read with
+// Gemini (the image is never stored), then answered from the notes like a
+// typed question. 422 PHOTO_UNREADABLE when no text was found.
+export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+export const MAX_PHOTO_TEXT = 1500;
+export const MAX_PHOTO_NOTE = 300;
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_PHOTO_BYTES, files: 1, fields: 1, fieldSize: 4 * MAX_PHOTO_NOTE },
+});
+
+router.post('/chats/:chatId/photo-messages', aiLimiter, (req, res, next) => {
+  photoUpload.single('image')(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ message: `Photo is too large (max ${MAX_PHOTO_BYTES / 1024 / 1024} MB).` });
+    return res.status(400).json({ message: 'Upload one photo in the "image" field, plus an optional "message".' });
+  });
+}, asyncHandler(async (req, res) => {
+  const id = requireObjectId(req.params.chatId, { field: 'chat id' });
+  if (!req.file) throw badRequest('Upload one photo in the "image" field.');
+  const mimeType = sniffMimeType(req.file.buffer);
+  if (!mimeType || !mimeType.startsWith('image/')) throw badRequest('Only JPEG, PNG and WebP photos are supported.');
+  const note = req.body?.message === undefined ? '' : requireString(req.body.message, { max: MAX_PHOTO_NOTE, field: 'message' }).trim();
+
+  // Check the chat before spending an AI call on reading the photo.
+  const chat = await StudyChat.findOne({ _id: id, userId: req.user._id }, { _id: 1 });
+  if (!chat) return chatNotFound(res);
+  if (!isOcrAvailable()) return res.status(503).json({ message: 'Reading photos is not available right now.', code: 'OCR_UNAVAILABLE' });
+
+  const pages = await ocrPages({ buffer: req.file.buffer, mimeType, pages: [1], userId: req.user._id, log: req.log });
+  const photoText = (pages.get(1) ?? '').trim().slice(0, MAX_PHOTO_TEXT);
+  if (!photoText) {
+    return res.status(422).json({ message: "Couldn't read any text in this photo. Try a sharper, closer photo.", code: 'PHOTO_UNREADABLE' });
+  }
+  const question = note ? `${note}\n\nQuestion from the photo:\n${photoText}` : photoText;
+  return askInChat(req, res, id, { question, shown: note ? `${note}\n\n📷 ${photoText}` : `📷 ${photoText}`, extra: { photoText } });
+}));
+
+/** Answer `question` in a chat and save both messages. `shown` is the user message saved in the chat. */
+async function askInChat(req, res, id, { question, shown, extra = {} }) {
   const chat = await StudyChat.findOne({ _id: id, userId: req.user._id });
   if (!chat) return chatNotFound(res);
   if (chat.messages.length + 2 > MAX_MESSAGES_PER_CHAT)
@@ -273,17 +317,17 @@ router.post('/chats/:chatId/messages', aiLimiter, asyncHandler(async (req, res) 
   });
   const now = new Date();
   const update = { $push: { messages: { $each: [
-    { role: 'user', content: question, createdAt: now },
+    { role: 'user', content: shown, createdAt: now },
     { role: 'assistant', content: answer.text, status: answer.status, source: answer.source, citations: answer.citations, createdAt: new Date(now.getTime() + 1) },
   ] } } };
-  if (chat.messages.length === 0 && chat.title === 'New chat') update.$set = { title: titleFrom(question) };
+  if (chat.messages.length === 0 && chat.title === 'New chat') update.$set = { title: titleFrom(extra.photoText ?? question) };
   const saved = await StudyChat.findOneAndUpdate(
     { _id: chat._id, userId: req.user._id, [`messages.${MAX_MESSAGES_PER_CHAT - 2}`]: { $exists: false } },
     update, { returnDocument: 'after' },
   );
   if (!saved) return res.status(409).json({ message: 'This chat is full. Start a new one.' });
-  res.status(201).json({ reply: StudyChat.messageRecord(saved.messages[saved.messages.length - 1]), cached: answer.source === 'cache' });
-}));
+  res.status(201).json({ reply: StudyChat.messageRecord(saved.messages[saved.messages.length - 1]), cached: answer.source === 'cache', ...extra });
+}
 
 router.put('/chats/:chatId/messages/:messageId/feedback', asyncHandler(async (req, res) => {
   const id = requireObjectId(req.params.chatId, { field: 'chat id' });

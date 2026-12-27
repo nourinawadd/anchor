@@ -29,6 +29,7 @@ import { runCoachTurn } from '../coach/coachService.js';
 import { parseStudyRequest } from '../planner/ai.js';
 import { getActivePlan, replanSuggested, blockEndsAt } from '../planner/planService.js';
 import { resolveTimezone, userTodayStr, shiftDateStr, diffDays } from '../../utils/datetime.js';
+import { suggestNextSession } from '../sessions/nextSession.js';
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const dayLabel = (dateStr, today) => {
@@ -76,7 +77,53 @@ export async function planStatus(user) {
   return { kind: 'plan_status', text, upcoming: upcoming.map(b => ({ id: String(b._id), dateStr: b.dateStr, startMinute: b.startMinute, durationMinutes: b.durationMinutes, taskTitle: titles[String(b.taskId)] ?? null })), actions };
 }
 
+const SUGGEST_RE = /\b(what should i (?:study|work on|focus on)|what to study|suggest (?:a |my )?(?:next )?(?:study |focus )?session)\b/i;
+
+/** "What should I study now?" → the smart next-session suggestion (code picks, AI says why). */
+export async function sessionSuggestion(user, log) {
+  const s = await suggestNextSession(user, { log });
+  if (!s) {
+    return { kind: 'plan_status', text: 'Add a subject first, then I can suggest your next focus session.', actions: [] };
+  }
+  const time = s.startAt === 'now' ? 'now' : `at ${s.startAt}`;
+  return {
+    kind: 'session_suggestion',
+    text: `${s.title} · ${s.minutes} min · ${time}. ${s.text}`,
+    suggestion: pickSuggestionFields(s),
+    actions: [{ type: 'START_SESSION', categoryId: s.categoryId, minutes: s.minutes, title: s.title, planBlockId: s.planBlockId, routineId: s.routineId }],
+  };
+}
+
+/** The suggestion fields the app needs (also used by GET /api/ai/next-session). */
+export function pickSuggestionFields(s) {
+  const keys = ['kind', 'categoryId', 'categoryName', 'title', 'minutes', 'startAt', 'goodTimeNow', 'bestTime', 'planBlockId', 'routineId', 'taskId', 'courseId', 'topic', 'text'];
+  return Object.fromEntries(keys.map(k => [k, s[k] ?? null]));
+}
+
+/**
+ * Drafts already in the calendar: an OPEN task with the same deadline and
+ * kind, and the same subject (or no subject on either side). They are not
+ * offered again, so "mark it" twice doesn't add the quiz twice.
+ */
+export async function splitDuplicates(userId, drafts) {
+  if (!drafts.length) return { fresh: [], duplicates: [] };
+  const open = await StudyTask.find(
+    { userId, status: 'OPEN', deadline: { $in: [...new Set(drafts.map(d => d.deadline))] } },
+    { title: 1, deadline: 1, kind: 1, categoryId: 1 },
+  ).lean();
+  const fresh = [];
+  const duplicates = [];
+  for (const d of drafts) {
+    const same = open.find(t => t.deadline === d.deadline && t.kind === d.kind
+      && (!d.categoryId || !t.categoryId || t.categoryId === d.categoryId));
+    if (same) duplicates.push({ ...d, existingTaskId: String(same._id), existingTitle: same.title });
+    else fresh.push(d);
+  }
+  return { fresh, duplicates };
+}
+
 export async function plannerAgent({ user, message, log }) {
+  if (SUGGEST_RE.test(message)) return { agent: 'planner', status: 'ok', ...(await sessionSuggestion(user, log)) };
   if (STATUS_RE.test(message)) return { agent: 'planner', status: 'ok', ...(await planStatus(user)) };
 
   const tz = resolveTimezone(user);
@@ -92,12 +139,21 @@ export async function plannerAgent({ user, message, log }) {
     // Nothing new to add — answer with the plan instead, plus any questions.
     return { agent: 'planner', status: 'ok', ...(await planStatus(user)), questions: parsed.questions };
   }
+  const { fresh, duplicates } = await splitDuplicates(user._id, parsed.tasks);
+  const today = userTodayStr(tz);
+  const already = duplicates.length
+    ? `${duplicates.map(d => `${d.existingTitle} (${dayLabel(d.deadline, today)})`).join(', ')} ${duplicates.length === 1 ? 'is' : 'are'} already in your calendar.`
+    : '';
+  if (!fresh.length) {
+    return { agent: 'planner', status: 'ok', kind: 'plan_status', text: already, alreadyAdded: duplicates, questions: parsed.questions, actions: [{ type: 'OPEN_PLAN' }] };
+  }
   return {
     agent: 'planner', status: 'ok', kind: 'review_tasks',
-    text: `I found ${parsed.tasks.length} ${parsed.tasks.length === 1 ? 'task' : 'tasks'}. Check ${parsed.tasks.length === 1 ? 'it' : 'them'}, then I'll build your plan.`,
-    tasks: parsed.tasks,
+    text: `I found ${fresh.length} ${fresh.length === 1 ? 'task' : 'tasks'}. Check ${fresh.length === 1 ? 'it' : 'them'}, then I'll build your plan.${already ? ` ${already}` : ''}`,
+    tasks: fresh,
+    ...(duplicates.length ? { alreadyAdded: duplicates } : {}),
     questions: parsed.questions,
-    actions: [{ type: 'REVIEW_TASKS', tasks: parsed.tasks }],
+    actions: [{ type: 'REVIEW_TASKS', tasks: fresh }],
   };
 }
 

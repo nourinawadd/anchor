@@ -6,6 +6,7 @@ import { apiFetch } from './client';
 import type { CoachSection } from './coach';
 import type { DraftTask } from './planner';
 import type { Citation } from './study';
+import type { NextSession } from './sessionAI';
 
 export type AssistantAgent = 'focus' | 'planner' | 'study';
 
@@ -23,6 +24,8 @@ export type AssistantPart =
   | { agent: 'focus'; status: 'ok'; sections: CoachSection[]; dataGaps: string[] }
   | { agent: 'planner'; status: 'ok'; kind: 'review_tasks'; text: string; tasks: DraftTask[]; questions?: string[] }
   | { agent: 'planner'; status: 'ok'; kind: 'plan_status'; text: string; questions?: string[]; upcoming?: UpcomingBlock[] }
+  // "What should I study now?" — the server's pick + one sentence why (see api/sessionAI.ts).
+  | { agent: 'planner'; status: 'ok'; kind: 'session_suggestion'; text: string; suggestion: Omit<NextSession, 'source'>; questions?: string[] }
   | StudyAnswerPart
   | { agent: 'study'; status: 'ok'; kind: 'quiz_suggestion'; courseId: string; courseName: string; text: string }
   | {
@@ -42,7 +45,9 @@ export type AssistantAction =
   | { type: 'OPEN_PLAN' } | { type: 'REPLAN' } | { type: 'START_PLAN' }
   | { type: 'OPEN_STUDY' }
   | { type: 'OPEN_COURSE'; courseId: string }
-  | { type: 'START_QUIZ'; courseId: string; topic: string | null };
+  | { type: 'START_QUIZ'; courseId: string; topic: string | null }
+  // Prefills Create Session; nothing starts until the student taps Start there.
+  | { type: 'START_SESSION'; categoryId: string; minutes: number; title: string; planBlockId: string | null; routineId: string | null };
 
 export type AssistantReply = {
   route: { agents: AssistantAgent[]; source: 'rules' | 'llm' | 'fallback' | string };

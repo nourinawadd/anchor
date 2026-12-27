@@ -162,6 +162,22 @@ export function sendMessage(chatId: string, message: string, token: string | nul
   return apiFetch(`/study/chats/${chatId}/messages`, token, json('POST', { message }));
 }
 
+/**
+ * Ask about a photo of a question (JPEG, PNG, WebP, ≤ 8 MB) with an optional
+ * note ("explain step 2"). The server reads the text, then answers from the notes.
+ * 422 PHOTO_UNREADABLE = no text found, 503 OCR_UNAVAILABLE, 413 = too large.
+ */
+export function sendPhotoMessage(chatId: string, photo: UploadFile, note: string, token: string | null = null): Promise<{ reply: ChatMessage; cached: boolean; photoText: string }> {
+  const form = new FormData();
+  form.append('image', {
+    uri:  photo.uri,
+    name: photo.name ?? 'question.jpg',
+    type: photo.mimeType ?? 'image/jpeg',
+  } as any);   // React Native's FormData file shape
+  if (note.trim()) form.append('message', note.trim());
+  return apiFetch(`/study/chats/${chatId}/photo-messages`, token, { method: 'POST', body: form });
+}
+
 export function rateMessage(chatId: string, messageId: string, rating: Rating, token: string | null = null): Promise<{ id: string; feedback: Rating }> {
   return apiFetch(`/study/chats/${chatId}/messages/${messageId}/feedback`, token, json('PUT', { rating }));
 }

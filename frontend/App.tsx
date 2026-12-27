@@ -695,6 +695,7 @@ export default function App() {
           focusMode:       s.focusMode ?? '',
           strike:          res.session.strike ? '1' : '',
           strikeReason:    res.session.strike ? (res.session.strikeReason ?? '') : '',
+          endedSessionId:  s.id,
         });
         return 'summary';
       }

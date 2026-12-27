@@ -15,6 +15,7 @@ import { addDays, shortDay, clock12 } from '../utils/dates';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
 import GoogleBadge from '../components/GoogleBadge';
 import { GlassButton, Glass } from '../components/Glass';
+import { getNextSession, type NextSession } from '../api/sessionAI';
 
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
 const DEADLINE_DAYS = 14;   // how far ahead "next deadline" looks
@@ -67,6 +68,25 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   // A finished session can complete a block, so refresh when one is added.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav.token, sessions.length]);
+
+  // ── Smart next-session suggestion (server picks subject, length, time) ──────
+  const [next, setNext] = useState<NextSession | null>(null);
+  useEffect(() => {
+    if (!nav.token) return;
+    getNextSession(nav.token).then(r => setNext(r.suggestion)).catch(() => setNext(null));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav.token, sessions.length]);
+
+  const startNext = (s: NextSession) => {
+    hMedium();
+    nav.navigate('CreateSession', {
+      categoryId: s.categoryId,
+      customName: s.title,
+      minutes:    String(s.minutes),
+      ...(s.planBlockId ? { planBlockId: s.planBlockId } : { prefillFrom: 'suggestion' }),
+      ...(s.startAt !== 'now' ? { planTime: clock12(s.startAt) } : {}),
+    });
+  };
 
   const startBlock = (b: PlanBlock) => {
     hLight();
@@ -228,6 +248,26 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
       </Card>
 
 
+      {/* ── AI: what to focus on next ─────────────────────────────────────── */}
+      {next && (
+        <Card style={styles.mb14} padding={18}>
+          <SectionLabel noTopMargin>Suggested next</SectionLabel>
+          <View style={styles.nextRow}>
+            <View style={[styles.rowDot, { backgroundColor: courseColor(next.categoryId, categories) }]} />
+            <Text style={styles.nextTitle} numberOfLines={1}>{next.title}</Text>
+          </View>
+          <Text style={styles.rowMeta}>
+            {next.minutes} min · {next.startAt === 'now' ? 'now' : clock12(next.startAt)}
+            {next.categoryName && next.categoryName !== next.title ? ` · ${next.categoryName}` : ''}
+          </Text>
+          <Text style={styles.nextWhy}>{next.text}</Text>
+          <GlassButton style={[styles.rowStart, styles.nextStart]} onPress={() => startNext(next)} accessibilityLabel={`Start ${next.title}`}>
+            <Ionicons name="play" size={10} color={ui.color.onDark} />
+            <Text style={styles.rowStartText}>Start</Text>
+          </GlassButton>
+        </Card>
+      )}
+
       {/* ── Start CTA ─────────────────────────────────────────────────────── */}
       <GlassButton style={styles.startBtn} activeOpacity={0.8} onPress={() => { hMedium(); nav.navigate('CreateSession'); }}>
         <Text style={styles.startBtnText}>Start Focus Session</Text>
@@ -291,6 +331,10 @@ const styles = StyleSheet.create({
   pillText:     { fontSize: 11, fontWeight: '700' },
   openCal:      { alignSelf: 'flex-end', marginTop: spacing.md, paddingVertical: 4 },
   openCalText:  { fontSize: fontSize.sm, fontWeight: '600', color: colors.ink },
+  nextRow:   { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm, marginTop: spacing.xs },
+  nextTitle: { ...ui.type.itemTitle, color: ui.color.ink, flexShrink: 1 },
+  nextWhy:   { fontSize: fontSize.sm, color: colors.ink, marginTop: spacing.sm, lineHeight: 20 },
+  nextStart: { alignSelf: 'flex-start', marginTop: spacing.md },
   startBtn: { backgroundColor: colors.ink, borderRadius: radii.md, paddingVertical: 18, alignItems: 'center', marginTop: 4 },
   startBtnText: { color: colors.white, fontSize: fontSize.lg - 1, fontWeight: '600' },
 });

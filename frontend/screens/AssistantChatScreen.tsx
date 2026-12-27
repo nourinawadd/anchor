@@ -117,6 +117,14 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
       case 'OPEN_PLAN':  nav.navigate('Planner'); return;
       case 'START_PLAN': nav.navigate('PlanInput'); return;
       case 'OPEN_STUDY': nav.navigate('Subjects'); return;
+      case 'START_SESSION':
+        nav.navigate('CreateSession', {
+          categoryId: a.categoryId,
+          customName: a.title,
+          minutes:    String(a.minutes),
+          ...(a.planBlockId ? { planBlockId: a.planBlockId } : { prefillFrom: 'suggestion' }),
+        });
+        return;
     }
     setActing(key);
     try {
@@ -157,7 +165,8 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
         return p?.courseName ? `Open ${p.courseName}` : 'Open course';
       }
       case 'START_QUIZ': return a.topic ? `Quiz me on “${a.topic}”` : 'Start a quiz';
-      default:           return null;   // REVIEW_TASKS has its own card
+      case 'START_SESSION': return `Start ${a.minutes}-min session`;
+      default:          return null;   // REVIEW_TASKS has its own card
     }
   };
 
