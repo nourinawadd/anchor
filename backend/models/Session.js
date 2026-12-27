@@ -114,6 +114,9 @@ const SessionSchema = new mongoose.Schema({
   // ABANDONED with focusScore 0, so it never counts toward streaks or averages.
   strike:       { type: Boolean, default: false },
   strikeReason: { type: String, enum: [...STRIKE_REASONS, null], default: null },
+  // Blocked-app attempts, counted by the server at /end (Hard: the count the
+  // strike rule used). null = not ended, no blocking, or ended before this existed.
+  blockedAttempts: { type: Number, default: null },
   // NFC tag the session was started with: only a tag registered to the user
   // is kept (utils/nfc.js). null = started without a tag, or with one that
   // isn't theirs (that start is logged as NFC_REJECTED).
@@ -203,6 +206,7 @@ SessionSchema.statics.toFrontendRecord = function (doc, tz = 'UTC') {
     focusMode:    doc.focusMode ?? null,
     strike:       Boolean(doc.strike),
     strikeReason: doc.strikeReason ?? null,
+    blockedAttempts: doc.blockedAttempts ?? null,
   };
 };
 

@@ -103,6 +103,32 @@ describe('POST /api/sessions/:id/log — Hard attempts', () => {
     ]);
   });
 
+  it('an attempt sent twice with the same time counts once', async () => {
+    const u = await makeUser();
+    const { body: s } = await create(u);
+    const timestamp = new Date(Date.now() - 60_000).toISOString();
+    for (let i = 0; i < 3; i++) {
+      const res = await attempt(u, s.id, { timestamp });
+      expect(res.status).toBe(201);
+      expect(res.body.hardAttempts.attempts).toBe(1);
+    }
+    const later = await attempt(u, s.id, { timestamp: new Date(Date.now() - 30_000).toISOString() });
+    expect(later.body.hardAttempts.attempts).toBe(2);
+  });
+
+  it('the attempt count is kept on the session record', async () => {
+    const u = await makeUser();
+    const { body: s } = await create(u);
+    expect(s.blockedAttempts).toBe(null);
+    for (let i = 0; i < 3; i++) await attempt(u, s.id);
+    await end(u, s.id, { status: 'ABANDONED' });
+    const { body: easy } = await create(u, { focusMode: 'EASY' });
+    await end(u, easy.id, { status: 'ABANDONED' });
+    const list = (await request(app).get('/api/sessions').set(bearer(u.token))).body;
+    expect(list.find(x => x.id === s.id).blockedAttempts).toBe(3);
+    expect(list.find(x => x.id === easy.id).blockedAttempts).toBe(null);   // blocks nothing
+  });
+
   it('DISTRACTION events are not attempts, and other modes get no attempt info', async () => {
     const u = await makeUser();
     const { body: hard } = await create(u);

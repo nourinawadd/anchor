@@ -472,6 +472,7 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
         focusScore,
         strike,
         strikeReason,
+        blockedAttempts: session.blockApps === false ? null : (hardAttempts ?? counts.appBlocked),
         endedAt: endTime,
       },
     },
@@ -587,7 +588,12 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
   const ts  = parseInstant(req.body.timestamp, 'timestamp');
   const timestamp = ts && ts >= session.startedAt && ts <= now ? ts : now;
 
-  const log = await FocusLog.create({
+  // An attempt sent again (the reply was lost, or the app was closed) is the
+  // same attempt, not a new one: in Hard a duplicate could give a strike.
+  const resent = event === FOCUS_EVENT.APP_BLOCKED && timestamp === ts
+    ? await FocusLog.findOne({ sessionId: session._id, event, timestamp })
+    : null;
+  const log = resent ?? await FocusLog.create({
     sessionId: session._id,
     userId:    req.user._id,
     event,
