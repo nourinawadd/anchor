@@ -35,34 +35,24 @@ Two commits: `79f312f` (steps 0–2) and `8ff834c` (step 3). Tests at `8ff834c`:
 Written on Windows, so it still needs an EAS build and an iPhone. How it works: `focus-modes.md`, "Hard lock (native)".
 - **Before the build, in the Apple Developer account:** App Groups and Family Controls (Distribution) must be switched on (Identifiers → the App ID → Capabilities) for `dev.gradproject.anchor`, `dev.gradproject.anchor.shieldconfig`, `dev.gradproject.anchor.shieldaction` and `dev.gradproject.anchor.activitymonitor`. Our `development` profile needs it too, not only TestFlight: it uses `distribution: internal`, which signs with an ad hoc (distribution) profile. Apple already shows it as Assigned for `shieldconfig`; check the others under Capability Requests.
 - **Build:** `npx eas-cli@latest build -p ios --profile development` from `frontend/`, run interactively so EAS can create the new bundle IDs, the App Group and the profiles.
-- **Nothing calls the lock yet.** Step 5 does. Check on the phone then: the shield text updates after each tap, and the apps unblock at the planned end with Anchor killed.
 
-### Step 5: app (frontend)
-- **Lock calls** (`modules/anchor-screen-time/src/index.ts`; offer Hard only when `isHardLockReady()`):
-  - Start and resume: `beginAttempts(key, 3)`, then `startHardLock(key, plannedEndMs)`. Use a key that's the same after a resume.
-  - A break that unlocks apps: `openHardLock(breakEndMs, plannedEndMs)`, with the end including the break. When focus resumes: `startHardLock` again with the new end.
-  - Tag end or completed: `endHardLock()` and `endAttempts()`. After a strike: neither.
-  - `ERR_LOCK_ACTIVE`: an earlier Hard session's apps are still blocked, so a new one can't start yet.
-  - The lock must end less than 23 hours away.
-  - Don't also call `applyShield()` for Hard: `clearShield()` doesn't lift the Hard lock.
-  - Medium: `beginAttempts(key, null)`, and `endAttempts()` at the end.
-  - Keep how many attempts were already sent, so a relaunch doesn't send them twice.
-- `utils/focusMode.ts`:
-  - Add `HARD` to the types and the picker. Hide it without a registered tag, without NFC, and on Android.
-  - `shieldsApps`: Hard shields apps.
-  - `tagNeededToStop`: Hard needs the tag to stop early.
-  - `strikeMessage`: add `TOO_MANY_ATTEMPTS`.
-  - `localStrike`: handle Hard.
-- **Attempt sync:** send the App Group's attempts as `APP_BLOCKED` logs (with their times). At `limitReached`, end the session (`endReason: 'TOO_MANY_ATTEMPTS'`, no tag needed) and keep the shield until the planned end.
-- **Stopping early:** only with a tag scan. Never queue a Hard early end without a tag: `utils/pendingEnds.ts` drops a request the server refused (403).
-- **Screens:** the summary, History and the result screen show the Hard mode label, the attempt count and the strike text. Turn on `blockedAttemptsSupported()` once the shield extension reports attempts (Medium gets "Blocked attempts" then too).
+### Step 5: app (code written, not run on a phone)
+Details are in `focus-modes.md`, "In the app" and "Hard lock (native)". Backend and frontend tests cover the rules; the screens and the lock need an iPhone.
+- **Hard is in the picker,** starts and ends sessions, syncs attempts, and shows them on the session, result and History screens. Medium shows "Blocked attempts" too.
+- **Changed since step 4:** the lock takes the whole plan in one call (`setHardLock`), so Pomodoro breaks open in the background and taps during them don't count.
+- **Added to the backend:** an attempt sent twice with the same time counts once, and each session keeps `blockedAttempts`. Deploy the backend before testing the app.
 
 ### Step 6: QA
 - Add a Hard section to `frontend/TESTING.md`:
   - The 3rd attempt gives a strike, and the apps stay blocked until the planned end.
   - Ending with the tag works; ending without it is refused.
   - Killing the app mid-session keeps the apps blocked.
-  - Breaks that unlock apps don't count attempts.
+  - Breaks that unlock apps don't count attempts. Check a Pomodoro break with Anchor in the background.
+  - The shield text updates after each tap ("Attempt 2 of 3").
+  - With Anchor killed, the apps unblock at the planned end.
+  - Pausing during a break blocks the apps again.
+  - Offline: 3 attempts, then the timer runs out. The strike is sent once online.
+  - After a strike, Hard can't start again until the apps unblock. Other modes can.
 - Then a TestFlight build.
 
 ## Known gaps (not in this work)

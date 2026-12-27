@@ -4,7 +4,7 @@ The user picks a **focus mode** when creating a session. The mode decides whethe
 
 Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tests: `backend/test/focusModes.test.js`.
 
-**Status:** Easy, Medium and Strict are built in the backend and the iOS app (see [In the app](#in-the-app)). Hard is built in the backend only: the app doesn't offer it yet, because it needs new Screen Time extensions (see [Hard](#hard)).
+**Status:** all four modes are built in the backend and the iOS app (see [In the app](#in-the-app)). Hard hasn't run on an iPhone yet: it needs a new EAS build.
 
 ## Modes
 
@@ -13,7 +13,7 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 | **Easy** | No | Allowed | Allowed, no strike | Built |
 | **Medium** | Yes | Allowed | Allowed, no strike | Built |
 | **Strict** | No | More than 10 s is a **strike** | **Strike** | Built |
-| **Hard** | Yes, until the planned end | n/a (apps stay blocked) | Only with the NFC tag | Backend built, not in the app yet |
+| **Hard** | Yes, until the planned end | n/a (apps stay blocked) | Only with the NFC tag | Built, not tested on a phone |
 
 ### Strict
 - There are no blocked apps, but the user must stay on the session screen.
@@ -23,7 +23,7 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 - Ending the session early is also a strike.
 
 ### Hard
-- Needs at least one **NFC tag registered** to the user, else the start is refused. The app will hide Hard without a tag, without NFC, and on Android.
+- Needs at least one **NFC tag registered** to the user, else the start is refused. The app hides Hard without a tag, without NFC, and on Android.
 - Apps stay blocked until the **planned end**.
 - Only the user's own **NFC tag** can end the session early. That early end is not a strike: like Medium, the session is `ABANDONED` with no score and no streak. There is no emergency end without the tag.
 - **An attempt** is one tap on the button of the blocked-app shield ("Attempt 2 of 3"). The app logs each one as `APP_BLOCKED`.
@@ -33,17 +33,22 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 - The attempt count comes from the app, so a modified app could hide attempts (accepted, the same limit as Strict's "left the app").
 
 #### Hard lock (native)
-Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `frontend/targets`. They share state through the App Group `group.dev.gradproject.anchor`. The app doesn't use it yet.
+Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `frontend/targets`. They share state through the App Group `group.dev.gradproject.anchor`.
 
 | Extension | Does |
 |---|---|
-| `activity-monitor` | Blocks the apps again after a break and unblocks them at the planned end, even if Anchor is closed. |
+| `activity-monitor` | Unblocks the apps for a break, blocks them again after it, and unblocks them at the planned end, even if Anchor is closed. |
 | `shield-config` | The shield's text: "Attempt 2 of 3", or "Strike" after the last one. |
 | `shield-action` | Saves each tap on the button as an attempt, with its time. |
 
+- **The app sends the whole plan** (`hardLockPlan` in `utils/hardLock.ts`: the end and the breaks) at every phase change, break and pause.
+  - Pomodoro breaks are known in advance, so they open and close with Anchor in the background. Up to 8 are scheduled at a time.
+  - A Custom Break opens the lock when it starts in Anchor. A planned one that falls due in the background starts when the user opens Anchor, as in Medium.
+  - Pausing during a break blocks the apps again: a paused break never ends.
+- **If the lock can't be set,** the session uses the normal shield (Medium's) instead.
 - **Its own shield.** The Hard lock uses a separate `ManagedSettingsStore`, so `clearShield()` (Medium, launch cleanup, sign-out) never lifts it.
 - **One rule for every callback.** `AnchorShieldState.reconcile()` makes the shield match the saved lock. iOS can wake the monitor late, twice, or because a schedule was replaced, so every callback just calls it.
-- **Schedules start at the moment that matters.** iOS rejects intervals under 15 minutes, so the interval starts at the planned end (or the break's end) and lasts 16 minutes. Its end is a second chance if the start was missed.
+- **Schedules start at the moment that matters.** iOS rejects intervals under 15 minutes, so the interval starts at the planned end (or a break's start or end) and lasts 16 minutes. Its end is a second chance if the start was missed.
 - **If the monitor never runs,** opening Anchor or tapping the shield's button after the end unblocks the apps.
 - **The selection is copied when the lock starts,** so changing the blocked apps mid-session doesn't weaken it.
 - `AnchorShieldState.swift` exists four times and must stay identical (`utils/shieldState.test.ts`).
@@ -120,6 +125,8 @@ For a Hard session, the reply to an `APP_BLOCKED` log adds the count so far:
 { "...": "the log", "hardAttempts": { "attempts": 2, "maxAttempts": 3, "attemptsLeft": 1, "limitReached": false } }
 ```
 
+An `APP_BLOCKED` sent again with the same `timestamp` is the same attempt: it isn't counted twice (every mode).
+
 When `limitReached` is true, the app ends the session (`/end` gives the strike, no tag needed) and keeps the apps blocked until the planned end.
 
 ### Session records
@@ -130,6 +137,7 @@ Every session record (create, list, end, breaks) has:
 | `focusMode` | `'EASY' \| 'MEDIUM' \| 'STRICT' \| 'HARD' \| null` | `null` for sessions without a mode |
 | `strike` | boolean | `false` unless the server gave a strike |
 | `strikeReason` | `'LEFT_APP' \| 'ENDED_EARLY' \| 'TOO_MANY_ATTEMPTS' \| null` | Set only with a strike |
+| `blockedAttempts` | number or `null` | Counted at `/end`. `null` when not ended, nothing was blocked, or the session is older |
 
 No migration is needed: older rows read as `focusMode: null, strike: false, strikeReason: null`.
 
@@ -139,28 +147,37 @@ The AI coach's `getSessionsByRange` tool returns the same three fields, so it do
 Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested by `utils/focusMode.test.ts` and `utils/presence.test.ts`), `utils/pendingEnds.ts` (offline ends), `screens/CreateSessionScreen.tsx`, `screens/ActiveSessionScreen.tsx`, `App.tsx` (`reconcileOrphans`) and the native module `modules/anchor-app-presence`. Manual checks: `frontend/TESTING.md` §12.
 
 ### Picking a mode
-- New Session has a **Focus Mode** row: Easy, Medium and Strict. Hard isn't shown until it's built.
+- New Session has a **Focus Mode** row: Easy, Medium, Strict and Hard. Hard shows only with a registered tag, on a phone with NFC, in a build with the shield extensions (`hardAvailable`).
 - The default is the last mode the user picked on this device (AsyncStorage `anchor.focusMode`). The first time, it's **Medium** when blocked apps are already set up (Screen Time access plus at least one app, category or site), otherwise **Easy**. Only a mode the user taps is saved (`initialFocusMode` in `utils/focusMode.ts`).
-- **Medium needs its setup:** Start (and Start with NFC) checks Screen Time access and that at least one app, category or site is selected. If either is missing, an alert explains it and opens the Screen Time setup instead of starting (`mediumStartIssue`). Where Screen Time doesn't exist (not iOS), Medium isn't held back.
-- The Screen Time card and "Unlock blocked apps during breaks" only show for Medium. Other modes send `unlockAppsDuringBreak: false`.
-- The app sends `focusMode` and `blockApps` (true for Medium only).
+- **Hard** also needs the server to start, and can't start while an earlier Hard strike still blocks the apps.
+- **Medium and Hard need their setup:** Start (and Start with NFC) checks Screen Time access and that at least one app, category or site is selected. If either is missing, an alert explains it and opens the Screen Time setup instead of starting (`mediumStartIssue`). Where Screen Time doesn't exist (not iOS), Medium isn't held back.
+- The Screen Time card and "Unlock blocked apps during breaks" only show for Medium and Hard. Other modes send `unlockAppsDuringBreak: false`.
+- The app sends `focusMode` and `blockApps` (true for Medium and Hard).
 
 ### During a session
-- Only Medium applies the Screen Time shield. A session with no mode (resumed from before Focus Modes) is still shielded, as before.
+- Medium applies the Screen Time shield, and Hard its own lock (see [Hard lock](#hard-lock-native)). A session with no mode (resumed from before Focus Modes) is still shielded, as before.
 - The top label shows the mode ("STRICT MODE"). In Easy and Strict the status reads "Focusing", not "Locked".
-- The blocked-apps card and the blocked-attempts row show only when apps are shielded (Medium, or a session with no mode).
+- The blocked-apps card and the blocked-attempts row show only when apps are shielded (Medium, Hard, or a session with no mode). Hard shows "1 of 3".
 
 ### Stopping
 - **Easy and Medium:** Stop asks "End Session?" and ends the session. No NFC tag is needed, even with one registered.
 - **Strict:** Stop before the end shows the strike warning (below), then ends. No NFC tag is needed.
+- **Hard:** Stop before the end needs the tag scan. If the server refuses the end (403), the session keeps running.
 - **Timer finished:** in every mode, Stop opens "Session Complete! / View Summary" with no tag.
 - **No mode** (a session from before Focus Modes): unchanged. With a registered tag, Stop needs the tag scan.
-- Starting with NFC is unchanged. The tag will only be needed to stop in Hard (`tagNeededToStop` in `utils/focusMode.ts`).
+- Starting with NFC is unchanged. Only Hard needs the tag to stop early (`tagNeededToStop` in `utils/focusMode.ts`).
 
 ### Summary
 - The summary shows the mode ("STRICT MODE") above the title. Sessions with no mode show none.
-- "Blocked" and "Blocked attempts" show only for shielded sessions (Medium, or no mode).
-- The strike comes from the server's `/end` reply. When there's no reply (offline, or the session never reached the server), the app works out the same result locally (`localStrike`): a Strict session that isn't completed is a strike with score 0.
+- "Blocked" and "Blocked attempts" show only for shielded sessions (Medium, Hard, or no mode).
+- The strike comes from the server's `/end` reply. When there's no reply (offline, or the session never reached the server), the app works out the same result locally (`localStrike`): a Strict session that isn't completed is a strike with score 0, and so is a Hard one with 3 attempts.
+
+### Attempts
+Code: `utils/attemptSync.ts` and `sendAttempts` in `utils/hardLock.ts`.
+- The shield extension saves each tap. The app sends new ones as `APP_BLOCKED` with their times: when Anchor opens or comes back, and just before `/end`.
+- At the limit the app ends the Hard session with the strike as soon as it's opened. The shield already says "Strike".
+- **Offline:** unsent attempts are kept with the queued end and sent before it, so a strike isn't lost.
+- **Anchor was closed past the end:** the next launch sends the attempts first, then ends the session.
 
 ### Strict
 - **Minimise** (the chevron) is hidden, except during a Pomodoro or Custom Break. If the user browsed Anchor during a break, the session screen comes back when focus resumes.
