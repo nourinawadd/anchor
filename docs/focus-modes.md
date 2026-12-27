@@ -4,7 +4,7 @@ The user picks a **focus mode** when creating a session. The mode decides whethe
 
 Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tests: `backend/test/focusModes.test.js`.
 
-**Status:** the backend and the iOS app are built (see [In the app](#in-the-app)). Hard is not built.
+**Status:** Easy, Medium and Strict are built in the backend and the iOS app (see [In the app](#in-the-app)). Hard is built in the backend only: the app doesn't offer it yet, because it needs new Screen Time extensions (see [Hard](#hard)).
 
 ## Modes
 
@@ -13,7 +13,7 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 | **Easy** | No | Allowed | Allowed, no strike | Built |
 | **Medium** | Yes | Allowed | Allowed, no strike | Built |
 | **Strict** | No | More than 10 s is a **strike** | **Strike** | Built |
-| **Hard** | Yes, until the planned end | n/a (apps stay blocked) | Only with the NFC tag | **Not built yet** |
+| **Hard** | Yes, until the planned end | n/a (apps stay blocked) | Only with the NFC tag | Backend built, not in the app yet |
 
 ### Strict
 - There are no blocked apps, but the user must stay on the session screen.
@@ -22,11 +22,15 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 - **Leaving during a break is allowed** (Pomodoro breaks and Custom Breaks).
 - Ending the session early is also a strike.
 
-### Hard (not built yet)
+### Hard
+- Needs at least one **NFC tag registered** to the user, else the start is refused. The app will hide Hard without a tag, without NFC, and on Android.
 - Apps stay blocked until the **planned end**.
-- Only the **NFC tag** can end the session early.
-- The **3rd attempt** to open a blocked app is a strike.
-- The API refuses `HARD` today (see below).
+- Only the user's own **NFC tag** can end the session early. That early end is not a strike: like Medium, the session is `ABANDONED` with no score and no streak. There is no emergency end without the tag.
+- **An attempt** is one tap on the button of the blocked-app shield ("Attempt 2 of 3"). The app logs each one as `APP_BLOCKED`.
+- The **3rd attempt** fails the session with a strike (`TOO_MANY_ATTEMPTS`). **The apps stay blocked until the planned end.**
+- Attempts during a Custom Break that unlocks apps don't count. In a break that keeps apps blocked, they do. Pomodoro breaks always unlock apps.
+- Attempts below the limit cost nothing: they don't lower the score.
+- The attempt count comes from the app, so a modified app could hide attempts (accepted, the same limit as Strict's "left the app").
 
 ## Strikes
 - A session with a strike gets a **focus score of 0**.
@@ -43,17 +47,17 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 ## Backend contract
 
 ### Create: `POST /api/sessions`
-`focusMode` is optional: `EASY`, `MEDIUM` or `STRICT`.
+`focusMode` is optional: `EASY`, `MEDIUM`, `STRICT` or `HARD`.
 
 - **Not sent (or `null`):** for older app versions. The session is saved with `focusMode: null`, and behaviour stays exactly as before: `blockApps` is taken from the request (default `true`), and a session never gets a strike.
-- **`HARD`:** 400, `"Hard mode is not available yet. Choose EASY, MEDIUM or STRICT."`
-- **Anything else:** 400, `"focusMode must be one of: EASY, MEDIUM, STRICT"`. Values are upper case.
-- **The mode decides blocking:** `blockApps` is `true` for `MEDIUM` only. A `blockApps` sent with a mode is ignored.
+- **`HARD` with no NFC tag registered to the user:** 400, `"Hard mode needs an NFC tag. Register one in Settings first."`
+- **Anything else:** 400, `"focusMode must be one of: EASY, MEDIUM, STRICT, HARD"`. Values are upper case.
+- **The mode decides blocking:** `blockApps` is `true` for `MEDIUM` and `HARD`. A `blockApps` sent with a mode is ignored.
 
 ### End: `PATCH /api/sessions/:id/end`
-**The server decides strikes, not the app.** Only `STRICT` sessions can get one.
+**The server decides strikes, not the app.** Only `STRICT` and `HARD` sessions can get one.
 
-`endReason` is optional: `LEFT_APP` or `ENDED_EARLY`. It is only used for Strict sessions and ignored otherwise. Any other value is a 400.
+`endReason` is optional: `LEFT_APP`, `ENDED_EARLY` or `TOO_MANY_ATTEMPTS`. Only `LEFT_APP` is used, for Strict sessions; otherwise it is ignored (Strict defaults to `ENDED_EARLY`, and Hard counts attempts itself). Any other value is a 400.
 
 | Strict session ends with | Result |
 |---|---|
@@ -62,7 +66,17 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 | `status: 'COMPLETED'`, focus time more than 60 s short of planned | Strike, reason `ENDED_EARLY`. |
 
 - "Focus time" is the server-clamped `actualDurationSec` (never more than wall-clock time minus break time, plus 60 s). The 60 s is the existing clock tolerance, `CLOCK_SKEW_TOLERANCE_SEC`.
-- **The server's clock bounds the app's times.** An `endedAt` or `startedAt` more than 60 s in the future becomes the server's now (every mode). For Strict, wall-clock time is also never more than the time from when the server created the session to the `/end` request. The app creates the session the moment Start is tapped, so this costs nothing to an honest session. Without it, a backdated `startedAt` or a future `endedAt` turned an early stop into a completed session with no strike.
+- **The server's clock bounds the app's times.** An `endedAt` or `startedAt` more than 60 s in the future becomes the server's now (every mode). For Strict and Hard, wall-clock time is also never more than the time from when the server created the session to the `/end` request. The app creates the session the moment Start is tapped, so this costs nothing to an honest session. Without it, a backdated `startedAt` or a future `endedAt` turned an early stop into a completed session with no strike.
+
+| Hard session ends with | Result |
+|---|---|
+| 3 or more attempts (any status, tag or not) | Strike, reason `TOO_MANY_ATTEMPTS`. |
+| `status: 'COMPLETED'`, focus time within 60 s of planned | Completed, normal score. Attempts don't lower it. |
+| Anything earlier, with the user's own tag (`nfcTagUid`) | `ABANDONED`, no strike, score `null`. |
+| Anything earlier, without it (no tag, or one that isn't theirs) | **403** `{ code: 'HARD_NEEDS_TAG' }`. Nothing is saved; the session keeps running. |
+
+- Attempts are counted by the server from `APP_BLOCKED` logs (`FocusLog.countHardAttempts`).
+- A refused end is still an answer, so the app's offline queue drops it (`utils/pendingEnds.ts`). The app must only send a Hard early end with a scanned tag.
 - A strike session is stored as **`ABANDONED`** (no new status), with `focusScore: 0`, `strike: true` and `strikeReason`.
 - Easy, Medium and no-mode sessions keep the usual rules: ABANDONED gets score `null` and no strike; COMPLETED gets the normal score.
 
@@ -74,20 +88,31 @@ The `/end` response adds the distraction split:
   "streak": 3,
   "distractionCount": 4,
   "blockedAppAttempts": 3,
-  "detectedDistractions": 1
+  "detectedDistractions": 1,
+  "nfcVerified": null,
+  "hardAttempts": null
 }
 ```
 
-`distractionCount` is the total, unchanged in meaning.
+`distractionCount` is the total, unchanged in meaning. `nfcVerified` is `true` or `false` when a tag was sent (see `nfc.md`), else `null`. `hardAttempts` is set for Hard sessions only (below).
+
+### Attempts: `POST /api/sessions/:id/log`
+For a Hard session, the reply to an `APP_BLOCKED` log adds the count so far:
+
+```json
+{ "...": "the log", "hardAttempts": { "attempts": 2, "maxAttempts": 3, "attemptsLeft": 1, "limitReached": false } }
+```
+
+When `limitReached` is true, the app ends the session (`/end` gives the strike, no tag needed) and keeps the apps blocked until the planned end.
 
 ### Session records
 Every session record (create, list, end, breaks) has:
 
 | Field | Type | Notes |
 |---|---|---|
-| `focusMode` | `'EASY' \| 'MEDIUM' \| 'STRICT' \| null` | `null` for sessions without a mode |
+| `focusMode` | `'EASY' \| 'MEDIUM' \| 'STRICT' \| 'HARD' \| null` | `null` for sessions without a mode |
 | `strike` | boolean | `false` unless the server gave a strike |
-| `strikeReason` | `'LEFT_APP' \| 'ENDED_EARLY' \| null` | Set only with a strike |
+| `strikeReason` | `'LEFT_APP' \| 'ENDED_EARLY' \| 'TOO_MANY_ATTEMPTS' \| null` | Set only with a strike |
 
 No migration is needed: older rows read as `focusMode: null, strike: false, strikeReason: null`.
 

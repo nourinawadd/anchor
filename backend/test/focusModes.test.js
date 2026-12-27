@@ -103,11 +103,11 @@ describe('POST /api/sessions — focusMode', () => {
     expect((await create(u, { focusMode: 'MEDIUM', blockApps: false })).body.blockApps).toBe(true);
   });
 
-  it('refuses HARD with a clear message', async () => {
+  it('refuses HARD without a registered NFC tag (see hardMode.test.js)', async () => {
     const u = await makeUser();
     const res = await create(u, { focusMode: 'HARD' });
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/Hard mode is not available yet/);
+    expect(res.body.message).toMatch(/Hard mode needs an NFC tag/);
     expect(await Session.countDocuments()).toBe(0);
   });
 
@@ -272,8 +272,8 @@ describe('PATCH /api/sessions/:id/end — no strike outside Strict', () => {
 
 describe('decideStrike', () => {
   const base = { focusMode: 'STRICT', requestedStatus: 'COMPLETED', endReason: null, actualSec: 1500, plannedSec: 1500 };
-  it('only Strict can strike', () => {
-    for (const focusMode of [null, undefined, 'EASY', 'MEDIUM'])
+  it('only Strict can strike here (Hard is decideHardEnd)', () => {
+    for (const focusMode of [null, undefined, 'EASY', 'MEDIUM', 'HARD'])
       expect(decideStrike({ ...base, focusMode, requestedStatus: 'ABANDONED', actualSec: 0 })).toEqual({ strike: false, reason: null });
   });
   it('decides the reason', () => {
@@ -281,6 +281,9 @@ describe('decideStrike', () => {
     expect(decideStrike({ ...base, requestedStatus: 'ABANDONED' })).toEqual({ strike: true, reason: 'ENDED_EARLY' });
     expect(decideStrike({ ...base, requestedStatus: 'ABANDONED', endReason: 'LEFT_APP' })).toEqual({ strike: true, reason: 'LEFT_APP' });
     expect(decideStrike({ ...base, actualSec: 1000 })).toEqual({ strike: true, reason: 'ENDED_EARLY' });
+    // A Hard-only reason sent for a Strict session is ignored.
+    expect(decideStrike({ ...base, requestedStatus: 'ABANDONED', endReason: 'TOO_MANY_ATTEMPTS' }))
+      .toEqual({ strike: true, reason: 'ENDED_EARLY' });
   });
 });
 

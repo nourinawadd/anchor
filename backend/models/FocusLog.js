@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { FOCUS_EVENT, FOCUS_EVENTS, DISTRACTION_EVENTS, EVENT_SOURCES } from '../constants/focusEvents.js';
 import { breakWindows, isDuringBreak } from '../utils/breaks.js';
 
+const OPEN_BREAK_UNTIL = new Date(8.64e15);   // latest Date: an open break's window ends at its deadline
+
 // Event semantics live in constants/focusEvents.js (and docs/step0.md).
 const FocusLogSchema = new mongoose.Schema({
   sessionId: {
@@ -62,6 +64,22 @@ FocusLogSchema.statics.countFocusDistractionsByKind = async function (session, n
     if (l.event === FOCUS_EVENT.APP_BLOCKED) appBlocked++; else detected++;
   }
   return { appBlocked, detected, total: appBlocked + detected };
+};
+
+/**
+ * Hard mode: attempts to open a blocked app (APP_BLOCKED, one per tap on the
+ * shield's button). An attempt inside a Custom Break that unlocks apps doesn't
+ * count (the app was open to use then); in a break that keeps apps blocked it
+ * still counts. Pomodoro breaks always unlock apps, so the shield isn't up to
+ * be tapped. `session` needs _id, breaks and timerConfig.breakPlan.
+ */
+FocusLogSchema.statics.countHardAttempts = async function (session) {
+  const unlocks = session.timerConfig?.breakPlan?.unlockAppsDuringBreak === true && session.breaks?.length;
+  // A break still open runs to its planned end (an attempt is never later than
+  // the request that logs it, so "now" would cut the window short).
+  const windows = unlocks ? breakWindows(session, OPEN_BREAK_UNTIL) : null;
+  const logs = await this.find({ sessionId: session._id, event: FOCUS_EVENT.APP_BLOCKED }, { timestamp: 1 });
+  return logs.filter(l => !(windows && isDuringBreak(l.timestamp, windows))).length;
 };
 
 /**
