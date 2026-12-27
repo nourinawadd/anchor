@@ -32,6 +32,23 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 - Attempts below the limit cost nothing: they don't lower the score.
 - The attempt count comes from the app, so a modified app could hide attempts (accepted, the same limit as Strict's "left the app").
 
+#### Hard lock (native)
+Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `frontend/targets`. They share state through the App Group `group.dev.gradproject.anchor`. The app doesn't use it yet.
+
+| Extension | Does |
+|---|---|
+| `activity-monitor` | Blocks the apps again after a break and unblocks them at the planned end, even if Anchor is closed. |
+| `shield-config` | The shield's text: "Attempt 2 of 3", or "Strike" after the last one. |
+| `shield-action` | Saves each tap on the button as an attempt, with its time. |
+
+- **Its own shield.** The Hard lock uses a separate `ManagedSettingsStore`, so `clearShield()` (Medium, launch cleanup, sign-out) never lifts it.
+- **One rule for every callback.** `AnchorShieldState.reconcile()` makes the shield match the saved lock. iOS can wake the monitor late, twice, or because a schedule was replaced, so every callback just calls it.
+- **Schedules start at the moment that matters.** iOS rejects intervals under 15 minutes, so the interval starts at the planned end (or the break's end) and lasts 16 minutes. Its end is a second chance if the start was missed.
+- **If the monitor never runs,** opening Anchor or tapping the shield's button after the end unblocks the apps.
+- **The selection is copied when the lock starts,** so changing the blocked apps mid-session doesn't weaken it.
+- `AnchorShieldState.swift` exists four times and must stay identical (`utils/shieldState.test.ts`).
+- **Can't be prevented:** turning off Anchor's Screen Time access or deleting Anchor lifts the block. Moving the phone's clock forward can end it early, but the server still won't complete the session.
+
 ## Strikes
 - A session with a strike gets a **focus score of 0**.
 - It **doesn't count toward the streak**.

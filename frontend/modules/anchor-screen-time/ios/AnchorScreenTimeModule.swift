@@ -1,3 +1,4 @@
+import DeviceActivity
 import ExpoModulesCore
 import FamilyControls
 import ManagedSettings
@@ -24,6 +25,36 @@ private enum SelectionStore {
     UserDefaults.standard.removeObject(forKey: kSelectionKey)
   }
 }
+
+/** Wakes the activity-monitor extension when the Hard lock changes, even if Anchor is closed. */
+@available(iOS 16.0, *)
+private enum LockSchedule {
+  static let end    = DeviceActivityName("anchor.hard.end")
+  static let relock = DeviceActivityName("anchor.hard.relock")
+
+  /// iOS rejects intervals under 15 minutes, so the interval starts at the
+  /// moment that matters instead of ending there. Hours, minutes and seconds
+  /// only (full dates are unreliable), which means `date` must be under a day
+  /// away. A start that isn't in the future would be booked for tomorrow.
+  static func wake(_ name: DeviceActivityName, at date: Date) throws {
+    let from  = max(date, Date().addingTimeInterval(5))
+    let start = Date(timeIntervalSinceReferenceDate: from.timeIntervalSinceReferenceDate.rounded(.up))
+    let parts: Set<Calendar.Component> = [.hour, .minute, .second]
+    let schedule = DeviceActivitySchedule(
+      intervalStart: Calendar.current.dateComponents(parts, from: start),
+      intervalEnd:   Calendar.current.dateComponents(parts, from: start.addingTimeInterval(16 * 60)),
+      repeats: false
+    )
+    try DeviceActivityCenter().startMonitoring(name, during: schedule)
+  }
+
+  static func stop(_ names: [DeviceActivityName]) {
+    DeviceActivityCenter().stopMonitoring(names)
+  }
+}
+
+/// Under a day, because schedules have no date (see LockSchedule.wake).
+private let kMaxLockSeconds: TimeInterval = 23 * 60 * 60
 
 @available(iOS 16.0, *)
 private final class SelectionBox: ObservableObject {
@@ -57,6 +88,11 @@ private struct PickerHost: View {
 public class AnchorScreenTimeModule: Module {
   public func definition() -> ModuleDefinition {
     Name("AnchorScreenTime")
+
+    // Lifts a Hard lock that ended while iOS failed to wake the extension.
+    OnCreate {
+      if #available(iOS 16.0, *) { AnchorShieldState.reconcile() }
+    }
 
     AsyncFunction("getAuthorizationStatus") { () -> String in
       if #available(iOS 16.0, *) {
@@ -151,11 +187,7 @@ public class AnchorScreenTimeModule: Module {
           return
         }
         let store = ManagedSettingsStore(named: ManagedSettingsStore.Name(kStoreSuffix))
-        store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
-        store.shield.applicationCategories = selection.categoryTokens.isEmpty
-          ? nil
-          : .specific(selection.categoryTokens, except: [])
-        store.shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens
+        AnchorShieldState.apply(selection, to: store)
         promise.resolve(nil)
       } else {
         promise.reject("ERR_UNSUPPORTED", "Family Controls requires iOS 16+")
@@ -165,11 +197,140 @@ public class AnchorScreenTimeModule: Module {
     AsyncFunction("clearShield") {
       if #available(iOS 16.0, *) {
         let store = ManagedSettingsStore(named: ManagedSettingsStore.Name(kStoreSuffix))
-        store.shield.applications = nil
-        store.shield.applicationCategories = nil
-        store.shield.webDomains = nil
+        AnchorShieldState.clear(store)
       }
     }
+
+    // MARK: Hard lock
+
+    // Blocks the selected apps until endsAtMs, even if Anchor is killed. Call it
+    // again with the same key to move the end or to close a break early.
+    AsyncFunction("startHardLock") { (sessionKey: String, endsAtMs: Double, promise: Promise) in
+      guard #available(iOS 16.0, *) else {
+        promise.reject("ERR_UNSUPPORTED", "Family Controls requires iOS 16+")
+        return
+      }
+      guard AuthorizationCenter.shared.authorizationStatus == .approved else {
+        promise.reject("ERR_NOT_AUTHORIZED", "Screen Time authorization not approved")
+        return
+      }
+      // Without the App Group the extensions couldn't see the lock.
+      guard FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: AnchorShieldState.appGroup) != nil else {
+        promise.reject("ERR_APP_GROUP", "The App Group is missing from this build")
+        return
+      }
+      let current = Self.activeLock()
+      if let current = current, current.sessionKey != sessionKey {
+        promise.reject("ERR_LOCK_ACTIVE", "Apps are still blocked by an earlier Hard session")
+        return
+      }
+      guard let selection = current?.selection ?? SelectionStore.load(),
+            !selection.applicationTokens.isEmpty
+              || !selection.categoryTokens.isEmpty
+              || !selection.webDomainTokens.isEmpty else {
+        promise.reject("ERR_NO_SELECTION", "No apps selected to block")
+        return
+      }
+      let lock = HardLock(
+        sessionKey: sessionKey, endsAt: Self.date(endsAtMs), openUntil: nil, selection: selection)
+      Self.setLock(lock, replacing: current, promise)
+    }
+
+    // A break that unlocks apps: they're blocked again at untilMs, even if
+    // Anchor is suspended or killed. endsAtMs is the planned end, break included.
+    AsyncFunction("openHardLock") { (untilMs: Double, endsAtMs: Double, promise: Promise) in
+      guard #available(iOS 16.0, *), let current = Self.activeLock() else {
+        promise.reject("ERR_NO_LOCK", "No Hard lock is active")
+        return
+      }
+      var lock = current
+      lock.openUntil = Self.date(untilMs)
+      lock.endsAt = Self.date(endsAtMs)
+      Self.setLock(lock, replacing: current, promise)
+    }
+
+    // The session ended with the NFC tag, or completed. Never after a strike.
+    AsyncFunction("endHardLock") {
+      if #available(iOS 16.0, *) {
+        AnchorShieldState.saveLock(nil)
+        AnchorShieldState.reconcile()
+        LockSchedule.stop([LockSchedule.end, LockSchedule.relock])
+      }
+    }
+
+    AsyncFunction("getHardLock") { () -> [String: Any]? in
+      guard #available(iOS 16.0, *), let lock = Self.activeLock() else { return nil }
+      var result: [String: Any] = [
+        "sessionKey":  lock.sessionKey,
+        "endsAtMs":    Self.ms(lock.endsAt),
+        "openUntilMs": NSNull(),
+      ]
+      if lock.isOpen(), let openUntil = lock.openUntil {
+        result["openUntilMs"] = Self.ms(openUntil)
+      }
+      return result
+    }
+
+    // MARK: Attempts
+
+    // Starts counting taps on the shield. The same key keeps the count (a resumed session).
+    AsyncFunction("beginAttempts") { (sessionKey: String, maxAttempts: Int?) in
+      if #available(iOS 16.0, *), AnchorShieldState.loadAttempts()?.sessionKey != sessionKey {
+        AnchorShieldState.saveAttempts(
+          AttemptLog(sessionKey: sessionKey, maxAttempts: maxAttempts, times: []))
+      }
+    }
+
+    AsyncFunction("getAttempts") { () -> [String: Any]? in
+      guard #available(iOS 16.0, *), let log = AnchorShieldState.loadAttempts() else { return nil }
+      return ["sessionKey": log.sessionKey, "attemptsMs": log.times.map(Self.ms)]
+    }
+
+    AsyncFunction("endAttempts") {
+      if #available(iOS 16.0, *) { AnchorShieldState.saveAttempts(nil) }
+    }
+  }
+
+  private static func date(_ ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
+  private static func ms(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1000).rounded() }
+
+  @available(iOS 16.0, *)
+  private static func activeLock() -> HardLock? {
+    guard let lock = AnchorShieldState.loadLock(), !lock.isOver() else { return nil }
+    return lock
+  }
+
+  /// Saves the lock, schedules its changes, then applies it. If iOS refuses the
+  /// schedule nothing changes: a lock must never exist without its end.
+  @available(iOS 16.0, *)
+  private static func setLock(_ lock: HardLock, replacing old: HardLock?, _ promise: Promise) {
+    guard !lock.isOver(), lock.endsAt.timeIntervalSinceNow <= kMaxLockSeconds else {
+      promise.reject("ERR_BAD_END", "The end must be in the future and less than 23 hours away")
+      return
+    }
+    // Saved first: replacing a schedule wakes the extension, which reads this.
+    AnchorShieldState.saveLock(lock)
+    do {
+      try LockSchedule.wake(LockSchedule.end, at: lock.endsAt)
+      if let openUntil = lock.openUntil, openUntil < lock.endsAt {
+        try LockSchedule.wake(LockSchedule.relock, at: openUntil)
+      } else {
+        LockSchedule.stop([LockSchedule.relock])
+      }
+    } catch {
+      AnchorShieldState.saveLock(old)
+      if let old = old {
+        try? LockSchedule.wake(LockSchedule.end, at: old.endsAt)
+      } else {
+        LockSchedule.stop([LockSchedule.end, LockSchedule.relock])
+      }
+      AnchorShieldState.reconcile()
+      promise.reject("ERR_SCHEDULE", error.localizedDescription)
+      return
+    }
+    AnchorShieldState.reconcile()
+    promise.resolve(nil)
   }
 
   @available(iOS 16.0, *)
