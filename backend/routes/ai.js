@@ -3,6 +3,12 @@ import auth from '../middleware/auth.js';
 import AIInsight from '../models/AIInsight.js';
 import { getOrGenerateInsight, isInsightFresh, MIN_SESSIONS } from '../services/aiInsightsService.js';
 import { getSuggestion } from '../services/aiSuggestionService.js';
+import rateLimit from 'express-rate-limit';
+import asyncHandler from '../middleware/asyncHandler.js';
+import { requireObjectId } from '../middleware/validate.js';
+import Session from '../models/Session.js';
+import { getRecap, ENDED_STATUSES } from '../services/sessions/recap.js';
+import { suggestNextSession } from '../services/sessions/nextSession.js';
 import coachRoutes from './coach.js';
 import assistantRoutes from './assistant.js';
 
@@ -15,6 +21,18 @@ router.use('/coach', coachRoutes);
 
 // AI assistant orchestrator: routes a message to the coach / planner agents.
 router.use('/assistant', assistantRoutes);
+
+// Session recap / next-session suggestion can call the LLM; cap bursts per
+// user on top of the daily AI quota. Disabled in tests.
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `ai-session:${req.user._id}`,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { message: 'Too many requests, please slow down' },
+});
 
 // Provider failures never reach here: llm/generate falls back to a rule-based
 // answer (insight.source === 'fallback'). What's left is "not enough data" and
@@ -89,5 +107,24 @@ router.get('/suggestion', async (req, res) => {
     handleAIError(err, req, res);
   }
 });
+
+// GET /api/ai/sessions/:id/recap - two-line recap for "Session complete"
+// 409 while the session is still running. Written once, then served saved.
+router.get('/sessions/:id/recap', aiLimiter, asyncHandler(async (req, res) => {
+  requireObjectId(req.params.id);
+  const session = await Session.findOne({ _id: req.params.id, userId: req.user._id });
+  if (!session) return res.status(404).json({ message: 'Session not found' });
+  if (!ENDED_STATUSES.includes(session.status))
+    return res.status(409).json({ message: 'The session has not ended yet', code: 'SESSION_NOT_ENDED' });
+  const { text, source, cached, facts, next } = await getRecap(req.user, session, { log: req.log });
+  res.json({ recap: { text, source, cached }, facts, next });
+}));
+
+// GET /api/ai/next-session - smart suggestion for the next focus session
+// (subject, length, time, plan block / routine). Fields map onto POST /api/sessions.
+router.get('/next-session', aiLimiter, asyncHandler(async (req, res) => {
+  const suggestion = await suggestNextSession(req.user, { log: req.log });
+  res.json({ suggestion });
+}));
 
 export default router;

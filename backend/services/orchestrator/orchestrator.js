@@ -21,9 +21,13 @@ import logger from '../../utils/logger.js';
 
 export const AGENT_TIMEOUT_MS = 60_000;
 export const MAX_MESSAGE_LEN = 1000;
-export const ACTION_TYPES = Object.freeze(['REVIEW_TASKS', 'OPEN_PLAN', 'REPLAN', 'START_PLAN', 'OPEN_STUDY', 'OPEN_COURSE', 'START_QUIZ']);
+export const ACTION_TYPES = Object.freeze(['REVIEW_TASKS', 'OPEN_PLAN', 'REPLAN', 'START_PLAN', 'OPEN_STUDY', 'OPEN_COURSE', 'START_QUIZ', 'START_SESSION']);
 // Extra fields each action may carry (everything else is dropped).
-const ACTION_FIELDS = { REVIEW_TASKS: ['tasks'], OPEN_COURSE: ['courseId'], START_QUIZ: ['courseId', 'topic'] };
+const ACTION_FIELDS = {
+  REVIEW_TASKS: ['tasks'], OPEN_COURSE: ['courseId'], START_QUIZ: ['courseId', 'topic'],
+  // Prefills Create Session; nothing starts until the student taps Start.
+  START_SESSION: ['categoryId', 'minutes', 'title', 'planBlockId', 'routineId'],
+};
 
 const OFF_TOPIC_NOTICE = 'I can help with your focus sessions, your study plan and deadlines, and questions about the course notes you upload.';
 
@@ -39,7 +43,7 @@ function withTimeout(promise, ms, agent) {
 
 const PART_FIELDS = {
   focus:   ['agent', 'status', 'reason', 'sections', 'dataGaps'],
-  planner: ['agent', 'status', 'reason', 'kind', 'text', 'tasks', 'questions', 'upcoming'],
+  planner: ['agent', 'status', 'reason', 'kind', 'text', 'tasks', 'questions', 'upcoming', 'suggestion', 'alreadyAdded'],
   study:   ['agent', 'status', 'reason', 'notice', 'kind', 'courseId', 'courseName', 'answerStatus', 'text', 'citations', 'cached'],
 };
 

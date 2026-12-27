@@ -19,7 +19,9 @@ export const AGENTS = Object.freeze(['focus', 'planner', 'study']);
 const RULES = {
   focus: /\b(focus|distract\w*|score|streak|concentrat\w*|productiv\w*|insights?|habits?|best (?:hour|time)|sessions?)\b/i,
   // "quiz" is a deadline ("quiz on Thursday"), but "quiz me" is practice on notes (study).
-  planner: /\b(plan\w*|schedul\w*|exams?|quiz(?:zes)?(?! me\b)|assignments?|deadlines?|due|midterms?|finals?|homework|revis\w*|timetable|next (?:study )?session|missed)\b/i,
+  // "test" works the same way ("test on Monday" vs "test me"). Calendar words
+  // ("mark it in my calendar", "remind me") add a deadline.
+  planner: /\b(plan\w*|schedul\w*|exams?|quiz(?:zes)?(?! me\b)|tests?(?! me\b)|assignments?|deadlines?|due|midterms?|finals?|homework|revis\w*|timetable|calendar|remind(?:er|ers)?|presentations?|projects?|next (?:study )?session|missed|what should i (?:study|work on)|what to study)\b/i,
   study: /\b(quiz me|test me|explain|summar\w*|lectures?|materials?|pdf|notes|flashcards?|teach me|definition|define|formula\w*|what is|what are)\b/i,
 };
 
