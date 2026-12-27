@@ -24,7 +24,7 @@ import { modeLabel, strikeMessage } from '../utils/focusMode';
 import { apiFetch } from '../api/client';
 import { getCalendar, peekCalendar, deleteTask, type CalendarFeed, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
 import {
-  addDays, mondayOf, firstOfMonth, lastOfMonth, parseDay, shortDay, dayMonth, longDay, monthLabel, clock12,
+  addDays, weekStartOf, firstOfMonth, lastOfMonth, parseDay, shortDay, dayMonth, longDay, monthLabel, clock12,
 } from '../utils/dates';
 import { hLight, hSelection } from '../utils/haptics';
 import { GlassButton, Glass } from '../components/Glass';
@@ -60,11 +60,11 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const [selDay,    setSelDay]    = useState(clientToday);
   // A day tapped in Week / Month: highlighted, and the list shows only that day.
   const [picked,    setPicked]    = useState<string | null>(null);
-  const [weekStart, setWeekStart] = useState(mondayOf(clientToday));
+  const [weekStart, setWeekStart] = useState(weekStartOf(clientToday));
   const [month,     setMonth]     = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   // Last result for this range shows at once (api/client cache); load() refreshes it.
   const [feed,      setFeed]      = useState<Feed | null>(() => {
-    const ws = mondayOf(clientToday);
+    const ws = weekStartOf(clientToday);
     const c  = peekCalendar(ws, addDays(ws, 6), nav.token);
     return c ? toFeed(c) : null;
   });
@@ -204,12 +204,12 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const pickView = (v: CalView) => {
     hSelection();
     setPicked(null);
-    if (v === 'day') { const d = picked ?? selDay; setSelDay(d); setWeekStart(mondayOf(d)); }
+    if (v === 'day') { const d = picked ?? selDay; setSelDay(d); setWeekStart(weekStartOf(d)); }
     if (v === 'month') { const d = parseDay(view === 'day' ? selDay : weekStart); setMonth({ y: d.getFullYear(), m: d.getMonth() }); }
     if (v === 'week' && view === 'month') {
       // Back to the week of the month's first day, or this week if it's this month.
       const first = firstOfMonth(month.y, month.m);
-      setWeekStart(mondayOf(today >= first && today <= lastOfMonth(month.y, month.m) ? today : first));
+      setWeekStart(weekStartOf(today >= first && today <= lastOfMonth(month.y, month.m) ? today : first));
     }
     setView(v);
   };
@@ -231,7 +231,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     hSelection();
     const d = addDays(selDay, n);
     setSelDay(d);
-    setWeekStart(mondayOf(d));
+    setWeekStart(weekStartOf(d));
   };
 
   // ── Horizontal swipe (Day / Week / Month): previous / next day, week or month ──

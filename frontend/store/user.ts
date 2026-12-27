@@ -22,6 +22,12 @@ export type UserProfile = {
   preferredDuration: number;   // minutes, e.g. 25
   pomodoroEnabled: boolean;    // pre-check the Pomodoro toggle
 
+  // ── Focus Streak goal (docs/gamification.md §1) ──────────────────────────
+  // The user's latest choice. A change starts on the next Saturday; the rule in
+  // effect today comes with the streak (nav.streak.mode / weeklyTarget).
+  streakMode: 'DAILY' | 'WEEKLY';
+  weeklyTarget: number;        // focus days per week, 1–7
+
   // ── Session categories ─────────────────────────────────────────────────────
   categories: SessionCategory[];
 
@@ -46,6 +52,8 @@ export const DEFAULT_USER: UserProfile = {
   weeklyGoalMinutes: 600,
   preferredDuration: 25,
   pomodoroEnabled: false,
+  streakMode: 'DAILY',
+  weeklyTarget: 5,
   categories: [],
   notificationsEnabled: true,
   reminderHour: 20,

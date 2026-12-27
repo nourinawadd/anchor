@@ -47,6 +47,15 @@ export async function pendingEndIds(): Promise<Set<string>> {
 
 let flushing: Promise<string[]> | null = null;
 
+/**
+ * Resolves once no flush is in flight. The streak is loaded after this, so it
+ * never reads a history that is still missing an offline end (a day could
+ * look missed and a freeze look used when it wasn't).
+ */
+export function whenFlushed(): Promise<void> {
+  return flushing ? flushing.then(() => {}, () => {}) : Promise.resolve();
+}
+
 /** Send every queued end. Returns the ids the server has now answered for. */
 export function flushPendingEnds(token: string): Promise<string[]> {
   if (flushing) return flushing;

@@ -9,7 +9,7 @@ import Card from '../components/Card';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
-import { computeStreak } from '../store/sessions';
+import { streakText, extendedLine, type StreakUnit } from '../utils/streak';
 import { GlassButton } from '../components/Glass';
 import { strikeMessage, modeLabel, parseFocusMode, shieldsApps, type StrikeReason } from '../utils/focusMode';
 
@@ -31,11 +31,16 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   const focusScore   = nav.params.focusScore   ?? '—';
   const blockedLabel = nav.params.blockedLabel ?? '';   // "1 category · 2 apps"; '' = unknown
   const attempts     = nav.params.blockedAttempts ?? '0';
-  // The server's streak from /end (same number the Dashboard shows). '' when
-  // /end didn't answer (offline): fall back to the local count, without "+1".
+  // The streak from the /end reply, in days or weeks. '' when /end didn't
+  // answer (offline): show the last streak the server sent, with no
+  // "extended" line. The app never counts the streak itself.
   const serverStreak = parseInt(nav.params.streak ?? '', 10);
-  const streak       = Number.isFinite(serverStreak) ? serverStreak : computeStreak(nav.sessions);
-  const streakGrew   = Number.isFinite(serverStreak) && nav.params.streakDelta === '1';
+  const answered     = Number.isFinite(serverStreak);
+  const streak       = answered ? serverStreak : nav.streak?.current ?? null;
+  const streakUnit: StreakUnit = answered
+    ? (nav.params.streakUnit === 'weeks' ? 'weeks' : 'days')
+    : nav.streak?.unit ?? 'days';
+  const extended     = answered && nav.params.streakExtended === '1';
   const whileClosed  = nav.params.finishedWhileClosed === '1';
   // Strict mode strike (decided by the server): score 0, no streak.
   const isStrike     = nav.params.strike === '1';
@@ -125,10 +130,12 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
         <Card padding={0} style={styles.streakBox}>
           <Text style={styles.streakLabel}>CURRENT STREAK</Text>
           <View style={styles.streakRow}>
-            <Text style={styles.streakValue}>{streak} {streak === 1 ? 'day' : 'days'}</Text>
+            <Text style={styles.streakValue}>{streak === null ? '—' : streakText(streak, streakUnit)}</Text>
             <Ionicons name="flame" size={24} color={colors.amber} style={styles.flameIcon} />
-            {streakGrew && <Text style={styles.streakDelta}>+1 today</Text>}
           </View>
+          {extended && streak !== null && !isStrike && (
+            <Text style={styles.streakExtended}>{extendedLine(streak, streakUnit)}</Text>
+          )}
           {isStrike && (
             <Text style={styles.streakNote}>This session doesn't count toward your streak.</Text>
           )}
@@ -240,7 +247,7 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xxl + 4, fontWeight: '700', color: colors.ink,
   },
   flameIcon: { marginLeft: spacing.sm, marginTop: 2 },
-  streakDelta: { marginLeft: 'auto', fontSize: fontSize.sm, fontWeight: '700', color: ui.color.success.text },
+  streakExtended: { fontSize: fontSize.sm, fontWeight: '600', color: ui.color.success.text, marginTop: spacing.xs + 2 },
   streakNote:  { fontSize: fontSize.sm, color: colors.muted, marginTop: spacing.xs + 2 },
 
   closedBanner: {

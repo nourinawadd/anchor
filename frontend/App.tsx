@@ -2,7 +2,9 @@
 // Root component. Owns all global state: auth token, sessions, user profile.
 // When the token changes, sessions and user settings are re-fetched from the API.
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs, isFirstCompletedOfDay, toDateStr } from './store/sessions';
+import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs } from './store/sessions';
+import { isFocusStreak, streakFromEndReply, streakParams, type FocusStreak } from './utils/streak';
+import { loadCachedStreak, saveCachedStreak, clearCachedStreak } from './utils/streakCache';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
 import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking, AppState } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
@@ -54,7 +56,7 @@ import { isOpenSessionUrl } from './utils/deepLink';
 import { STRICT_AWAY_STORAGE_KEY, type StrikeReason } from './utils/focusMode';
 import { getFacts as getPresenceFacts } from 'anchor-app-presence';
 import { decideStrictAbsence } from './utils/presence';
-import { flushPendingEnds, pendingEndIds, queueEnd, isRetryable } from './utils/pendingEnds';
+import { flushPendingEnds, pendingEndIds, queueEnd, isRetryable, whenFlushed } from './utils/pendingEnds';
 import { endActivity as endLiveActivity } from 'anchor-live-activity';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -90,8 +92,18 @@ export type NavProps = {
   addSession:       (s: SessionRecord) => void;
   deleteSession:    (id: string) => void;
   refreshSessions:  () => void;
-  /** Current streak as the server computes it (null until loaded). Same number SessionComplete shows. */
-  streak:           number | null;
+  /**
+   * The Focus Streak as the server last sent it (docs/gamification.md §1):
+   * days or weeks, freezes, freeze uses not yet shown. Kept on the device, so
+   * offline it's the last one the server sent. null until one arrives.
+   */
+  streak:           FocusStreak | null;
+  /** Show a streak the server just sent (e.g. in an /end reply). */
+  applyStreak:      (s: FocusStreak) => void;
+  /** Reload the streak from the server, once offline ends have been sent. */
+  refreshStreak:    () => void;
+  /** The freeze note was shown: tell the server, up to this freeze use date. */
+  markFreezeNotesSeen: (through: string) => void;
   user:             UserProfile;
   updateUser:       (updates: Partial<UserProfile>) => void;
   userTags:         UserTag[];
@@ -140,7 +152,7 @@ export default function App() {
   const [sessions,   setSessions]   = useState<SessionRecord[]>([]);
   const [user,       setUser]       = useState<UserProfile>(DEFAULT_USER);
   const [userTags,   setUserTags]   = useState<UserTag[]>([]);
-  const [streak,     setStreak]     = useState<number | null>(null);
+  const [streak,     setStreak]     = useState<FocusStreak | null>(null);
   const [token,      setTokenState] = useState<string | null>(null);
   const [hydrated,   setHydrated]   = useState(false);
 
@@ -395,6 +407,7 @@ export default function App() {
     setUser(DEFAULT_USER);
     setUserTags([]);
     setStreak(null);
+    clearCachedStreak();
     setParams({});
     paramsRef.current = {};
     // Forced sign-out ends any running session (unmounting it clears the shield).
@@ -451,16 +464,40 @@ export default function App() {
     return () => sub?.remove?.();
   }, [navigate, reset]);
 
-  // The streak the server computes (Statistics.computeStreak, in the user's
-  // timezone, over every day): the same number /end returns to SessionComplete.
-  // The client-side computeStreak only sees the last 100 sessions GET /sessions
-  // returns and uses the device's day, so it can disagree.
+  // ── Focus Streak ──
+  // The server decides it (docs/gamification.md); the app never counts it.
+  // The last one it sent is kept on the device and shown while offline.
+  const applyStreak = useCallback((s: FocusStreak) => {
+    setStreak(s);
+    saveCachedStreak(s);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    loadCachedStreak().then(s => { if (s) setStreak(cur => cur ?? s); });
+  }, [token]);
+
+  // Launch work that ends sessions (offline ends, sessions that finished while
+  // Anchor was closed). The streak is loaded only once it's done: before, the
+  // server would see a missed day and could report a freeze as used.
+  const launchEndsRef = useRef<Promise<unknown>>(Promise.resolve());
+
   const refreshStreak = useCallback(() => {
     if (!token) return;
-    apiFetch<{ currentStreak: number }>('/analytics/summary?period=day', token)
-      .then(r => { if (typeof r?.currentStreak === 'number') setStreak(r.currentStreak); })
-      .catch(() => {});
-  }, [token]);
+    launchEndsRef.current
+      .catch(() => {})
+      .then(() => whenFlushed())
+      .then(() => apiFetch<unknown>('/streak', token))
+      .then(r => { if (isFocusStreak(r)) applyStreak(r); })
+      .catch(() => {});   // offline: keep showing the last one
+  }, [token, applyStreak]);
+
+  const markFreezeNotesSeen = useCallback((through: string) => {
+    if (!token) return;
+    apiFetch<unknown>('/streak/freeze-notes/seen', token, { method: 'POST', body: JSON.stringify({ through }) })
+      .then(r => { if (isFocusStreak(r)) applyStreak(r); })
+      .catch(() => {});   // not sent: the note shows again next time, which is fine
+  }, [token, applyStreak]);
 
   // Taps on the Live Activity (Lock Screen, Dynamic Island, Apple Watch) open
   // anchor://session. Any app or web page can open that URL too, so it carries
@@ -485,15 +522,19 @@ export default function App() {
   }, [token, signOut, refreshStreak]);
 
   // Session ends kept while offline (utils/pendingEnds): try again each
-  // time the app comes to the foreground. Each is sent once.
+  // time the app comes to the foreground. Each is sent once. Then reload the
+  // streak: the day may have changed (a freeze may have been used) and a
+  // late end can change it.
   useEffect(() => {
     if (!token) return;
     const sub = AppState.addEventListener('change', st => {
       if (st !== 'active') return;
-      flushPendingEnds(token).then(done => { if (done.length) refreshSessions(); }).catch(() => {});
+      flushPendingEnds(token)
+        .then(done => { if (done.length) refreshSessions(); else refreshStreak(); })
+        .catch(() => refreshStreak());
     });
     return () => sub.remove();
-  }, [token, refreshSessions]);
+  }, [token, refreshSessions, refreshStreak]);
 
   // A session is orphaned when the app is killed mid-session: only
   // ActiveSessionScreen ever calls /end, so the session stays ACTIVE in the DB
@@ -538,7 +579,9 @@ export default function App() {
         dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number;
         strike?: boolean; strikeReason?: StrikeReason | null;
       };
-      streak: number;
+      streak?: number;
+      focusStreak?: unknown;
+      streakExtended?: boolean;
     };
     let finished: { s: SessionRecord; res: EndReply } | null = null;
 
@@ -596,6 +639,7 @@ export default function App() {
               body: JSON.stringify(body),
             });
             ended = true;
+            if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
             if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
           } catch (e) {
             // Offline: keep the strike and send it later; the session is over either way.
@@ -623,6 +667,7 @@ export default function App() {
             }),
           });
           ended = true;
+          if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
           if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
         } catch (e) {
           console.warn('[sessions] failed to finalize orphaned session', e);
@@ -677,7 +722,6 @@ export default function App() {
       try { shown = JSON.parse((await AsyncStorage.getItem(ORPHAN_SUMMARY_KEY)) ?? '[]'); } catch { /* ignore */ }
       if (!shown.includes(s.id)) {
         AsyncStorage.setItem(ORPHAN_SUMMARY_KEY, JSON.stringify([...shown, s.id].slice(-20))).catch(() => {});
-        const day   = res.session.dateStr ?? s.dateStr;
         const secs  = res.session.actualDurationSec ?? (s.plannedDuration ?? s.duration) * 60;
         const pomo  = s.timerMode === 'POMODORO';
         navigate('SessionComplete', {
@@ -687,8 +731,8 @@ export default function App() {
           focusScore:      res.session.focusScore != null ? String(res.session.focusScore) : '—',
           blockedLabel:    '',
           blockedAttempts: '0',
-          streak:          String(res.streak),
-          streakDelta:     day === toDateStr(new Date()) && isFirstCompletedOfDay(list, s.id, day) ? '1' : '',
+          // The streak and "extended" exactly as the server answered.
+          ...streakParams(streakFromEndReply(res)),
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',
@@ -700,7 +744,7 @@ export default function App() {
       }
     }
     return null;
-  }, [token, refreshSessions, navigate]);
+  }, [token, refreshSessions, navigate, applyStreak]);
 
   const refreshTags = useCallback(() => {
     if (!token) return;
@@ -730,6 +774,8 @@ export default function App() {
         setSessions([]);
         return null;
       });
+    // The streak waits for every end above to reach the server (see refreshStreak).
+    launchEndsRef.current = reconciled;
     refreshStreak();
 
     // Permission-priming onboarding chain (Screen Time → Calendar), each shown
@@ -766,6 +812,8 @@ export default function App() {
           weeklyGoalMinutes:    me.settings?.weeklyGoalMinutes     ?? 600,
           preferredDuration:    me.settings?.defaultDuration       ?? 25,
           pomodoroEnabled:      me.settings?.defaultTimerMode === 'POMODORO',
+          streakMode:           me.settings?.streakMode === 'WEEKLY' ? 'WEEKLY' : 'DAILY',
+          weeklyTarget:         me.settings?.weeklyTarget          ?? 5,
           notificationsEnabled: me.settings?.notificationsEnabled  ?? true,
           reminderHour:         me.settings?.reminderHour          ?? 20,
           nudgeHour:            me.settings?.nudgeHour             ?? 9,
@@ -810,6 +858,9 @@ export default function App() {
     deleteSession,
     refreshSessions,
     streak,
+    applyStreak,
+    refreshStreak,
+    markFreezeNotesSeen,
     user,
     updateUser,
     userTags,

@@ -7,6 +7,7 @@ import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { cachedFetch, peekCached } from '../api/client';
 import { GlassButton } from '../components/Glass';
+import { unitWord, type FocusStreak } from '../utils/streak';
 
 type FilterType = 'Day' | 'Week' | 'Month';
 type BarItem    = { label: string; minutes: number };
@@ -24,6 +25,8 @@ type SummaryResponse = {
   healthBreakdown:   { consistency: number; completion: number; volume: number };
   currentStreak:     number;
   longestStreak:     number;
+  /** The Focus Streak (absent from older servers). Gives the unit: days or weeks. */
+  focusStreak?:      FocusStreak;
   barData:           BarItem[];
 };
 
@@ -171,7 +174,7 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
         <View style={s.row}>
           <Tile label="Completion" value={hasData ? `${compRate}%` : '—'} sub={hasData ? 'completed' : 'no data'} />
           <Tile label="Best Time"  value={bestTime} sub={bestTime === '—' ? 'complete sessions' : 'most productive'} />
-          <Tile label="Longest streak" value={summary ? String(longest) : '—'} sub={longest === 1 ? 'day' : 'days'} />
+          <Tile label="Longest streak" value={summary ? String(longest) : '—'} sub={unitWord(longest, summary?.focusStreak?.unit ?? 'days')} />
         </View>
 
         {/* Focus Health */}
