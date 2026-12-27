@@ -28,6 +28,7 @@ import {
 import { decideStrictAbsence, strictDeadline, LOCK_FROM_ANCHOR_MS } from '../utils/presence';
 import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import { hardLockPlan, HARD_MAX_ATTEMPTS } from '../utils/hardLock';
+import { rememberStrikeLock } from '../utils/strikeLock';
 import { syncAttempts } from '../utils/attemptSync';
 import {
   startMonitoring as startLockMonitoring,
@@ -1105,8 +1106,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       customBreakRef.current = null;
       closeLiveActivity();
     }
-    // After a Hard strike the apps stay blocked until the planned end, and the
-    // shield keeps saying why. Otherwise the session's lock and count are over.
+    // After a Hard strike the apps stay blocked until the planned end or a scan
+    // of the user's tag (utils/strikeLock), and the shield keeps saying why.
+    if (isHard && strike && sessionIdRef.current) await rememberStrikeLock(sessionIdRef.current);
+    // Otherwise the session's lock and count are over.
     // Queued behind any lock call still running, so it can't be set again.
     if (shields && !strike) {
       shieldOpsRef.current = shieldOpsRef.current.then(async () => {

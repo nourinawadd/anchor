@@ -6,6 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
+import StrikeLockCard from '../components/StrikeLockCard';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
@@ -132,10 +133,10 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
           {isStrike && (
             <Text style={styles.streakNote}>This session doesn't count toward your streak.</Text>
           )}
-          {strikeReason === 'TOO_MANY_ATTEMPTS' && (
-            <Text style={styles.streakNote}>Your apps stay blocked until the planned end.</Text>
-          )}
         </Card>
+
+        {/* A Hard strike keeps the apps blocked; the tag unblocks them. */}
+        <StrikeLockCard nav={nav} style={styles.strikeLock} />
 
         {/* ── Primary button ────────────────────────────────────────────────── */}
         <GlassButton
@@ -233,6 +234,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg, paddingHorizontal: spacing.xl,
     marginBottom: spacing.xxl,
   },
+  strikeLock: { alignSelf: 'stretch', marginBottom: spacing.xxl },
   streakLabel: {
     fontSize: fontSize.xs, fontWeight: '600',
     color: colors.muted, letterSpacing: 0.8,

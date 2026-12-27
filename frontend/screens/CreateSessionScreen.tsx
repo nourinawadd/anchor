@@ -37,6 +37,8 @@ import {
   type ScreenTimeAuthStatus,
 } from 'anchor-screen-time';
 import { GlassButton } from '../components/Glass';
+import { clockTime } from '../utils/hardLock';
+import { getStrikeLockEnd, unlockStrikeWithTag } from '../utils/strikeLock';
 import {
   pickableModes, hardAvailable, modeLabel, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps,
   initialFocusMode, mediumStartIssue, type FocusMode,
@@ -570,14 +572,28 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     return false;
   };
 
-  // After a Hard strike the apps stay blocked until that session's planned end.
-  // A new Hard session can't start until then.
+  // After a Hard strike the apps stay blocked until that session's planned end
+  // or a scan of the user's tag. A new Hard session can't start until then.
   const hardLockFree = async (): Promise<boolean> => {
     const lock = await getHardLock().catch(() => null);
     if (!lock) return true;
     hWarning();
-    const time = new Date(lock.endsAtMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    Alert.alert('Apps still blocked', `Your last Hard session blocks your apps until ${time}. You can start a new one after that, or pick another mode now.`);
+    const blocked = `Your last Hard session blocks your apps until ${clockTime(lock.endsAtMs)}.`;
+    if (await getStrikeLockEnd() === null) {
+      Alert.alert('Apps still blocked', `${blocked} You can start a new one after that, or pick another mode now.`);
+      return false;
+    }
+    Alert.alert('Apps still blocked', `${blocked} Scan your NFC tag to unblock them and start a new one, or pick another mode.`, [
+      { text: 'Not now', style: 'cancel' },
+      {
+        text: 'Scan tag',
+        onPress: async () => {
+          if (await unlockStrikeWithTag(nav.userTags.map(t => t.tagId.uid))) {
+            Alert.alert('Apps unblocked', 'You can start a new Hard session now.');
+          }
+        },
+      },
+    ]);
     return false;
   };
 

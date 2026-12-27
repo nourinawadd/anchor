@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hardLockPlan, sendAttempts } from './hardLock.ts';
+import { hardLockPlan, sendAttempts, strikeLockEnd } from './hardLock.ts';
 
 const NOW = 1_000_000_000;
 const min = (n: number) => NOW + n * 60_000;
@@ -34,6 +34,15 @@ test('Pomodoro: every break to come is known, and the last one is not part of th
 test('paused: no break stays open, so pausing gives no free time', () => {
   const plan = hardLockPlan({ ...base, running: false, customBreak: { leftSecs: 300, unlocks: true } });
   assert.deepEqual(plan, { endsAtMs: min(30), breaks: [] });
+});
+
+test('the tag unblocks only the lock a strike left', () => {
+  const lock = { sessionKey: 's1', endsAtMs: min(10) };
+  assert.equal(strikeLockEnd(lock, 's1', NOW), min(10));
+  assert.equal(strikeLockEnd(lock, null, NOW), null);          // still running: no strike yet
+  assert.equal(strikeLockEnd(lock, 'older', NOW), null);       // a later session's lock
+  assert.equal(strikeLockEnd(lock, 's1', min(10)), null);      // over
+  assert.equal(strikeLockEnd(null, 's1', NOW), null);
 });
 
 const retryable = (e: unknown) => (e as { status?: number }).status == null;

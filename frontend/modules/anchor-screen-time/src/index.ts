@@ -93,7 +93,8 @@ export const clearShield            = () => native.clearShield();
 
 // ── Hard mode (docs/focus-modes.md, "Hard") ──
 // The lock has its own shield: applyShield / clearShield never touch it, and it
-// outlives the app. After a strike, leave it alone: it ends by itself.
+// outlives the app. After a strike it ends by itself, or with the user's tag
+// (utils/strikeLock.ts).
 
 /** Whether this build has the Hard lock and the shield extensions. */
 export const isHardLockReady = (): boolean =>
@@ -107,7 +108,7 @@ export const isHardLockReady = (): boolean =>
  */
 export const setHardLock = (sessionKey: string, endsAtMs: number, breaks: [number, number][]) =>
   native.setHardLock(sessionKey, endsAtMs, breaks);
-/** Unblock now: ended with the NFC tag, or completed. Never after a strike. */
+/** Unblock now: ended with the NFC tag, completed, or the tag scanned after a strike. */
 export const endHardLock  = () => native.endHardLock();
 export const getHardLock  = () => native.getHardLock();
 

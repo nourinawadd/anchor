@@ -93,3 +93,20 @@ export async function sendAttempts(
   const answer = unsent.length === 0 ? last?.hardAttempts : null;
   return { sent, unsent, limitReached: answer ? answer.limitReached : timesMs.length >= HARD_MAX_ATTEMPTS };
 }
+
+/**
+ * When a strike's lock ends, or null when there's nothing the tag may unblock.
+ * Only a lock whose session has already ended with a strike counts: any other
+ * belongs to a session that's still running, and that one ends in its own screen.
+ */
+export function strikeLockEnd(
+  lock: { sessionKey: string; endsAtMs: number } | null,
+  strikeSessionId: string | null,
+  nowMs: number,
+): number | null {
+  return lock && lock.sessionKey === strikeSessionId && lock.endsAtMs > nowMs ? lock.endsAtMs : null;
+}
+
+/** "3:45 PM", in the phone's own format. */
+export const clockTime = (ms: number): string =>
+  new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

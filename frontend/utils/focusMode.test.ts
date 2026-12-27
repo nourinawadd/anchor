@@ -19,7 +19,7 @@ test('mode handling', () => {
   assert.equal(parseFocusMode('HARD'), 'HARD');
   assert.equal(parseFocusMode(''), null);
   assert.equal(parseFocusMode('strict'), null);
-  assert.deepEqual(MODES.map(m => m.key), ['EASY', 'MEDIUM', 'STRICT', 'HARD']);
+  assert.deepEqual(MODES.map(m => m.key), ['EASY', 'MEDIUM', 'HARD', 'STRICT']);
   assert.equal(modeLabel('STRICT'), 'Strict');
   assert.equal(modeLabel(null), '');
 });
@@ -33,7 +33,7 @@ test('strike messages', () => {
 
 test('Hard is offered only with the shield extensions, NFC and a tag', () => {
   assert.deepEqual(pickableModes(false).map(m => m.key), ['EASY', 'MEDIUM', 'STRICT']);
-  assert.deepEqual(pickableModes(true).map(m => m.key), ['EASY', 'MEDIUM', 'STRICT', 'HARD']);
+  assert.deepEqual(pickableModes(true).map(m => m.key), ['EASY', 'MEDIUM', 'HARD', 'STRICT']);
   const ok = { lockReady: true, nfc: true, tags: 1 };
   assert.equal(hardAvailable(ok), true);
   assert.equal(hardAvailable({ ...ok, lockReady: false }), false);   // Android, or an older build

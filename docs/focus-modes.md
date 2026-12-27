@@ -12,8 +12,8 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 |---|---|---|---|---|
 | **Easy** | No | Allowed | Allowed, no strike | Built |
 | **Medium** | Yes | Allowed | Allowed, no strike | Built |
-| **Strict** | No | More than 10 s is a **strike** | **Strike** | Built |
 | **Hard** | Yes, until the planned end | n/a (apps stay blocked) | Only with the NFC tag | Built, not tested on a phone |
+| **Strict** | No | More than 10 s is a **strike** | **Strike** | Built |
 
 ### Strict
 - There are no blocked apps, but the user must stay on the session screen.
@@ -27,7 +27,7 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 - Apps stay blocked until the **planned end**.
 - Only the user's own **NFC tag** can end the session early. That early end is not a strike: like Medium, the session is `ABANDONED` with no score and no streak. There is no emergency end without the tag.
 - **An attempt** is one tap on the button of the blocked-app shield ("Attempt 2 of 3"). The app logs each one as `APP_BLOCKED`.
-- The **3rd attempt** fails the session with a strike (`TOO_MANY_ATTEMPTS`). **The apps stay blocked until the planned end.**
+- The **3rd attempt** fails the session with a strike (`TOO_MANY_ATTEMPTS`). **The apps stay blocked until the planned end, or until the user scans their own NFC tag.** Without that, three taps would be a way out without the tag. The scan only unblocks the apps: the strike stays.
 - Attempts during a Custom Break that unlocks apps don't count. In a break that keeps apps blocked, they do. Pomodoro breaks always unlock apps.
 - Attempts below the limit cost nothing: they don't lower the score.
 - The attempt count comes from the app, so a modified app could hide attempts (accepted, the same limit as Strict's "left the app").
@@ -52,6 +52,7 @@ Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `
 - **If the monitor never runs,** opening Anchor or tapping the shield's button after the end unblocks the apps.
 - **The selection is copied when the lock starts,** so changing the blocked apps mid-session doesn't weaken it.
 - `AnchorShieldState.swift` exists four times and must stay identical (`utils/shieldState.test.ts`).
+- **After a strike,** the app saves the session's id (AsyncStorage `anchor.strikeLock`), and only that session's lock can be lifted with the tag (`utils/strikeLock.ts`). A lock with no recorded strike belongs to a session that's still running, so the scan isn't offered for it. The tag is checked on the phone against the user's own tags, so it works offline once they're loaded.
 - **Can't be prevented:** turning off Anchor's Screen Time access or deleting Anchor lifts the block. Moving the phone's clock forward can end it early, but the server still won't complete the session.
 
 ## Strikes
@@ -127,7 +128,7 @@ For a Hard session, the reply to an `APP_BLOCKED` log adds the count so far:
 
 An `APP_BLOCKED` sent again with the same `timestamp` is the same attempt: it isn't counted twice (every mode).
 
-When `limitReached` is true, the app ends the session (`/end` gives the strike, no tag needed) and keeps the apps blocked until the planned end.
+When `limitReached` is true, the app ends the session (`/end` gives the strike, no tag needed) and keeps the apps blocked until the planned end or a scan of the tag.
 
 ### Session records
 Every session record (create, list, end, breaks) has:
@@ -147,9 +148,9 @@ The AI coach's `getSessionsByRange` tool returns the same three fields, so it do
 Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested by `utils/focusMode.test.ts` and `utils/presence.test.ts`), `utils/pendingEnds.ts` (offline ends), `screens/CreateSessionScreen.tsx`, `screens/ActiveSessionScreen.tsx`, `App.tsx` (`reconcileOrphans`) and the native module `modules/anchor-app-presence`. Manual checks: `frontend/TESTING.md` §12.
 
 ### Picking a mode
-- New Session has a **Focus Mode** row: Easy, Medium, Strict and Hard. Hard shows only with a registered tag, on a phone with NFC, in a build with the shield extensions (`hardAvailable`).
+- New Session has a **Focus Mode** row: Easy, Medium, Hard and Strict. Hard shows only with a registered tag, on a phone with NFC, in a build with the shield extensions (`hardAvailable`).
 - The default is the last mode the user picked on this device (AsyncStorage `anchor.focusMode`). The first time, it's **Medium** when blocked apps are already set up (Screen Time access plus at least one app, category or site), otherwise **Easy**. Only a mode the user taps is saved (`initialFocusMode` in `utils/focusMode.ts`).
-- **Hard** also needs the server to start, and can't start while an earlier Hard strike still blocks the apps.
+- **Hard** also needs the server to start, and can't start while an earlier Hard strike still blocks the apps. The alert offers the tag scan that unblocks them.
 - **Medium and Hard need their setup:** Start (and Start with NFC) checks Screen Time access and that at least one app, category or site is selected. If either is missing, an alert explains it and opens the Screen Time setup instead of starting (`mediumStartIssue`). Where Screen Time doesn't exist (not iOS), Medium isn't held back.
 - The Screen Time card and "Unlock blocked apps during breaks" only show for Medium and Hard. Other modes send `unlockAppsDuringBreak: false`.
 - The app sends `focusMode` and `blockApps` (true for Medium and Hard).
@@ -171,6 +172,8 @@ Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested 
 - The summary shows the mode ("STRICT MODE") above the title. Sessions with no mode show none.
 - "Blocked" and "Blocked attempts" show only for shielded sessions (Medium, Hard, or no mode).
 - The strike comes from the server's `/end` reply. When there's no reply (offline, or the session never reached the server), the app works out the same result locally (`localStrike`): a Strict session that isn't completed is a strike with score 0, and so is a Hard one with 3 attempts.
+
+- While a Hard strike still blocks the apps, the summary and the Dashboard show "Apps blocked until 3:45 PM" with an "Unblock with NFC tag" button (`components/StrikeLockCard.tsx`).
 
 ### Attempts
 Code: `utils/attemptSync.ts` and `sendAttempts` in `utils/hardLock.ts`.

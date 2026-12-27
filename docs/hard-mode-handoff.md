@@ -30,6 +30,8 @@ Two commits: `79f312f` (steps 0–2) and `8ff834c` (step 3). Tests at `8ff834c`:
 4. **Attempts during a break that unlocks apps don't count.** In a break that keeps apps blocked, they do.
 5. **Android:** hide Hard for now. The Android app will be built after these features.
 
+6. **After a strike, the user's own NFC tag unblocks the apps** before the planned end. The strike stays. Without the tag, they stay blocked until then.
+
 ## To do
 ### Step 4: native iOS (code written, never compiled or run)
 Written on Windows, so it still needs an EAS build and an iPhone. How it works: `focus-modes.md`, "Hard lock (native)".
@@ -46,13 +48,14 @@ Details are in `focus-modes.md`, "In the app" and "Hard lock (native)". Backend 
 - Add a Hard section to `frontend/TESTING.md`:
   - The 3rd attempt gives a strike, and the apps stay blocked until the planned end.
   - Ending with the tag works; ending without it is refused.
+  - After a strike, scanning the tag (summary, Dashboard or New Session) unblocks the apps and keeps the strike. Another tag doesn't. It still works after closing and reopening Anchor.
   - Killing the app mid-session keeps the apps blocked.
   - Breaks that unlock apps don't count attempts. Check a Pomodoro break with Anchor in the background.
   - The shield text updates after each tap ("Attempt 2 of 3").
   - With Anchor killed, the apps unblock at the planned end.
   - Pausing during a break blocks the apps again.
   - Offline: 3 attempts, then the timer runs out. The strike is sent once online.
-  - After a strike, Hard can't start again until the apps unblock. Other modes can.
+  - After a strike, Hard can't start again until the apps unblock (planned end or tag). Other modes can.
 - Then a TestFlight build.
 
 ## Known gaps (not in this work)

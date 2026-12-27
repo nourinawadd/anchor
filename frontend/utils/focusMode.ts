@@ -21,10 +21,10 @@ export type ModeOption = {
 export const MODES: readonly ModeOption[] = [
   { key: 'EASY',   label: 'Easy',   description: 'No apps blocked. End any time.' },
   { key: 'MEDIUM', label: 'Medium', description: 'Your chosen apps are blocked. End any time.' },
-  { key: 'STRICT', label: 'Strict',
-    description: 'Stay in Anchor. Leaving for more than 10 s or ending early is a strike.' },
   { key: 'HARD',   label: 'Hard',
     description: 'Apps stay blocked until the end. Only your NFC tag ends it early. 3 tries to open a blocked app is a strike.' },
+  { key: 'STRICT', label: 'Strict',
+    description: 'Stay in Anchor. Leaving for more than 10 s or ending early is a strike.' },
 ];
 
 /** The modes New Session offers. Hard is hidden where it can't work (see hardAvailable). */
