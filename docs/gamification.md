@@ -1,0 +1,242 @@
+## Gamification Layer
+
+Anchor’s gamification rewards time spent away from distractions, not time spent inside the app. Every feature here follows the same principles:
+
+- **Quiet by default.** No popups, confetti, feeds or extra notifications. Progress shows up where the user already looks: the session summary, home screen and profile.
+- **Rewards real behavior.** Only completed, verified focus earns progress. Opening the app doesn’t.
+- **Forgiving, not punishing.** One bad day shouldn’t wipe out weeks of effort.
+- **No shame.** Slips are framed as information, never as failure.
+
+### 1. Focus Streak
+
+#### Overview
+
+The Focus Streak counts how many consecutive days (or weeks) the user has kept up their focus habit. Built-in protection stops a single missed day from undoing their progress.
+
+#### What counts as a “focus day”
+
+- The user completes at least one session of 15 minutes or longer.
+- The session must not be ended early. Early-ended sessions still appear in the user’s history but don’t count toward the streak.
+- Days follow the user’s local time zone, so a session at 11:30 PM counts for that day.
+
+#### Streak Freezes
+
+- The user earns 1 freeze for every 7 consecutive focus days.
+- They can hold up to 2 freezes at once.
+- If they miss a day and have a freeze, it’s used automatically and the streak continues. The next time they open the app, they see a short note: *“A freeze kept your 12-day streak alive.”*
+- If they miss a day with no freezes left, the streak resets to 0. Their longest streak is kept permanently.
+
+#### Goal modes
+
+Users choose the mode that fits their life:
+
+| Mode | A streak unit counts when… | Streak measured in |
+| --- | --- | --- |
+| **Daily** (default) | The user has a focus day | Days |
+| **Weekly** | The user hits their chosen number of focus days in a week (e.g. 5 of 7) | Weeks |
+- Weekly mode suits students with exam periods, labs or irregular schedules, because the flexibility is built in.
+- A mode change takes effect at the start of the next week, so it can’t be used to rescue a streak that’s about to break.
+
+#### What the user sees
+
+- The current streak and available freezes on the home screen.
+- Current and longest streak on the profile.
+- A one-line streak update on the session summary when a session qualifies (e.g. *“Day 8. Streak extended.”*).
+
+#### Why it matters
+
+Streaks build habits through consistency. Freezes and the weekly mode tackle the main reason streaks fail: one missed day makes users feel they’ve “lost everything”, and they quit.
+
+---
+
+### 2. Temptations Resisted
+
+#### Overview
+
+During a session, every attempt to open a blocked app is quietly counted. When the session ends, the user sees how many times they reached for a distraction and stayed focused anyway.
+
+#### How it behaves
+
+- It counts only during an active focus session, when blocked apps show the shield screen.
+- Each time the user opens a blocked app and is stopped by the shield, the count goes up by one.
+- Repeated attempts on the same app within a few seconds count once, so mashing the icon doesn’t inflate the number.
+- The count is tracked per blocked app.
+
+#### What the user sees
+
+- **Session summary:** a single line such as *“You reached for Instagram 6 times and stayed anchored.”* When several apps were attempted, the summary shows the total with a breakdown by app.
+- **Zero attempts:** its own positive message, e.g. *“Not a single reach. Fully anchored.”*
+- **Stats:** a running lifetime total, plus the most-attempted apps over the past week. This helps users see which apps pull at them most.
+
+#### Tone
+
+Never judgmental. The count shows the user how often their brain looks for a dopamine hit, and that they resisted it. Higher numbers are presented as resilience, not weakness.
+
+#### Why it matters
+
+This is the feature most directly tied to Anchor’s mission. Brainrot is mostly invisible because the reflex to check a phone happens without thinking. Turning those reflexes into a number makes the habit visible and gives the user a concrete win every session.
+
+---
+
+### 3. Recall Cards (study sessions only)
+
+#### Overview
+
+After a study session, the user can save one thing they learned. Anchor turns it into a short question and asks it back over the following days. This builds long-term memory through retrieval practice and spacing.
+
+#### Session type
+
+- A new step comes before the existing session details screen: **“What kind of session is this?”**
+    - **Study**
+    - **Other** (work, reading, chores, creative work, etc.)
+- After the user picks a type, the flow continues to the session details screen as it does today. The type is saved with the session.
+- Recall Cards are offered only for **Study** sessions, so general productivity sessions stay free of prompts that don’t apply to them.
+- The session type also lets the stats screen separate study time from other focus time.
+
+#### Capturing what was learned
+
+- At the end of a completed Study session, the summary asks one optional question: **“What’s one thing you learned?”**
+- The user writes a single line, e.g. *“TCP uses a three-way handshake: SYN, SYN-ACK, ACK.”*
+- This step can always be skipped with one tap, and skipping has no penalty.
+
+#### Creating the card
+
+- Anchor’s AI turns the note into a short recall question, e.g. *“What are the three steps of the TCP handshake?”*
+- The user can accept the question, edit it, or keep their original note as the card.
+
+#### Review schedule
+
+- Each card comes back **1, 3 and 7 days** after it was created.
+- Cards appear **before the user starts their next session**, as a short warm-up: *“Quick recall from Tuesday: …”*
+- At most 3 cards are shown at a time, so the warm-up never feels like homework.
+- The user thinks of the answer, reveals it, and marks **Got it** or **Forgot**.
+    - **Got it:** the card moves on to its next scheduled review.
+    - **Forgot:** the card comes back the next day before continuing its schedule.
+- After a successful 7-day review, the card is retired and counted as remembered.
+- The whole warm-up can be skipped with one tap.
+
+#### What the user sees
+
+- Recall warm-up cards before sessions, when any are due.
+- On the stats screen: cards created, cards remembered, and recall accuracy over time.
+
+#### Why it matters
+
+Focus time is only valuable if the learning sticks. Retrieval practice (actively recalling information instead of rereading it) and spaced repetition are two of the most strongly supported findings in learning science. Recall Cards connect the hours a student spends in Anchor to what they actually remember, and that directly fights the shallow, scattered attention that comes with brainrot.
+
+---
+
+### 4. Milestones
+
+#### Overview
+
+A small set of meaningful badges marks real achievements in the user’s focus journey. There are deliberately few of them, and they never interrupt.
+
+#### Rules
+
+- Each milestone is earned once and never expires.
+- Milestones are checked when a session ends.
+- A newly earned milestone appears as one quiet line on the session summary, with no popup or animation takeover.
+- All milestones are visible on the profile. Locked ones appear dimmed, with their requirement shown so users know what to aim for.
+
+#### Milestone list
+
+| Milestone | How to earn it |
+| --- | --- |
+| **First Drop** | Complete your first full session |
+| **Hands-On** | Start a session by tapping your Anchor NFC tag |
+| **Deep Dive** | Complete a 90-minute session without ending early |
+| **Unbroken Chain** | Complete 10 sessions in a row without ending any early |
+| **Steady Week** | Reach a 7-day streak |
+| **Moored** | Reach a 30-day streak |
+| **Back in the Water** | Rebuild a 3-day streak after losing one |
+| **Ten Fathoms** | Reach 10 total hours of focus |
+| **Hundred Fathoms** | Reach 100 total hours of focus |
+| **Holding the Line** | Resist 50 temptations |
+| **Iron Grip** | Resist 250 temptations |
+| **Sharp Memory** | Remember 25 Recall Cards |
+
+#### Why it matters
+
+Milestones give longer-term goals that sit above day-to-day streaks. Every badge maps to a behavior Anchor wants to encourage: finishing sessions, going deeper, staying consistent, resisting distraction and retaining what was learned. None of them reward simply opening the app. **Back in the Water** specifically rewards recovering after a broken streak, so losing a streak becomes a fresh start instead of a reason to quit.
+
+---
+
+## Build decisions
+
+The spec above doesn't settle these points, and the code needs an answer for each. If the team changes one, change it here first, then in the code. Where this section and the spec differ, this section wins.
+
+### All features
+
+- **What counts:** only sessions the server stores as completed, in any focus mode. Abandoned and strike sessions never count.
+- **Focus time** means real focus time. Pauses and breaks are not included. The clock can report a few seconds less than planned, so use the server's existing 60-second tolerance: a completed 15- or 90-minute session always reaches its limit.
+- **The server decides** streaks, freezes, milestones and cards. The app only shows them. Temptations Resisted is the exception: it stays on the phone (see below). When offline, the app shows the last streak the server sent.
+- **Release day:** one constant holds the date these rules start. Earlier days keep the old rule (any completed session counts, no freezes), so nobody's streak drops when this ships. The 15-minute minimum and freezes apply from that day on.
+- **Profile:** bring back the Profile screen that was removed on 1 December 2026. It opens from the name at the top of the drawer, as it did before.
+    - It shows the avatar, name, email and member since, then the stats it had before (sessions, total focus, best streak), then the current streak, freezes, milestones, Recall Cards stats and Temptations stats.
+    - Change password, sign out and delete account stay in Settings, where they are now, so nothing appears twice.
+
+### Focus Streak
+
+- **Source of truth:** the streak, freezes and freeze uses are worked out from the session history, never kept as a running counter. Deleting a session or sending an offline one late then corrects everything.
+- **Weeks** run Saturday to Friday. Keep this in one constant.
+- **Weekly target** is 1 to 7 focus days, 5 by default.
+- **Today and this week stay open** until they end. A week counts as soon as its target is reached.
+- **Sessions past midnight:** yesterday is not a missed day while a session that started yesterday is still running.
+- **Freezes** work in Daily mode only.
+    - A freeze day keeps the streak alive but adds no day to it.
+    - It doesn't count toward the 7 days that earn the next freeze, and doesn't restart that count.
+    - At 2 freezes, no more are earned until one is used.
+    - If the user misses more days than they have freezes, the freezes are used and the streak resets.
+    - The "A freeze kept your streak alive" note is shown once, and only if the streak is still alive.
+- **Longest streak** is never lowered. Days and weeks each have their own longest.
+- **Changing mode or weekly target** starts on the next Saturday.
+    - Each past week is judged by the rule it had at the time. Lowering the target never revives a broken streak.
+    - If the streak is alive when a new mode starts, it is recounted in the new unit: weeks in a row that met the new target, or focus days in a row. If it was already broken, it starts at 0.
+    - The settings sheet shows what the streak will become before the user confirms.
+    - Changing again before Saturday replaces the waiting change. Changing back cancels it.
+- **Streak-at-risk notification:** keep the existing one and add no new ones.
+    - Daily: send it only when today isn't a focus day yet and the user has no freeze.
+    - Weekly: send it only when every day left in the week is needed to reach the target.
+
+### Temptations Resisted
+
+- Counted only in sessions that block apps: Medium, Hard once it exists, and sessions from older app versions with no mode.
+- Attempts on the same app within 5 seconds count once.
+- Attempts during a Custom Break don't count, as today.
+- The summary line shows on completed sessions only. The lifetime total and the milestones also use completed sessions only.
+- Attempts never lower the focus score (already the rule).
+- **Everything stays on the phone:** counts, times and app names are never sent to our server. Section 3.3.3(P) of Apple's Developer Program License Agreement doesn't allow sharing data from the Family Controls framework beyond the user and their device, and our privacy policy makes the same promise.
+    - The session breakdown, lifetime total, most-attempted apps of the past week, and the Holding the Line and Iron Grip milestones are all worked out on the phone.
+    - They start again from 0 on a new phone or after reinstalling the app.
+- If iOS can't give the app's name, use "blocked apps": *"You reached for blocked apps 6 times and stayed anchored."*
+
+### Recall Cards
+
+- **Session type** is Study or Other. Sessions from older app versions have none. Sessions started from the Study Planner are Study and skip the question.
+- **Study / Other** are two buttons at the top of the category screen. The last choice is already selected (Study the first time), so most sessions need no extra tap. This replaces the separate step in the spec.
+- **Order when starting:** category screen, then the warm-up for Study sessions with cards due, then the session details.
+- **When the category screen is skipped:** Study Planner sessions go to the warm-up, then the details. For an AI suggestion from the Dashboard, the two buttons show at the top of the details, with no warm-up.
+- **One card per session**, with a note of up to 300 characters. The card stays if its session is deleted.
+- **Language:** the question is in the language of the note.
+- **Keeping the original note:** the front of the card is *"What did you learn in [session name] on [day]?"* and the answer is the note. Showing the note on the front would give the answer away. This is also the fallback when the AI isn't available.
+- **Schedule**, in the user's local days:
+    - Got it: moves to the next step (3 or 7 days after creation). If that day is today or has already passed, it's due tomorrow.
+    - Forgot: the same step again tomorrow.
+    - Got it on the 7-day step: retired and counted as remembered, even if it was forgotten before.
+    - Skipped cards stay due.
+- **Warm-up** shows only before Study sessions, never for Other.
+- **Accuracy** is Got it answers divided by all answers.
+- **Separate from the quiz review system** (SM-2), which doesn't change.
+
+### Milestones
+
+- **Past history** unlocks milestones quietly. Only ones earned after release appear on a session summary.
+- A milestone is never taken away, even if its sessions are deleted.
+- **Hands-On:** the tag must be registered to the user, and the session completed.
+- **Deep Dive:** 90 minutes or more of focus time.
+- **Unbroken Chain:** any session ended early breaks the run, in every mode.
+- **Back in the Water:** the lost streak must have been at least 3 days (or 1 week).
+- **Weekly mode equivalents:** Steady Week is 1 week, Moored is 5 weeks, Back in the Water is 1 week.
+- **Sharp Memory:** cards are reviewed before a session, so it appears on that session's summary.
+- **Holding the Line** and **Iron Grip** are worked out on the phone, and stay locked until temptations are counted.
