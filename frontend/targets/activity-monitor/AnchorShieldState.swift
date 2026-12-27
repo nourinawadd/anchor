@@ -10,13 +10,19 @@ import ManagedSettings
 //   targets/shield-action, targets/shield-config
 // (utils/shieldState.test.ts checks it). Extensions can't import the app's pod.
 
+/** A break during which the apps are unlocked. */
+struct OpenBreak: Codable {
+  var from: Date
+  var until: Date
+}
+
 /** Apps stay blocked until `endsAt`, whatever happens to the app. */
 @available(iOS 16.0, *)
 struct HardLock: Codable {
   var sessionKey: String
   var endsAt: Date
-  /** Set during a break that unlocks apps: when they're blocked again. */
-  var openUntil: Date?
+  /** Breaks that unlock apps, the current one and any already known (Pomodoro). */
+  var breaks: [OpenBreak]
   /** What was selected at the start, so editing the selection can't weaken the lock. */
   var selection: FamilyActivitySelection
 
@@ -28,8 +34,9 @@ struct HardLock: Codable {
   }
 
   func isOpen(at now: Date = Date()) -> Bool {
-    guard let openUntil = openUntil else { return false }
-    return now < openUntil.addingTimeInterval(-Self.tolerance)
+    breaks.contains {
+      now >= $0.from.addingTimeInterval(-Self.tolerance) && now < $0.until.addingTimeInterval(-Self.tolerance)
+    }
   }
 }
 

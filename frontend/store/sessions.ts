@@ -43,7 +43,7 @@ export type SessionRecord = {
   pomodoroWork?: number | null;     // minutes per focus phase
   pomodoroBreak?: number | null;    // minutes per break phase
   blockedApps?: string[];
-  /** Blocked attempts in this session — not sent yet; see utils/blocked.blockedAttemptsSupported. */
+  /** Blocked attempts, counted by the server at the end. null: not ended, nothing blocked, or an older session. */
   blockedAttempts?: number | null;
 
   // Focus Modes (docs/focus-modes.md). Absent / null on older sessions. A

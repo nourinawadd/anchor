@@ -16,9 +16,8 @@ export interface ScreenTimeSelectionSummary {
 
 /** A Hard session's lock. Times are ms since 1970. */
 export interface HardLock {
-  sessionKey:  string;
-  endsAtMs:    number;
-  openUntilMs: number | null;   // set during a break that unlocks apps
+  sessionKey: string;
+  endsAtMs:   number;
 }
 
 /** Taps on the shield's button during one session. */
@@ -36,8 +35,7 @@ interface AnchorScreenTimeNativeModule {
   clearSelection():         Promise<void>;
   applyShield():            Promise<void>;
   clearShield():            Promise<void>;
-  startHardLock(sessionKey: string, endsAtMs: number): Promise<void>;
-  openHardLock(untilMs: number, endsAtMs: number):     Promise<void>;
+  setHardLock(sessionKey: string, endsAtMs: number, breaks: [number, number][]): Promise<void>;
   endHardLock():            Promise<void>;
   getHardLock():            Promise<HardLock | null>;
   beginAttempts(sessionKey: string, maxAttempts: number | null): Promise<void>;
@@ -54,8 +52,7 @@ const noopModule: AnchorScreenTimeNativeModule = {
   clearSelection:         async () => {},
   applyShield:            async () => {},
   clearShield:            async () => {},
-  startHardLock:          async () => { throw new Error('Hard mode needs the iOS Screen Time extensions.'); },
-  openHardLock:           async () => { throw new Error('Hard mode needs the iOS Screen Time extensions.'); },
+  setHardLock:            async () => { throw new Error('Hard mode needs the iOS Screen Time extensions.'); },
   endHardLock:            async () => {},
   getHardLock:            async () => null,
   beginAttempts:          async () => {},
@@ -100,18 +97,16 @@ export const clearShield            = () => native.clearShield();
 
 /** Whether this build has the Hard lock and the shield extensions. */
 export const isHardLockReady = (): boolean =>
-  isNativeReady() && typeof native.startHardLock === 'function';
+  isNativeReady() && typeof native.setHardLock === 'function';
 
 /**
- * Block the selected apps until `endsAtMs` (under 23 h away). Call it again
- * with the same key to move the end or to end a break early. Rejects with
- * ERR_LOCK_ACTIVE while another session's lock is still running.
+ * Block the selected apps until `endsAtMs` (under 23 h away), except during
+ * `breaks` ([fromMs, untilMs]). Call it again with the same key whenever the
+ * plan changes: it replaces the whole plan. Rejects with ERR_LOCK_ACTIVE while
+ * another session's lock is still running.
  */
-export const startHardLock = (sessionKey: string, endsAtMs: number) =>
-  native.startHardLock(sessionKey, endsAtMs);
-/** A break that unlocks apps, until `untilMs`. `endsAtMs` includes the break. */
-export const openHardLock = (untilMs: number, endsAtMs: number) =>
-  native.openHardLock(untilMs, endsAtMs);
+export const setHardLock = (sessionKey: string, endsAtMs: number, breaks: [number, number][]) =>
+  native.setHardLock(sessionKey, endsAtMs, breaks);
 /** Unblock now: ended with the NFC tag, or completed. Never after a strike. */
 export const endHardLock  = () => native.endHardLock();
 export const getHardLock  = () => native.getHardLock();

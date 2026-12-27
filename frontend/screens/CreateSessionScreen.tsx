@@ -13,6 +13,7 @@ import { colors, spacing, radii, fontSize, ui } from '../constants/theme';
 import { apiFetch } from '../api/client';
 import { hSelection, hLight, hMedium, hWarning } from '../utils/haptics';
 import { isPadDevice, useResponsive } from '../utils/responsive';
+import { isNFCSupported } from '../utils/nfc';
 import { SessionCategory } from '../store/user';
 import type { BreakPlan } from '../store/sessions';
 import FocusRiskNotice from '../components/FocusRiskNotice';
@@ -30,12 +31,14 @@ import {
   getSelectionSummary,
   formatSummary,
   summaryTotal,
+  isHardLockReady,
+  getHardLock,
   type ScreenTimeSelectionSummary,
   type ScreenTimeAuthStatus,
 } from 'anchor-screen-time';
 import { GlassButton } from '../components/Glass';
 import {
-  PICKABLE_MODES, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps,
+  pickableModes, hardAvailable, modeLabel, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps,
   initialFocusMode, mediumStartIssue, type FocusMode,
 } from '../utils/focusMode';
 
@@ -194,6 +197,16 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const [focusMode, setFocusMode] = useState<FocusMode>(DEFAULT_FOCUS_MODE);
   const modePickedRef = useRef(false);   // the user tapped a mode before the default loaded
   const modeBlocks = shieldsApps(focusMode);
+  // Hard is offered only on a phone with NFC, a registered tag and the shield extensions.
+  const [nfcReady, setNfcReady] = useState(false);
+  useEffect(() => {
+    if (isPadDevice || !isHardLockReady()) return;
+    let alive = true;
+    isNFCSupported().then(ok => { if (alive) setNfcReady(ok); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const hardOk = hardAvailable({ lockReady: isHardLockReady(), nfc: nfcReady, tags: nav.userTags.length });
+  const modes  = pickableModes(hardOk);
   const startingRef = useRef(false);     // Start is checking Medium's setup (no double start)
 
   // Focus-Risk warning (optional; never blocks Start)
@@ -241,16 +254,17 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       let saved: string | null = null;
       try { saved = await AsyncStorage.getItem(FOCUS_MODE_STORAGE_KEY); } catch { /* none */ }
       let blockedAppsReady = false;
-      if (!parseFocusMode(saved) && screenTimeNativeReady()) {
+      const known = parseFocusMode(saved);
+      if ((!known || (known === 'HARD' && !hardOk)) && screenTimeNativeReady()) {
         try {
           const [status, summary] = await Promise.all([getAuthorizationStatus(), getSelectionSummary()]);
           blockedAppsReady = status === 'approved' && summaryTotal(summary) > 0;
         } catch { /* treat as not set up */ }
       }
-      if (alive && !modePickedRef.current) setFocusMode(initialFocusMode(saved, blockedAppsReady));
+      if (alive && !modePickedRef.current) setFocusMode(initialFocusMode(saved, blockedAppsReady, hardOk));
     })();
     return () => { alive = false; };
-  }, []);
+  }, [hardOk]);   // a saved Hard waits for the tags and the NFC check
 
   const pickMode = (mode: FocusMode) => {
     modePickedRef.current = true;
@@ -525,10 +539,10 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     ...(prefill?.planBlockId ? { planBlockId: prefill.planBlockId } : {}),
   } : null;
 
-  // Medium blocks apps, so it needs Screen Time access and at least one
+  // Medium and Hard block apps, so they need Screen Time access and at least one
   // blocked app. Reads the live state (the user may have changed it in
   // Settings), then explains what's missing and opens the setup.
-  const mediumReady = async (): Promise<boolean> => {
+  const blockingReady = async (): Promise<boolean> => {
     let status = stStatus;
     let summary = stSummary;
     if (screenTimeNativeReady()) {
@@ -546,13 +560,24 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     Alert.alert(
       issue === 'NO_ACCESS' ? 'Screen Time access needed' : 'Choose apps to block',
       issue === 'NO_ACCESS'
-        ? 'Medium blocks your chosen apps, so Anchor needs Screen Time access first. You can also pick Easy to focus without blocking.'
-        : 'Medium blocks the apps you choose. Pick at least one app, category or site first, or pick Easy to focus without blocking.',
+        ? `${modeLabel(focusMode)} blocks your chosen apps, so Anchor needs Screen Time access first. You can also pick Easy to focus without blocking.`
+        : `${modeLabel(focusMode)} blocks the apps you choose. Pick at least one app, category or site first, or pick Easy to focus without blocking.`,
       [
         { text: 'Not now', style: 'cancel' },
         { text: issue === 'NO_ACCESS' ? 'Allow access' : 'Choose apps', onPress: () => { configureScreenTime(); } },
       ],
     );
+    return false;
+  };
+
+  // After a Hard strike the apps stay blocked until that session's planned end.
+  // A new Hard session can't start until then.
+  const hardLockFree = async (): Promise<boolean> => {
+    const lock = await getHardLock().catch(() => null);
+    if (!lock) return true;
+    hWarning();
+    const time = new Date(lock.endsAtMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    Alert.alert('Apps still blocked', `Your last Hard session blocks your apps until ${time}. You can start a new one after that, or pick another mode now.`);
     return false;
   };
 
@@ -566,7 +591,8 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     }
     startingRef.current = true;
     try {
-      if (focusMode === 'MEDIUM' && !(await mediumReady())) return;
+      if (modeBlocks && !(await blockingReady())) return;
+      if (focusMode === 'HARD' && !(await hardLockFree())) return;
       hMedium();
       nav.navigate(screen, startParams);
     } finally {
@@ -768,20 +794,18 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           maxLength={100}
         />
 
-        {/* Focus mode (docs/focus-modes.md). Hard isn't built yet, so it isn't offered. */}
+        {/* Focus mode (docs/focus-modes.md). Hard is offered only where it can work. */}
         <SectionLabel>Focus Mode</SectionLabel>
         <View style={styles.durationRow}>
-          {PICKABLE_MODES.map(m => {
+          {modes.map(m => {
             const active = m.key === focusMode;
             return (
               <GlassButton
                 key={m.key}
                 style={[styles.durationChip, active && styles.durationChipActive]}
                 onPress={() => {
-                  const mode = parseFocusMode(m.key);
-                  if (!mode) return;
                   hSelection();
-                  pickMode(mode);
+                  pickMode(m.key);
                 }}
                 activeOpacity={0.75}
                 accessibilityLabel={`${m.label} mode`}
@@ -795,7 +819,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           })}
         </View>
         <Text style={styles.modeDescription}>
-          {PICKABLE_MODES.find(m => m.key === focusMode)?.description}
+          {modes.find(m => m.key === focusMode)?.description}
         </Text>
 
         {/* Duration (non-Pomodoro) OR Preset + Total Duration (Pomodoro) */}
@@ -994,7 +1018,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           </>
         )}
 
-        {/* Screen Time real blocking (iOS only) — Medium is the only mode that blocks apps */}
+        {/* Screen Time real blocking (iOS only) — for the modes that block apps */}
         {screenTimeSupported() && modeBlocks && (
           <>
             <SectionLabel>Screen Time Shield</SectionLabel>
@@ -1032,8 +1056,8 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
         )}
 
         {/* Actions — with a registered tag, NFC is required to start; without
-            one, the session starts with no taps. Easy, Medium and Strict end
-            without the tag (docs/focus-modes.md). iPads have no NFC hardware,
+            one, the session starts with no taps. Only Hard needs the tag to
+            end early (docs/focus-modes.md). iPads have no NFC hardware,
             so they always take the no-tap path. */}
         {nav.userTags.length > 0 && !isPadDevice ? (
           <GlassButton

@@ -37,7 +37,7 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   const streak       = Number.isFinite(serverStreak) ? serverStreak : computeStreak(nav.sessions);
   const streakGrew   = Number.isFinite(serverStreak) && nav.params.streakDelta === '1';
   const whileClosed  = nav.params.finishedWhileClosed === '1';
-  // Strict mode strike (decided by the server): score 0, no streak.
+  // Strict or Hard strike (decided by the server): score 0, no streak.
   const isStrike     = nav.params.strike === '1';
   const strikeReason = (nav.params.strikeReason || null) as StrikeReason | null;
   // Focus mode ('' / missing = a session from before Focus Modes: no label).
@@ -131,6 +131,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
           </View>
           {isStrike && (
             <Text style={styles.streakNote}>This session doesn't count toward your streak.</Text>
+          )}
+          {strikeReason === 'TOO_MANY_ATTEMPTS' && (
+            <Text style={styles.streakNote}>Your apps stay blocked until the planned end.</Text>
           )}
         </Card>
 

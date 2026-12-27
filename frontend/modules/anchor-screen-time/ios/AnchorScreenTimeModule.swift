@@ -29,14 +29,34 @@ private enum SelectionStore {
 /** Wakes the activity-monitor extension when the Hard lock changes, even if Anchor is closed. */
 @available(iOS 16.0, *)
 private enum LockSchedule {
-  static let end    = DeviceActivityName("anchor.hard.end")
-  static let relock = DeviceActivityName("anchor.hard.relock")
+  private static let end = DeviceActivityName("anchor.hard.end")
+  /// iOS allows about 20 schedules per app. Later breaks are scheduled when
+  /// the app next runs, since it sets the lock again at every phase change.
+  private static let maxBreaks = 8
+  private static let changes = (0..<(maxBreaks * 2)).map { DeviceActivityName("anchor.hard.change.\($0)") }
+
+  /// One wake-up at the end, and one at the start and end of each break.
+  static func set(_ lock: HardLock) throws {
+    try wake(end, at: lock.endsAt)
+    let now = Date()
+    let times = lock.breaks
+      .filter { $0.until > now && $0.from < lock.endsAt }
+      .prefix(maxBreaks)
+      .flatMap { [$0.from, $0.until] }
+      .filter { $0 > now && $0 < lock.endsAt }
+    for (name, time) in zip(changes, times) { try wake(name, at: time) }
+    DeviceActivityCenter().stopMonitoring(Array(changes.dropFirst(times.count)))
+  }
+
+  static func clear() {
+    DeviceActivityCenter().stopMonitoring([end] + changes)
+  }
 
   /// iOS rejects intervals under 15 minutes, so the interval starts at the
   /// moment that matters instead of ending there. Hours, minutes and seconds
   /// only (full dates are unreliable), which means `date` must be under a day
   /// away. A start that isn't in the future would be booked for tomorrow.
-  static func wake(_ name: DeviceActivityName, at date: Date) throws {
+  private static func wake(_ name: DeviceActivityName, at date: Date) throws {
     let from  = max(date, Date().addingTimeInterval(5))
     let start = Date(timeIntervalSinceReferenceDate: from.timeIntervalSinceReferenceDate.rounded(.up))
     let parts: Set<Calendar.Component> = [.hour, .minute, .second]
@@ -46,10 +66,6 @@ private enum LockSchedule {
       repeats: false
     )
     try DeviceActivityCenter().startMonitoring(name, during: schedule)
-  }
-
-  static func stop(_ names: [DeviceActivityName]) {
-    DeviceActivityCenter().stopMonitoring(names)
   }
 }
 
@@ -203,9 +219,10 @@ public class AnchorScreenTimeModule: Module {
 
     // MARK: Hard lock
 
-    // Blocks the selected apps until endsAtMs, even if Anchor is killed. Call it
-    // again with the same key to move the end or to close a break early.
-    AsyncFunction("startHardLock") { (sessionKey: String, endsAtMs: Double, promise: Promise) in
+    // Blocks the selected apps until endsAtMs, even if Anchor is killed, except
+    // during `breaks` ([fromMs, untilMs] pairs). Call it again with the same key
+    // whenever the end or the breaks change: it replaces the whole plan.
+    AsyncFunction("setHardLock") { (sessionKey: String, endsAtMs: Double, breaks: [[Double]], promise: Promise) in
       guard #available(iOS 16.0, *) else {
         promise.reject("ERR_UNSUPPORTED", "Family Controls requires iOS 16+")
         return
@@ -233,20 +250,10 @@ public class AnchorScreenTimeModule: Module {
         return
       }
       let lock = HardLock(
-        sessionKey: sessionKey, endsAt: Self.date(endsAtMs), openUntil: nil, selection: selection)
-      Self.setLock(lock, replacing: current, promise)
-    }
-
-    // A break that unlocks apps: they're blocked again at untilMs, even if
-    // Anchor is suspended or killed. endsAtMs is the planned end, break included.
-    AsyncFunction("openHardLock") { (untilMs: Double, endsAtMs: Double, promise: Promise) in
-      guard #available(iOS 16.0, *), let current = Self.activeLock() else {
-        promise.reject("ERR_NO_LOCK", "No Hard lock is active")
-        return
-      }
-      var lock = current
-      lock.openUntil = Self.date(untilMs)
-      lock.endsAt = Self.date(endsAtMs)
+        sessionKey: sessionKey,
+        endsAt: Self.date(endsAtMs),
+        breaks: breaks.filter { $0.count == 2 }.map { OpenBreak(from: Self.date($0[0]), until: Self.date($0[1])) },
+        selection: selection)
       Self.setLock(lock, replacing: current, promise)
     }
 
@@ -255,21 +262,13 @@ public class AnchorScreenTimeModule: Module {
       if #available(iOS 16.0, *) {
         AnchorShieldState.saveLock(nil)
         AnchorShieldState.reconcile()
-        LockSchedule.stop([LockSchedule.end, LockSchedule.relock])
+        LockSchedule.clear()
       }
     }
 
     AsyncFunction("getHardLock") { () -> [String: Any]? in
       guard #available(iOS 16.0, *), let lock = Self.activeLock() else { return nil }
-      var result: [String: Any] = [
-        "sessionKey":  lock.sessionKey,
-        "endsAtMs":    Self.ms(lock.endsAt),
-        "openUntilMs": NSNull(),
-      ]
-      if lock.isOpen(), let openUntil = lock.openUntil {
-        result["openUntilMs"] = Self.ms(openUntil)
-      }
-      return result
+      return ["sessionKey": lock.sessionKey, "endsAtMs": Self.ms(lock.endsAt)]
     }
 
     // MARK: Attempts
@@ -312,18 +311,13 @@ public class AnchorScreenTimeModule: Module {
     // Saved first: replacing a schedule wakes the extension, which reads this.
     AnchorShieldState.saveLock(lock)
     do {
-      try LockSchedule.wake(LockSchedule.end, at: lock.endsAt)
-      if let openUntil = lock.openUntil, openUntil < lock.endsAt {
-        try LockSchedule.wake(LockSchedule.relock, at: openUntil)
-      } else {
-        LockSchedule.stop([LockSchedule.relock])
-      }
+      try LockSchedule.set(lock)
     } catch {
       AnchorShieldState.saveLock(old)
       if let old = old {
-        try? LockSchedule.wake(LockSchedule.end, at: old.endsAt)
+        try? LockSchedule.set(old)
       } else {
-        LockSchedule.stop([LockSchedule.end, LockSchedule.relock])
+        LockSchedule.clear()
       }
       AnchorShieldState.reconcile()
       promise.reject("ERR_SCHEDULE", error.localizedDescription)

@@ -1,6 +1,6 @@
 // frontend/utils/blocked.ts
 // What a session blocks, in words, and whether blocked attempts can be counted.
-import type { ScreenTimeSelectionSummary } from 'anchor-screen-time';
+import { isHardLockReady, type ScreenTimeSelectionSummary } from 'anchor-screen-time';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -18,12 +18,10 @@ export function describeBlocked(s: ScreenTimeSelectionSummary | null | undefined
 }
 
 /**
- * Whether the app can count blocked attempts (a shielded app opened during
- * focus). Nothing reports them yet — POST /sessions/:id/log is never called —
- * so the count would always be 0. A Screen Time shield extension will report
- * them; flip this to true then. While false, the "Blocked attempts" rows are
- * hidden rather than showing a misleading 0.
+ * Whether the app can count blocked attempts: the shield extension reports
+ * each tap on its button. Without it (an older build, or not iOS) the
+ * "Blocked attempts" rows are hidden rather than showing a misleading 0.
  */
 export function blockedAttemptsSupported(): boolean {
-  return false;
+  return isHardLockReady();
 }

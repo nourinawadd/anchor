@@ -27,6 +27,8 @@ import {
 } from '../utils/focusMode';
 import { decideStrictAbsence, strictDeadline, LOCK_FROM_ANCHOR_MS } from '../utils/presence';
 import { queueEnd, isRetryable } from '../utils/pendingEnds';
+import { hardLockPlan, HARD_MAX_ATTEMPTS } from '../utils/hardLock';
+import { syncAttempts } from '../utils/attemptSync';
 import {
   startMonitoring as startLockMonitoring,
   stopMonitoring as stopLockMonitoring,
@@ -40,6 +42,7 @@ import {
   applyShield as applyScreenTimeShield,
   clearShield as clearScreenTimeShield,
   getSelectionSummary,
+  isHardLockReady, setHardLock, endHardLock, beginAttempts, endAttempts,
 } from 'anchor-screen-time';
 import { describeBlocked, blockedAttemptsSupported } from '../utils/blocked';
 import {
@@ -102,6 +105,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // before Focus Modes): shielded as before, never a strike.
   const focusMode   = parseFocusMode(nav.params.focusMode);
   const isStrict    = focusMode === 'STRICT';
+  const isHard      = focusMode === 'HARD';
   const shields     = shieldsApps(focusMode);
 
   const FOCUS_SECS = isPomo ? pomoWork  * 60 : totalSecs;
@@ -119,7 +123,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const breakPlan = isPomo ? null : parseBreakPlanParam(nav.params.breakPlan);
   // A new session with a plan waits for the server to accept it before the
   // timer, shield and Live Activity start; a rejected plan means no session.
-  const awaitsServer = !!breakPlan && !resumeId && !!nav.token;
+  // Hard waits too: the server checks the tag and counts the attempts.
+  const awaitsServer = (!!breakPlan || isHard) && !resumeId && !!nav.token;
 
   // Resuming a Custom Breaks session after an app kill: App passes the recorded
   // breaks. Read once at mount. `open` is a break still running; `expiredOpen`
@@ -210,9 +215,10 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const [nfcModal,     setNfcModal]     = useState(false);
   const [nfcPhase,     setNfcPhase]     = useState<NfcModalPhase>('scanning');
   const [stLabel,      setStLabel]      = useState('');  // "1 category · 2 apps" shielded by Screen Time
-  // Blocked attempts this session. Nothing reports them yet (see utils/blocked);
-  // the shield extension will feed this once blockedAttemptsSupported() is true.
-  const [blockedAttempts] = useState(0);
+  // Taps on the blocked-app shield this session, read when Anchor comes back.
+  const [blockedAttempts, setBlockedAttempts] = useState(0);
+  // Hard, but the native lock couldn't be set: use the normal shield instead.
+  const [hardFallback, setHardFallback] = useState(false);
 
   const startedAt      = useRef(resumeStartedAt ?? new Date());
   const sessionIdRef   = useRef<string | null>(null);
@@ -320,6 +326,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // Resumed sessions already exist server-side — adopt the id, don't re-create.
     if (resumeId) {
       sessionIdRef.current = resumeId;
+      startCountingAttempts(resumeId);
       // A break that ran out while the app was dead: close it (the server may
       // already have, hence NO_OPEN_BREAK is fine). Focus resumes meanwhile.
       if (resumeBreakInfo?.expiredOpen) {
@@ -370,18 +377,22 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     })
       .then(data => {
         sessionIdRef.current = data.id;
+        startCountingAttempts(data.id);
         if (!isPomo) setBreakState(normalizeBreakState(data));
         if (awaitsServer) { setCreating(false); setRunning(true); }
       })
       .catch((err: any) => {
         console.error(err);
         if (!awaitsServer) return;   // unchanged: plan-less sessions carry on offline
-        if (typeof err?.status === 'number') {
+        if (typeof err?.status === 'number' || isHard) {
           // The server answered and refused (e.g. an invalid break plan): no
           // session exists, so don't start one. Leaving unmounts this screen.
+          // Hard never runs without the server.
           Alert.alert(
             "Couldn't start session",
-            err.message || 'The server rejected this session’s break plan.',
+            typeof err?.status !== 'number'
+              ? 'Hard mode needs an internet connection to start.'
+              : err.message || 'The server rejected this session’s break plan.',
             [{ text: 'OK', onPress: () => { nav.endLiveSession(); nav.navigate('CreateSession'); } }],
             { cancelable: false },
           );
@@ -400,11 +411,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // focus→break→focus) still re-asserts the shield on foreground.
   // Custom Breaks: apps stay blocked during a break unless the plan unlocks them
   // (breakUnlocks); they're blocked again as soon as focus resumes.
-  // Focus Modes: only Medium (or a session with no mode) blocks apps; Easy and
-  // Strict never apply the shield (and clear any one left behind).
+  // Focus Modes: this shield is for Medium (or a session with no mode); Easy
+  // and Strict never apply it (and clear any one left behind). Hard has its own
+  // lock (below) and uses this one only if that couldn't be set.
   useEffect(() => {
     if (!screenTimeSupported() || creating) return;   // nothing is blocked until the server accepts
-    const block = shields && phase === 'focus' && !breakUnlocks;
+    const block = shields && (!isHard || hardFallback) && phase === 'focus' && !breakUnlocks;
     shieldOpsRef.current = shieldOpsRef.current.then(async () => {
       if (unmountedRef.current) return;   // session over — never re-block after leaving
       try {
@@ -423,7 +435,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         // Authorization revoked or no selection — silently skip, session continues
       }
     });
-  }, [phase, round, creating, breakUnlocks]);
+  }, [phase, round, creating, breakUnlocks, hardFallback]);
 
   // What the user has shielded (for the blocked card and the summary).
   useEffect(() => {
@@ -956,13 +968,19 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // Core end logic — called after NFC scan (with uid) or directly (without).
   // `left` is set when a Strict session ends because the user left the app:
   // it carries when the 10 s ran out and the focus time at the moment they left.
-  const doEnd = async (nfcTagUid: string | null, left?: { endedAt: Date; focusSecs: number }) => {
+  // `outOfAttempts` is set when a Hard session ends at the attempt limit.
+  const doEnd = async (
+    nfcTagUid: string | null,
+    left?: { endedAt: Date; focusSecs: number },
+    outOfAttempts = false,
+  ) => {
     // Once only: the Strict timer, a foreground check and the Stop button can race.
     if (endStartedRef.current) return;
     endStartedRef.current = true;
     // Ending from the background (Strict): keep running until /end is sent.
     clearStrictAway({ keepTask: true });
-    if (shieldAppliedRef.current) {
+    // Not in Hard: the server may still refuse the end (no tag).
+    if (shieldAppliedRef.current && !isHard) {
       clearScreenTimeShield().catch(() => {});
       shieldAppliedRef.current = false;
     }
@@ -972,28 +990,41 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // Distractions are counted server-side from APP_BLOCKED + DISTRACTION
     // focus-log events and returned by /end. This local score is only the
     // offline fallback, so it assumes none were recorded.
-    let blockedAttemptsVal = 0;
+    let blockedAttemptsVal = blockedAttempts;
     const pomoBon = isPomo ? 8 : 0;
     const score   = Math.min(
       99,
       Math.max(20, Math.round(completionRatio * 80) + pomoBon + 12),
     );
     const endedAt = left ? left.endedAt : new Date();
-    const finalStatus = !left && focusDone() ? 'COMPLETED' : 'ABANDONED';
-    // Strict: the server decides the strike; the app only says why it ended.
-    const endReason: StrikeReason | null = !isStrict || finalStatus === 'COMPLETED'
-      ? null
+    const allFocusDone = focusDone();
+    // The server counts the attempts at /end, so it needs the latest ones first.
+    let unsentAttempts: string[] = [];
+    if (shields && nav.token && sessionIdRef.current) {
+      const a = await syncAttempts(sessionIdRef.current, nav.token, isHard);
+      unsentAttempts     = a.unsent;
+      blockedAttemptsVal = a.count;
+      if (a.limitReached) outOfAttempts = true;
+    }
+    const finalStatus = !left && !outOfAttempts && allFocusDone ? 'COMPLETED' : 'ABANDONED';
+    // The server decides the strike; the app only says why it ended.
+    const endReason: StrikeReason | null = outOfAttempts ? 'TOO_MANY_ATTEMPTS'
+      : !isStrict || finalStatus === 'COMPLETED' ? null
       : left ? 'LEFT_APP' : 'ENDED_EARLY';
     // Completed: leave a "Session complete" card up (Lock Screen, Watch) for a
     // while. Abandoned: remove it at once.
-    liveActivityEndedRef.current = true;
-    endLiveActivity({ completed: finalStatus === 'COMPLETED' }).catch(() => {});
+    // Hard: only once the server hasn't refused.
+    const closeLiveActivity = () => {
+      liveActivityEndedRef.current = true;
+      endLiveActivity({ completed: finalStatus === 'COMPLETED' }).catch(() => {});
+    };
+    if (!isHard) closeLiveActivity();
 
     // Custom Breaks. Ending mid-break just ends the session — the server closes
     // the break itself, so no endBreak call. Clearing the ref stops the break
     // countdown / foreground handler from ending it during the request below.
     const openBreak = customBreakRef.current;
-    customBreakRef.current = null;
+    if (!isHard) customBreakRef.current = null;   // Hard: a refused end leaves the break running
     const local = localBreaksRef.current;
     let breaksTaken  = local.count;
     let breakMinutes = Math.round((local.closedMs + (openBreak ? breakSpentMs(openBreak) : 0)) / 60_000);
@@ -1029,6 +1060,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           distractionCount?: number;
           blockedAppAttempts?: number;
           detectedDistractions?: number;
+          hardAttempts?: { attempts: number } | null;
         }>(
           `/sessions/${sessionIdRef.current}/end`, nav.token, {
             method: 'PATCH',
@@ -1038,9 +1070,9 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         finalScore      = res.session.focusScore ?? score;
         if (res.session.strike) strike = { reason: res.session.strikeReason ?? null };
         streak             = String(res.streak);
-        blockedAttemptsVal = res.distractionCount ?? 0;
+        blockedAttemptsVal = res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0;
         const day = res.session.dateStr ?? toDateStr(endedAt);
-        streakGrew = finalStatus === 'COMPLETED' && day === toDateStr(new Date())
+        streakGrew = finalStatus === 'COMPLETED' && !strike && day === toDateStr(new Date())
           && isFirstCompletedOfDay(nav.sessions, sessionIdRef.current, day);
         // Server's break totals win; a server without break support omits them.
         if (typeof res.session.breaksTaken  === 'number') breaksTaken  = res.session.breaksTaken;
@@ -1048,11 +1080,17 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         serverAnswered = true;
         nav.refreshSessions();
       } catch (e) {
+        // Hard: refused without the user's tag, and the session keeps running.
+        if (isHard && (e as { status?: number }).status === 403) {
+          endStartedRef.current = false;
+          if (!outOfAttempts) Alert.alert("Session still running", 'Scan your NFC tag to end a Hard session early.');
+          return;
+        }
         // Network failure — continue with local values. The end is kept and
         // sent once the server can be reached (utils/pendingEnds), in every
         // mode: otherwise the next launch would resume the session or mark it
         // completed with its full time.
-        if (isRetryable(e)) queueEnd(sessionIdRef.current, endBody).catch(() => {});
+        if (isRetryable(e)) queueEnd(sessionIdRef.current, endBody, unsentAttempts).catch(() => {});
       }
     }
 
@@ -1063,7 +1101,22 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       if (strike) finalScore = 0;
     }
 
-    if (finalStatus === 'COMPLETED') {
+    if (isHard) {
+      customBreakRef.current = null;
+      closeLiveActivity();
+    }
+    // After a Hard strike the apps stay blocked until the planned end, and the
+    // shield keeps saying why. Otherwise the session's lock and count are over.
+    // Queued behind any lock call still running, so it can't be set again.
+    if (shields && !strike) {
+      shieldOpsRef.current = shieldOpsRef.current.then(async () => {
+        if (isHard) await endHardLock().catch(() => {});
+        if (isHardLockReady()) await endAttempts().catch(() => {});
+      });
+    }
+
+    const completed = finalStatus === 'COMPLETED' && !strike;
+    if (completed) {
       addSessionEvent({
         title:     sessionName,
         startDate: new Date(endedAt.getTime() - actualMinutes * 60_000),
@@ -1072,13 +1125,13 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       }).catch(() => {});
     }
 
-    finalStatus === 'COMPLETED' ? hSuccess() : hMedium();
+    completed ? hSuccess() : hMedium();
     nav.endLiveSession();   // the session is over: App unmounts this screen as we leave
     nav.navigate('SessionComplete', {
       ...nav.params,
       actualMinutes: String(actualMinutes),
       focusScore:    String(finalScore),
-      // Only a shielded session (Medium, or no mode) has blocked apps to report.
+      // Only a shielded session (Medium, Hard, or no mode) has blocked apps to report.
       blockedLabel:    shields ? blockedLabel : '',
       blockedAttempts: String(blockedAttemptsVal),
       streak,
@@ -1097,6 +1150,72 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // The Strict guard's listeners outlive renders; they call the latest doEnd.
   const doEndRef = useRef(doEnd);
   doEndRef.current = doEnd;
+
+  // ─── Hard mode (docs/focus-modes.md) ──────────────────────────────────────
+  // The native lock blocks the apps until the planned end, even if Anchor is
+  // closed. It gets the whole plan again at every change: a phase, a break, a
+  // pause. Declared after the timer effects, so their deadlines are fresh.
+  useEffect(() => {
+    const id = sessionIdRef.current;
+    if (!isHard || creating || !id) return;
+    if (!isHardLockReady()) { setHardFallback(true); return; }
+    const nowMs    = Date.now();
+    const leftTo   = (deadlineMs: number) => Math.max(0, (deadlineMs - nowMs) / 1000);
+    const phaseLeft = focusRunning ? leftTo(deadlineRef.current) : remaining;
+    const plan = hardLockPlan({
+      nowMs,
+      running,
+      focusLeftSecs: customBreak ? customBreak.savedFocusSecs : phaseLeft,
+      ...(isPomo ? {
+        pomo: { phase, breakLeftSecs: phaseLeft, round, maxRounds, focusSecs: FOCUS_SECS, breakSecs: BREAK_SECS },
+      } : {
+        customBreak: customBreak && {
+          leftSecs: running ? leftTo(breakDeadlineRef.current) : breakRemaining,
+          unlocks:  breakUnlocks,
+        },
+        plannedBreakSecs: (planRef.current?.planned ?? [])
+          .reduce((sum, b, i) => sum + (takenPlannedRef.current.has(i) ? 0 : b.duration * 60), 0),
+      }),
+    });
+    shieldOpsRef.current = shieldOpsRef.current.then(async () => {
+      if (endStartedRef.current || unmountedRef.current) return;
+      try {
+        if (plan) await setHardLock(id, plan.endsAtMs, plan.breaks);
+        else await endHardLock();
+        setHardFallback(false);
+      } catch (e) {
+        console.warn('[hard] could not set the lock; using the normal shield', e);
+        setHardFallback(true);
+      }
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creating, running, focusRunning, phase, round, customBreak]);
+
+  /** Send new shield taps to the server; at the Hard limit, end with a strike. */
+  const checkAttempts = async () => {
+    const id = sessionIdRef.current;
+    if (!shields || !id || !nav.token || endStartedRef.current) return;
+    const a = await syncAttempts(id, nav.token, isHard);
+    if (unmountedRef.current || endStartedRef.current) return;
+    setBlockedAttempts(a.count);
+    if (a.limitReached) doEndRef.current(null, undefined, true);
+  };
+
+  /** Count this session's taps from now on (a resumed session keeps its count). */
+  function startCountingAttempts(id: string) {
+    if (!shields || !isHardLockReady()) return;
+    beginAttempts(id, isHard ? HARD_MAX_ATTEMPTS : null).then(checkAttempts).catch(() => {});
+  }
+
+  // Taps happen while the user is in another app: look when they come back.
+  useEffect(() => {
+    if (!shields) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') checkAttempts();
+    });
+    return () => sub.remove();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Snapshot of where the session stands as the user leaves (Strict). */
   const strictAwayNow = (nowMs: number, startedAtMs: number = nowMs): StrictAway | null => {
@@ -1238,9 +1357,9 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
   const STRIKE_WARNING = 'Ending now counts as a strike: score 0 and no streak for this session.';
 
-  // Stop button. Easy, Medium and Strict stop without the tag (only Hard will
-  // need it): a confirmation, then end. Strict ended early warns about the
-  // strike instead. A session with no mode (from before Focus Modes) still
+  // Stop button. Easy, Medium and Strict stop without the tag: a confirmation,
+  // then end. Strict ended early warns about the strike instead. Hard needs the
+  // tag until all focus is done. A session with no mode (from before Focus Modes) still
   // needs the registered tag, as before.
   const onStop = () => {
     if (isStrict && !focusDone()) {
@@ -1255,7 +1374,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       );
       return;
     }
-    if (tagToStop) openNfcEndModal(); else confirmEnd();
+    if (tagToStop && !(isHard && focusDone())) openNfcEndModal(); else confirmEnd();
   };
 
   // End button: shows Alert, then ends without NFC.
@@ -1455,7 +1574,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           <Text style={styles.breakNote}>You've used all your breaks for this session. Keep it up!</Text>
         )}
 
-        {/* Blocked apps: only Medium (or a session with no mode) shields any. */}
+        {/* Blocked apps: Medium, Hard, or a session with no mode. */}
         {shields && (
           <View style={styles.blockedCard}>
             <Ionicons name="lock-closed-outline" size={18} color={colors.mutedLight} style={styles.blockedIcon} />
@@ -1464,7 +1583,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
                 {blockedLabel ? `${blockedLabel} blocked` : 'Screen Time shield'}
               </Text>
               <Text style={styles.blockedSub}>
-                {tagToStop ? 'NFC tag required to stop' : 'Shielded during focus'}
+                {isHard ? 'Until the end. Only your NFC tag ends it early'
+                  : tagToStop ? 'NFC tag required to stop' : 'Shielded during focus'}
               </Text>
             </View>
           </View>
@@ -1473,7 +1593,9 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         {shields && blockedAttemptsSupported() && (
           <View style={styles.riskRow}>
             <Text style={styles.riskLabel}>BLOCKED ATTEMPTS</Text>
-            <Text style={styles.riskValue}>{blockedAttempts}</Text>
+            <Text style={styles.riskValue}>
+              {isHard ? `${blockedAttempts} of ${HARD_MAX_ATTEMPTS}` : blockedAttempts}
+            </Text>
           </View>
         )}
       </View>
