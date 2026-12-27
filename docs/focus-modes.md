@@ -1,6 +1,6 @@
 # Focus Modes
 
-The user picks a **focus mode** when creating a session. The mode decides whether apps are blocked and what counts as breaking the session. It works with every timer type (Countdown, Pomodoro, Stopwatch). Later work on Focus Modes follows this doc.
+The user picks a **focus mode** when creating a session. The mode decides whether apps are blocked and what counts as breaking the session. It works with both timer types (Countdown and Pomodoro). Later work on Focus Modes follows this doc.
 
 Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tests: `backend/test/focusModes.test.js`.
 
@@ -62,6 +62,7 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 | `status: 'COMPLETED'`, focus time more than 60 s short of planned | Strike, reason `ENDED_EARLY`. |
 
 - "Focus time" is the server-clamped `actualDurationSec` (never more than wall-clock time minus break time, plus 60 s). The 60 s is the existing clock tolerance, `CLOCK_SKEW_TOLERANCE_SEC`.
+- **The server's clock bounds the app's times.** An `endedAt` or `startedAt` more than 60 s in the future becomes the server's now (every mode). For Strict, wall-clock time is also never more than the time from when the server created the session to the `/end` request. The app creates the session the moment Start is tapped, so this costs nothing to an honest session. Without it, a backdated `startedAt` or a future `endedAt` turned an early stop into a completed session with no strike.
 - A strike session is stored as **`ABANDONED`** (no new status), with `focusScore: 0`, `strike: true` and `strikeReason`.
 - Easy, Medium and no-mode sessions keep the usual rules: ABANDONED gets score `null` and no strike; COMPLETED gets the normal score.
 

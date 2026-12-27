@@ -16,7 +16,7 @@ import { toUserDate, isValidTimezone } from '../../utils/datetime.js';
 import { plannedSecOf } from '../../models/Session.js';
 
 export const LABELS = Object.freeze({ COMPLETED: 0, ABANDONED: 1 });
-export const TIMER_MODES = Object.freeze(['COUNTDOWN', 'POMODORO', 'STOPWATCH']);
+export const TIMER_MODES = Object.freeze(['COUNTDOWN', 'POMODORO']);
 
 export const RECENT_OUTCOMES_N      = 5;
 export const DISTRACTION_WINDOW_MS  = 7 * 24 * 3600_000;
@@ -28,7 +28,7 @@ export const FEATURE_NAMES = Object.freeze([
   'hour_sin', 'hour_cos',
   'weekday_sin', 'weekday_cos',
   'log_planned_minutes',
-  'is_pomodoro', 'is_stopwatch',
+  'is_pomodoro',
   'category_abandon_rate',
   'last_abandoned', 'recent_abandon_rate',
   'log_recent_distractions',
@@ -39,7 +39,7 @@ export const FACTOR_GROUPS = Object.freeze({
   time_of_day:         ['hour_sin', 'hour_cos'],
   day_of_week:         ['weekday_sin', 'weekday_cos'],
   planned_duration:    ['log_planned_minutes'],
-  timer_mode:          ['is_pomodoro', 'is_stopwatch'],
+  timer_mode:          ['is_pomodoro'],
   category_history:    ['category_abandon_rate'],
   recent_outcomes:     ['last_abandoned', 'recent_abandon_rate'],
   recent_distractions: ['log_recent_distractions'],
@@ -139,8 +139,7 @@ export function buildFeatures(setup, prior, distractions) {
     weekday_sin: Math.sin((2 * Math.PI * local.weekday) / 7),
     weekday_cos: Math.cos((2 * Math.PI * local.weekday) / 7),
     log_planned_minutes: Math.log(Math.max(1, minutes)),
-    is_pomodoro:  timerMode === 'POMODORO' ? 1 : 0,
-    is_stopwatch: timerMode === 'STOPWATCH' ? 1 : 0,
+    is_pomodoro: timerMode === 'POMODORO' ? 1 : 0,
     category_abandon_rate: categoryRate,
     // No previous session → the (uninformative) prior rate, not a fake outcome.
     last_abandoned: last === null ? priorRate : last,

@@ -1,4 +1,4 @@
-// Custom Breaks (COUNTDOWN / STOPWATCH): plan validation, break endpoints,
+// Custom Breaks (COUNTDOWN): plan validation, break endpoints,
 // allowance (with early-end refunds), clamping, auto-closing, concurrency, and
 // how breaks affect focus time, score and stats.
 import { describe, it, expect } from 'vitest';
@@ -97,16 +97,12 @@ describe('break plan validation (POST /api/sessions)', () => {
     expect(res.body.breakPlan.unlockAppsDuringBreak).toBe(true);
   });
 
-  it('accepts STOPWATCH startAfter up to 480', async () => {
+  it('refuses the removed STOPWATCH timer mode', async () => {
     const { token, categoryId } = await user();
-    const ok = await create(token, categoryId, {
-      timerMode: 'STOPWATCH', breakPlan: { planned: [{ startAfter: 480, duration: 5 }] },
+    const res = await create(token, categoryId, {
+      timerMode: 'STOPWATCH', breakPlan: { planned: [{ startAfter: 10, duration: 5 }] },
     });
-    expect(ok.status).toBe(201);
-    const bad = await create(token, categoryId, {
-      timerMode: 'STOPWATCH', breakPlan: { planned: [{ startAfter: 481, duration: 5 }] },
-    });
-    expect(bad.status).toBe(400);
+    expect(res.status).toBe(400);
   });
 
   it('accepts a count-only allowance of 0', async () => {

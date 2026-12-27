@@ -24,8 +24,20 @@ import {
 import {
   FOCUS_MODE, ACCEPTED_FOCUS_MODES, STRIKE_REASON, STRIKE_REASONS, modeBlocksApps, modeAllowsStrikes,
 } from '../constants/focusModes.js';
+import { readTagUid, findUserTag } from '../utils/nfc.js';
 
 const router = express.Router();
+
+/** Log an NFC tag check for a session: NFC_VERIFIED when the tag is the user's, else NFC_REJECTED. */
+function logTagCheck(session, userId, uid, ok, timestamp) {
+  return FocusLog.create({
+    sessionId: session._id,
+    userId,
+    event:     ok ? FOCUS_EVENT.NFC_VERIFIED : FOCUS_EVENT.NFC_REJECTED,
+    timestamp,
+    metadata:  { tagUid: uid },
+  });
+}
 
 router.use(auth);
 
@@ -78,6 +90,15 @@ function parseInstant(v, field) {
   if (typeof v !== 'string' && typeof v !== 'number') throw badRequest(`${field} must be an ISO timestamp`);
   if (Number.isNaN(d.getTime())) throw badRequest(`${field} must be an ISO timestamp`);
   return d;
+}
+
+/**
+ * A client time can't be in the future: past the clock tolerance, it becomes
+ * the server's now. (A future endedAt would otherwise buy focus time that was
+ * never spent.)
+ */
+export function clampToNow(d, now = new Date()) {
+  return d.getTime() > now.getTime() + CLOCK_SKEW_TOLERANCE_SEC * 1000 ? now : d;
 }
 
 /**
@@ -166,9 +187,13 @@ router.get('/', asyncHandler(async (req, res) => {
 // timerConfig.plannedDuration (minutes) is still accepted from older builds.
 // With a focusMode, blockApps is derived from it (only MEDIUM blocks) and any
 // blockApps sent alongside is ignored. Without one, nothing changes.
+// nfcTagUid: kept only when the tag is registered to the user, and logged as
+// NFC_VERIFIED; any other tag is logged as NFC_REJECTED and not kept. It never
+// stops the start (the app checks the tag first; its tag list may be stale).
 router.post('/', asyncHandler(async (req, res) => {
-  const { categoryId, customName, timerMode, blockedApps, dateStr, nfcTagUid } = req.body;
+  const { categoryId, customName, timerMode, blockedApps, dateStr } = req.body;
   const timerConfig = req.body.timerConfig ?? {};
+  const startTagUid = readTagUid(req.body.nfcTagUid, { field: 'nfcTagUid' });
 
   // Study Planner: a session started from a plan block (optional).
   const planBlockId = req.body.planBlockId == null ? null : requireObjectId(req.body.planBlockId, { field: 'planBlockId' });
@@ -189,7 +214,7 @@ router.post('/', asyncHandler(async (req, res) => {
 
   const finalMode = timerMode === undefined
     ? 'COUNTDOWN'
-    : requireEnum(timerMode, ['COUNTDOWN', 'POMODORO', 'STOPWATCH'], { field: 'timerMode' });
+    : requireEnum(timerMode, ['COUNTDOWN', 'POMODORO'], { field: 'timerMode' });
 
   const plannedDurationSec = readPlannedSec(req.body);
   const pomodoroWork = timerConfig.pomodoroWork === undefined
@@ -222,7 +247,8 @@ router.post('/', asyncHandler(async (req, res) => {
 
   const userTz   = resolveTimezone(req.user);
   const sessionTz = req.body.timezone ?? userTz;
-  const startedAt = parseInstant(req.body.startedAt, 'startedAt') ?? new Date();
+  const createNow = new Date();
+  const startedAt = clampToNow(parseInstant(req.body.startedAt, 'startedAt') ?? createNow, createNow);
   const sessionDay = resolveSessionDay({
     startedAt, clientTz: req.body.timezone, clientDateStr: dateStr, userTz,
   });
@@ -232,6 +258,8 @@ router.post('/', asyncHandler(async (req, res) => {
   const routineId = planBlockId
     ? null
     : await resolveRoutineLink(req.user, req.body.routineId, sessionDay, req.log);
+
+  const startTagOk = startTagUid !== null && (await findUserTag(req.user._id, startTagUid)) !== null;
 
   const session = await Session.create({
     userId:      req.user._id,
@@ -250,7 +278,7 @@ router.post('/', asyncHandler(async (req, res) => {
     dateStr:     sessionDay,
     timezone:    sessionTz,
     startedAt,
-    nfcTagUid:   nfcTagUid || null,
+    nfcTagUid:   startTagOk ? startTagUid : null,
     planBlockId,
     routineId,
     blockApps,
@@ -262,6 +290,9 @@ router.post('/', asyncHandler(async (req, res) => {
   // and owner-scoped — a bad or foreign id is ignored, never a 400.
   if (req.body.riskPredictionId !== undefined)
     await linkPredictionToSession(req.user._id, req.body.riskPredictionId, session._id);
+
+  // The tag scan comes before the start, so its event is logged first.
+  if (startTagUid !== null) await logTagCheck(session, req.user._id, startTagUid, startTagOk, session.startedAt);
 
   await FocusLog.create({
     sessionId: session._id,
@@ -280,27 +311,39 @@ router.post('/', asyncHandler(async (req, res) => {
 //         endReason? (LEFT_APP|ENDED_EARLY — only used for STRICT sessions) }
 // The server decides strikes (decideStrike). A strike session is stored as
 // ABANDONED with focusScore 0, strike: true and strikeReason.
+// nfcTagUid is checked against the user's tags: NFC_VERIFIED when it is one of
+// theirs, else NFC_REJECTED. The session still ends either way; the reply's
+// nfcVerified says which (null when no tag was sent).
 router.patch('/:id/end', asyncHandler(async (req, res) => {
   requireObjectId(req.params.id);
   const endReason = req.body.endReason === undefined || req.body.endReason === null
     ? null
     : requireEnum(req.body.endReason, STRIKE_REASONS, { field: 'endReason' });
+  const endTagUid = readTagUid(req.body.nfcTagUid, { field: 'nfcTagUid' });
 
   const session = await Session.findOne({ _id: req.params.id, userId: req.user._id });
   if (!session) return res.status(404).json({ message: 'Session not found' });
   if (session.status !== 'ACTIVE')
     return res.status(400).json({ message: `Session is already ${session.status}` });
 
-  const { status, timerState, nfcTagUid } = req.body;
+  const { status, timerState } = req.body;
+  const endTagOk = endTagUid !== null && (await findUserTag(req.user._id, endTagUid)) !== null;
   const requestedStatus = ['COMPLETED', 'ABANDONED'].includes(status) ? status : 'ABANDONED';
-  const endTime     = parseInstant(req.body.endedAt, 'endedAt') ?? new Date();
+  const serverNow   = new Date();
+  const endTime     = clampToNow(parseInstant(req.body.endedAt, 'endedAt') ?? serverNow, serverNow);
   const startTime   = session.startedAt ?? session.createdAt;
   if (endTime < startTime) throw badRequest('endedAt must not be before the session start');
 
   // actualDurationSec = focus time the client measured (excludes pauses and
   // Pomodoro breaks), bounded by real wall-clock time between the UTC start
   // and end instants. Without a client figure, wall-clock time is used.
-  const wallSec     = Math.floor((endTime - startTime) / 1000);
+  // Modes with strikes are also bounded by the server's own clock (the session
+  // was created when the user tapped Start), so a backdated startedAt can't
+  // turn an early stop into a completed session.
+  const clientWallSec = Math.floor((endTime - startTime) / 1000);
+  const wallSec = modeAllowsStrikes(session.focusMode)
+    ? Math.max(0, Math.min(clientWallSec, Math.floor((serverNow - session.createdAt) / 1000)))
+    : clientWallSec;
   const reportedSec = readReportedActualSec(req.body);
 
   // Custom Breaks: close a break still open at session end (clamped to its
@@ -393,16 +436,8 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     });
   }
 
-  // Log NFC_VERIFIED before SESSION_ENDED so the event order is chronological.
-  if (nfcTagUid) {
-    await FocusLog.create({
-      sessionId: updated._id,
-      userId:    req.user._id,
-      event:     FOCUS_EVENT.NFC_VERIFIED,
-      timestamp: endTime,
-      metadata:  { tagUid: String(nfcTagUid).slice(0, 100) },
-    });
-  }
+  // Log the tag check before SESSION_ENDED so the event order is chronological.
+  if (endTagUid !== null) await logTagCheck(updated, req.user._id, endTagUid, endTagOk, endTime);
 
   await FocusLog.create({
     sessionId: updated._id,
@@ -458,6 +493,7 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     distractionCount,
     blockedAppAttempts:   counts.appBlocked,
     detectedDistractions: counts.detected,
+    nfcVerified: endTagUid === null ? null : endTagOk,
   });
 }));
 
@@ -504,7 +540,7 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
 }));
 
 // ─── Custom Breaks ───────────────────────────────────────────────────────────
-// COUNTDOWN / STOPWATCH sessions with a timerConfig.breakPlan. The server
+// COUNTDOWN sessions with a timerConfig.breakPlan. The server
 // records every break's real start/end so allowance, focus time and
 // temptation counting can't be gamed by the client. See utils/breaks.js.
 

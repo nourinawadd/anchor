@@ -125,6 +125,7 @@ describe('consumers', () => {
 
   it('NFC_VERIFIED keeps the tag uid (previously dropped by the schema)', async () => {
     const { token, id } = await setup();
+    await request(app).post('/api/user/nfc-tags').set('Authorization', `Bearer ${token}`).send({ uid: '04:A2:B3' });
     await end(token, id, { nfcTagUid: '04:A2:B3' });
     const nfc = await FocusLog.findOne({ sessionId: id, event: 'NFC_VERIFIED' });
     expect(nfc.metadata.tagUid).toBe('04:A2:B3');

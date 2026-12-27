@@ -37,7 +37,7 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Log out → returns to Login; protected screens are no longer reachable.
 
 ## 2. Session loop (`CreateSessionScreen`, `ActiveSessionScreen`, `SessionCompleteScreen`)
-- [ ] Create a session in each timer mode: **Countdown**, **Pomodoro**, **Stopwatch**.
+- [ ] Create a session in each timer mode: **Countdown** and **Pomodoro**.
 - [ ] Blocked-app / distraction events register during the session.
 - [ ] NFC tag scan verifies presence (where a tag is registered).
 - [ ] Complete a session → `SessionCompleteScreen` focus score matches the backend

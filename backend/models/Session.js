@@ -3,7 +3,7 @@ import { formatLocalHHMM } from '../utils/datetime.js';
 import { openBreak, allowanceRemaining, breakMs } from '../utils/breaks.js';
 import { ACCEPTED_FOCUS_MODES, STRIKE_REASONS } from '../constants/focusModes.js';
 
-// ── Custom Breaks (COUNTDOWN / STOPWATCH) — see utils/breaks.js ──
+// ── Custom Breaks (COUNTDOWN)  — see utils/breaks.js ──
 const PlannedBreakSchema = new mongoose.Schema({
   startAfter: { type: Number, required: true },   // focus MINUTES into the session
   duration:   { type: Number, required: true },   // minutes
@@ -75,7 +75,7 @@ const SessionSchema = new mongoose.Schema({
   },
   timerMode: {
     type:    String,
-    enum:    ['COUNTDOWN', 'POMODORO', 'STOPWATCH'],
+    enum:    ['COUNTDOWN', 'POMODORO'],
     default: 'COUNTDOWN',
   },
   timerConfig: { type: TimerConfigSchema, default: () => ({}) },
@@ -114,6 +114,10 @@ const SessionSchema = new mongoose.Schema({
   // ABANDONED with focusScore 0, so it never counts toward streaks or averages.
   strike:       { type: Boolean, default: false },
   strikeReason: { type: String, enum: [...STRIKE_REASONS, null], default: null },
+  // NFC tag the session was started with: only a tag registered to the user
+  // is kept (utils/nfc.js). null = started without a tag, or with one that
+  // isn't theirs (that start is logged as NFC_REJECTED).
+  nfcTagUid: { type: String, default: null },
 }, {
   timestamps: true,
 });

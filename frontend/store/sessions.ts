@@ -35,7 +35,7 @@ export type SessionRecord = {
   // Lifecycle fields (optional — absent on seed data). Used on launch to
   // finalize or resume a session left ACTIVE by an app kill.
   status?: string;                  // PENDING | ACTIVE | COMPLETED | ABANDONED
-  timerMode?: string;               // COUNTDOWN | POMODORO | STOPWATCH
+  timerMode?: string;               // COUNTDOWN | POMODORO
   startedAtISO?: string | null;     // full start timestamp (ISO)
   plannedDuration?: number | null;  // planned focus minutes
   plannedDurationSec?: number | null; // planned focus seconds (source of truth)
