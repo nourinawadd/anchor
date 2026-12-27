@@ -18,7 +18,7 @@ import StudyAnswer from '../components/course/StudyAnswer';
 import { NavProps } from '../App';
 import { ui, courseColor } from '../constants/theme';
 import {
-  courseForCategory, createChat, getChat, sendMessage, rateMessage,
+  courseForCategory, createChat, getChat, sendMessage, sendPhotoMessage, rateMessage,
   type ChatMessage, type Citation, type Rating,
 } from '../api/study';
 import { setCourseTab } from './CourseScreen';
@@ -121,6 +121,66 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
       if (e?.status === 409) notice(e?.message || 'This chat is full. Start a new one.', { chatFull: true });
       else if (e?.status === 429) notice('Slow down — try again in a minute.', { retry: text });
       else notice(e?.status ? (e?.message || "Couldn't answer right now.") : "Couldn't reach the server. Check your connection.", { retry: text });
+    } finally {
+      if (alive.current) setSending(false);
+    }
+  };
+
+  // Photo of a question (from the photo library). Whatever is typed in the box
+  // goes along as a note ("explain step 2"). The server reads the text, then
+  // answers from the notes; the photo itself is never stored.
+  const sendPhoto = async () => {
+    if (sending || !studyId) return;
+    hLight();
+    let photo: { uri: string; name: string; mimeType: string } | null = null;
+    try {
+      const ImagePicker = await import('expo-image-picker');
+      // quality < 1 re-encodes to JPEG, so iPhone HEIC photos upload in a supported type.
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+      if (res.canceled || !res.assets?.length) return;
+      const a = res.assets[0];
+      photo = { uri: a.uri, name: (a.fileName ?? 'question.jpg').replace(/\.(heic|heif)$/i, '.jpg'), mimeType: a.mimeType ?? 'image/jpeg' };
+    } catch {
+      notice("Couldn't open your photos. Please install the latest version of the app.");
+      return;
+    }
+    const note = draft.trim().slice(0, 300);
+    setDraft('');
+    setSending(true);
+    const localId = `u${Date.now()}`;
+    setItems(list => [
+      ...list.filter(i => i.kind !== 'notice'),
+      { id: localId, kind: 'msg', m: { id: localId, role: 'user', content: note ? `${note}\n\n📷 Reading your photo…` : '📷 Reading your photo…', createdAt: new Date().toISOString() } },
+    ]);
+    try {
+      let id = chatId;
+      if (!id) {
+        const { chat } = await createChat(studyId, nav.token);
+        id = chat.id;
+        if (alive.current) setChatId(id);
+      }
+      const { reply, photoText } = await sendPhotoMessage(id, photo, note, nav.token);
+      if (!alive.current) return;
+      const shown = note ? `${note}\n\n📷 ${photoText}` : `📷 ${photoText}`;
+      setItems(list => [
+        ...list.map(i => (i.id === localId && i.kind === 'msg' ? { ...i, m: { ...i.m, content: shown } } : i)),
+        { id: reply.id, kind: 'msg', m: reply },
+      ]);
+      if (title === 'New chat') setTitle(photoText.length > 60 ? `${photoText.slice(0, 57).trimEnd()}…` : photoText);
+    } catch (e: any) {
+      if (e?.status === 401) { nav.signOut(); return; }
+      if (!alive.current) return;
+      setItems(list => list.filter(i => i.id !== localId));
+      if (note) setDraft(note);
+      notice(
+        e?.code === 'PHOTO_UNREADABLE' ? "Couldn't read any text in that photo. Try a sharper, closer photo."
+          : e?.code === 'OCR_UNAVAILABLE' ? 'Reading photos is not available right now.'
+          : e?.status === 413 ? 'That photo is too large.'
+          : e?.status === 409 ? (e?.message || 'This chat is full. Start a new one.')
+          : e?.status === 429 ? 'Slow down — try again in a minute.'
+          : e?.status ? (e?.message || "Couldn't answer right now.") : "Couldn't reach the server. Check your connection.",
+        e?.status === 409 ? { chatFull: true } : {},
+      );
     } finally {
       if (alive.current) setSending(false);
     }
@@ -282,6 +342,14 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
       )}
 
       <View style={styles.inputRow}>
+        <GlassButton
+          style={[styles.photoBtn, (!ready || sending) && styles.sendBtnOff]}
+          onPress={sendPhoto}
+          disabled={!ready || sending}
+          accessibilityLabel="Ask about a photo of a question"
+        >
+          <Ionicons name="image-outline" size={20} color={C.ink} />
+        </GlassButton>
         <TextInput
           style={styles.input}
           value={draft}
@@ -388,4 +456,5 @@ const styles = StyleSheet.create({
   },
   sendBtn:    { width: 46, height: 46, borderRadius: 23, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
   sendBtnOff: { opacity: 0.5 },
+  photoBtn:   { width: 46, height: 46, borderRadius: 23, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   ScrollView, Platform, Animated,
@@ -12,6 +12,9 @@ import { blockedAttemptsSupported } from '../utils/blocked';
 import { computeStreak } from '../store/sessions';
 import { GlassButton } from '../components/Glass';
 import { strikeMessage, modeLabel, parseFocusMode, shieldsApps, type StrikeReason } from '../utils/focusMode';
+import { getSessionRecap, type SessionRecap } from '../api/sessionAI';
+import { createSet, listCourses } from '../api/study';
+import { hLight } from '../utils/haptics';
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 function formatDuration(mins: number): string {
@@ -61,6 +64,38 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
     // modes that block nothing (Easy, Strict).
     ...(blockedAttemptsSupported() && shieldsApps(focusMode) ? [{ value: attempts, label: 'Blocked attempts' }] : []),
   ];
+
+  // ── AI recap (two lines + what to do next). Hidden if it can't load. ─────────
+  const endedSessionId = nav.params.endedSessionId ?? '';
+  const [recap, setRecap] = useState<SessionRecap | null>(null);
+  useEffect(() => {
+    if (!endedSessionId || !nav.token) return;
+    let alive = true;
+    getSessionRecap(endedSessionId, nav.token).then(r => { if (alive) setRecap(r); }).catch(() => {});
+    return () => { alive = false; };
+  }, [endedSessionId, nav.token]);
+
+  const runNext = async () => {
+    const a = recap?.next?.action;
+    if (!a) return;
+    hLight();
+    if (a.type === 'OPEN_PLAN') nav.navigate('Planner');
+    else if (a.type === 'START_SESSION') {
+      nav.navigate('CreateSession', {
+        ...(nav.params.categoryId ? { categoryId: nav.params.categoryId } : {}),
+        minutes: String(a.minutes), prefillFrom: 'suggestion',
+      });
+    } else if (a.type === 'START_QUIZ') {
+      try {
+        const { set } = await createSet(a.courseId, { kind: 'quiz', topic: a.topic }, nav.token);
+        // The Quiz screen takes the course's category id (as in the assistant chat).
+        const { courses } = await listCourses(nav.token);
+        nav.navigate('Quiz', { courseId: courses.find(c => c.id === a.courseId)?.categoryId ?? '', setId: set.id });
+      } catch { nav.navigate('Subjects'); }
+    }
+  };
+  const nextLabel = recap?.next?.action.type === 'START_QUIZ' ? 'Start quiz'
+    : recap?.next?.action.type === 'START_SESSION' ? 'Set it up' : 'Open my plan';
 
   // ── Entrance animations ──────────────────────────────────────────────────────
   const iconScale     = useRef(new Animated.Value(0)).current;
@@ -120,6 +155,25 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
             </Card>
           ))}
         </View>
+
+        {/* ── AI recap ──────────────────────────────────────────────────────── */}
+        {recap && (
+          <Card padding={0} style={styles.recapBox}>
+            <View style={styles.recapHead}>
+              <Ionicons name="sparkles-outline" size={14} color={colors.muted} />
+              <Text style={styles.streakLabel}>YOUR RECAP</Text>
+            </View>
+            <Text style={styles.recapText}>{recap.recap.text}</Text>
+            {recap.next && (
+              <View style={styles.recapNext}>
+                <Text style={styles.recapNextText}>{recap.next.text}</Text>
+                <TouchableOpacity onPress={runNext} activeOpacity={0.7} accessibilityRole="button">
+                  <Text style={styles.recapNextBtn}>{nextLabel} ›</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </Card>
+        )}
 
         {/* ── Streak box ────────────────────────────────────────────────────── */}
         <Card padding={0} style={styles.streakBox}>
@@ -242,6 +296,19 @@ const styles = StyleSheet.create({
   flameIcon: { marginLeft: spacing.sm, marginTop: 2 },
   streakDelta: { marginLeft: 'auto', fontSize: fontSize.sm, fontWeight: '700', color: ui.color.success.text },
   streakNote:  { fontSize: fontSize.sm, color: colors.muted, marginTop: spacing.xs + 2 },
+
+  // AI recap card
+  recapBox: {
+    alignSelf: 'stretch',
+    borderWidth: 1.5, borderColor: colors.border, borderRadius: radii.lg,
+    paddingVertical: spacing.lg, paddingHorizontal: spacing.xl,
+    marginBottom: spacing.md + 2,
+  },
+  recapHead:     { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
+  recapText:     { fontSize: fontSize.md, color: colors.ink, lineHeight: 22 },
+  recapNext:     { marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
+  recapNextText: { fontSize: fontSize.sm, color: colors.muted, lineHeight: 20 },
+  recapNextBtn:  { fontSize: fontSize.sm, fontWeight: '700', color: colors.ink, marginTop: spacing.xs + 2 },
 
   closedBanner: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2,
