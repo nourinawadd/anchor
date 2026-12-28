@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
 import { userTodayStr, shiftDateStr } from '../utils/datetime.js';
@@ -9,6 +9,12 @@ const app = createApp();
 // computeStreaks walks back day-by-day.
 const today = userTodayStr('UTC');
 const day = (n) => shiftDateStr(today, -n); // n days ago, YYYY-MM-DD
+
+// Sessions here start at noon UTC, and the server moves a future start or end
+// back to its own now. Pin the clock (Date only) to 14:00 so today's noon is
+// always in the past, whatever time the suite runs.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today}T14:00:00.000Z`) }); });
+afterAll(() => { vi.useRealTimers(); });
 
 let seq = 0;
 async function makeUser() {
@@ -33,9 +39,7 @@ async function sessionOn(token, dateStr, { status = 'COMPLETED', actualDuration 
       dateStr, startedAt: `${dateStr}T12:00:00.000Z`,
     });
   expect(created.status).toBe(201);
-  // End explicitly at start + duration. Ending "now" fails with 400 whenever
-  // the suite runs before 12:00 UTC: today's noon start is then in the future,
-  // so "now" would be before the session start.
+  // End explicitly at start + duration, not at the pinned "now".
   const endedAt = new Date(Date.parse(`${dateStr}T12:00:00.000Z`) + actualDuration * 60_000).toISOString();
   const ended = await request(app)
     .patch(`/api/sessions/${created.body.id}/end`)
