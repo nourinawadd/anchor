@@ -42,6 +42,10 @@ router.get('/summary', asyncHandler(async (req, res) => {
     const abandoned = sessions.filter(s => s.status === 'ABANDONED');
 
     const totalMins = sumMinutes(completed);
+    // Study vs other focus time. Sessions from older app builds have no type
+    // and count in neither, so the two can add up to less than the total.
+    const studyMins = sumMinutes(completed.filter(s => s.sessionType === 'STUDY'));
+    const otherMins = sumMinutes(completed.filter(s => s.sessionType === 'OTHER'));
     const compRate = sessions.length > 0
       ? Math.round((completed.length / sessions.length) * 100) : 0;
     const avgScore = completed.filter(s => s.focusScore !== null).length > 0
@@ -116,6 +120,8 @@ router.get('/summary', asyncHandler(async (req, res) => {
     res.json({
       period,
       totalFocusMinutes: totalMins,
+      studyFocusMinutes: studyMins,
+      otherFocusMinutes: otherMins,
       sessionsCount:     sessions.length,
       completedCount:    completed.length,
       abandonedCount:    abandoned.length,

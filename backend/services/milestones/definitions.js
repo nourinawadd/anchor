@@ -110,7 +110,7 @@ export const MILESTONES = Object.freeze([
   fathoms({ key: 'TEN_FATHOMS', title: 'Ten Fathoms', hours: 10 }),
   fathoms({ key: 'HUNDRED_FATHOMS', title: 'Hundred Fathoms', hours: 100 }),
   {
-    // Locked until Recall Cards exist: see ./recallCards.js.
+    // Remembered Recall Cards: see ./recallCards.js.
     key: 'SHARP_MEMORY',
     title: 'Sharp Memory',
     requirement: () => `Remember ${SHARP_MEMORY_CARDS} Recall Cards`,

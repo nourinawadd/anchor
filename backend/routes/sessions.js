@@ -1,5 +1,5 @@
 import express from 'express';
-import Session, { plannedSecOf } from '../models/Session.js';
+import Session, { plannedSecOf, SESSION_TYPES } from '../models/Session.js';
 import FocusLog from '../models/FocusLog.js';
 import UserTag from '../models/UserTag.js';
 import Statistics from '../models/Statistics.js';
@@ -225,7 +225,9 @@ router.get('/', asyncHandler(async (req, res) => {
 //         blockedApps, startedAt, timezone?, dateStr? (legacy), nfcTagUid?,
 //         riskPredictionId? (Focus-Risk prediction shown before Start),
 //         planBlockId?, routineId? (Routines), blockApps? (default true),
-//         focusMode? (EASY|MEDIUM|STRICT|HARD) }
+//         focusMode? (EASY|MEDIUM|STRICT|HARD), sessionType? (STUDY|OTHER) }
+// sessionType: older builds send none and the session is saved with none.
+// A session started from a Study Planner block is always STUDY.
 // timerConfig.plannedDuration (minutes) is still accepted from older builds.
 // With a focusMode, blockApps is derived from it (MEDIUM and HARD block) and
 // any blockApps sent alongside is ignored. Without one, nothing changes.
@@ -306,6 +308,12 @@ router.post('/', asyncHandler(async (req, res) => {
     ? null
     : await resolveRoutineLink(req.user, req.body.routineId, sessionDay, req.log);
 
+  const sessionType = planBlockId
+    ? 'STUDY'
+    : req.body.sessionType == null
+      ? null
+      : requireEnum(req.body.sessionType, SESSION_TYPES, { field: 'sessionType' });
+
   const startTagOk = startTagUid !== null && (await findUserTag(req.user._id, startTagUid)) !== null;
 
   const session = await Session.create({
@@ -330,6 +338,7 @@ router.post('/', asyncHandler(async (req, res) => {
     routineId,
     blockApps,
     focusMode,
+    sessionType,
   });
 
   if (planBlockId) await linkSessionToBlock(req.user._id, planBlockId, session._id, req.log);

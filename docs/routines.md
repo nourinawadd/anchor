@@ -17,7 +17,7 @@ This page covers the backend: `backend/models/Routine.js`, `backend/models/Routi
 
 ## Decisions
 
-- **No Study/Other session type.** Sessions use the user's categories, and routines do the same.
+- **Session type:** sessions have a Study/Other type (`Session.sessionType`, `gamification.md` §3) alongside their category. Routines keep only a category and store no type: a session started from a routine is saved with the type the app sends, or none.
 - **Blocked apps:** `blockApps` is a boolean. When true, the app applies the device's single Screen Time selection, as for any session. Per-routine app lists are out of scope.
 - **Done** only counts a COMPLETED session that was **started from the routine** (`Session.routineId`). A manual session in the same category does not count.
 - **"Weekdays"** is an app-side preset that selects Sun–Thu. The server only knows `DAILY`, `DAYS` and `INTERVAL`.

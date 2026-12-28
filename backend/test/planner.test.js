@@ -291,9 +291,11 @@ describe('focus sessions started from plan blocks', () => {
     const s = await authed('post', '/api/sessions', u.token).send({
       categoryId: u.categoryId, customName: block.taskTitle, plannedDurationSec: block.durationMinutes * 60,
       startedAt: startedAt.toISOString(), planBlockId: block.id,
+      sessionType: 'OTHER',   // ignored: Study Planner sessions are always Study
     });
     expect(s.status).toBe(201);
     expect(s.body.planBlockId).toBe(block.id);
+    expect(s.body.sessionType).toBe('STUDY');
     let p = await authed('get', '/api/planner/plan', u.token);
     expect(p.body.plan.blocks.find(b => b.id === block.id)).toMatchObject({ status: 'IN_PROGRESS', sessionId: s.body.id });
 

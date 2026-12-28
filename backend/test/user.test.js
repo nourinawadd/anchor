@@ -65,7 +65,7 @@ describe('PATCH /api/user/settings', () => {
   it('rejects an invalid enum value (400)', async () => {
     const token = await makeUser();
     const res = await request(app).patch('/api/user/settings').set(auth(token))
-      .send({ defaultSessionType: 'NAPPING' });
+      .send({ defaultTimerMode: 'NAPPING' });
     expect(res.status).toBe(400);
   });
 

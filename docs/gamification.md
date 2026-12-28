@@ -258,6 +258,21 @@ The streak is worked out from session history (`backend/services/streak/`). Wher
 - **Accuracy** is Got it answers divided by all answers.
 - **Separate from the quiz review system** (SM-2), which doesn't change.
 
+#### Backend API
+
+The schedule rules live in `backend/services/recall/schedule.js` and the card logic in `backend/services/recall/cardService.js`. Cards (`RecallCard`, unique per user and session) and answers (`RecallReview`) are deleted with the account.
+
+- `POST /api/sessions` accepts `sessionType` (`STUDY`/`OTHER`). Older app versions send none and the session is saved with `null`. Sessions started from a Study Planner block are always `STUDY`. Session records have `sessionType`.
+- `GET /api/analytics/summary` adds `studyFocusMinutes` and `otherFocusMinutes` (completed sessions). Sessions with no type count in neither.
+- `POST /api/recall/cards` `{ sessionId, note }` (note up to 300 characters, one line) returns `201 { card, aiQuestion }`. The session must be the user's own, completed and Study. A second card for the same session is `409` `CARD_EXISTS` with the existing `card`.
+    - The note is sent to the AI as data, never as instructions, through the shared LLM layer and the user's daily AI limit. `card.front` starts as the AI's question. When the AI isn't available, `aiQuestion` is `null` and the front is *"What did you learn in [session name] on [day]?"*.
+- `PATCH /api/recall/cards/:id` `{ choice: AI | EDIT | NOTE, front? }` sets the front: the AI's question, the user's edit, or the note prompt.
+- `GET /api/recall/cards/due` returns `{ today, total, cards }`: at most 3, due today or earlier, oldest due first.
+- `POST /api/recall/cards/:id/answers` `{ answerId, result: GOT_IT | FORGOT }`. `answerId` (8–64 characters) is the app's idempotency key: sending it again returns the same result with `answer.duplicate: true` and counts once. A card that isn't due is `409` `NOT_DUE`.
+- `GET /api/recall/stats` returns `{ created, remembered, answers, gotIt, accuracy, accuracyByWeek }`. `accuracy` is a whole percent, `null` with no answers. `accuracyByWeek` covers the last 8 weeks (Saturday to Friday), oldest first.
+- A card is `{ id, sessionId, sessionName, sessionDay, front, back, frontSource, aiQuestion, step, createdDay, dueDay, retired, remembered }`. `back` is the note.
+- Another user's card or session is always `404`.
+
 ### Milestones
 
 - **Past history** unlocks milestones quietly. Only ones earned after release appear on a session summary.
@@ -283,4 +298,4 @@ The list lives in one place (`backend/services/milestones/definitions.js`). Each
 - `GET /api/user/stats` returns `{ sessions, totalFocusSec, focusStreak }` for the Profile, from the whole history.
 - The app shows Holding the Line and Iron Grip (`frontend/utils/milestones.ts`) locked, with no progress, until temptations are counted.
 - The session summary shows one line per entry of `milestonesEarned` ("Milestone: Deep Dive"), including a session that finished while Anchor was closed. When several sessions are ended at launch, the one summary shown lists the milestones of all of them, each once. An end sent later from offline shows its milestones on the Profile only.
-- Sharp Memory reads `countRememberedCards` in `backend/services/milestones/recallCards.js`, which returns 0 until Recall Cards are built.
+- Sharp Memory reads `countRememberedCards` in `backend/services/milestones/recallCards.js`, which counts the user's remembered Recall Cards.

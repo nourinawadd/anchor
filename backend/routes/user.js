@@ -24,6 +24,8 @@ import RoutineSkip from '../models/RoutineSkip.js';
 import { onCategoryDeleted as onRoutineCategoryDeleted } from '../services/routines/routineService.js';
 import RefreshToken from '../models/RefreshToken.js';
 import Milestone from '../models/Milestone.js';
+import RecallCard from '../models/RecallCard.js';
+import RecallReview from '../models/RecallReview.js';
 import auth from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import {
@@ -40,7 +42,6 @@ router.use(auth);
 // Per-field validators for the settings sub-document. A field is only updated
 // if present in the body, and only after passing its bounds check.
 const SETTING_VALIDATORS = {
-  defaultSessionType:   v => requireEnum(v, ['STUDY', 'WORK', 'CUSTOM'], { field: 'defaultSessionType' }),
   defaultTimerMode:     v => requireEnum(v, ['COUNTDOWN', 'POMODORO'], { field: 'defaultTimerMode' }),
   defaultDuration:      v => requireInt(v, { min: 1, max: 480, field: 'defaultDuration' }),
   pomodoroWork:         v => requireInt(v, { min: 1, max: 60, field: 'pomodoroWork' }),
@@ -180,6 +181,8 @@ router.delete('/me', asyncHandler(async (req, res) => {
     RoutineSkip.deleteMany({ userId }),
     RefreshToken.deleteMany({ userId }),
     Milestone.deleteMany({ userId }),
+    RecallCard.deleteMany({ userId }),
+    RecallReview.deleteMany({ userId }),
   ]);
   await User.findByIdAndDelete(userId);
   res.json({ deleted: true });
