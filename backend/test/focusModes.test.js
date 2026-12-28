@@ -43,6 +43,18 @@ function end(u, id, body = {}) {
   return request(app).patch(`/api/sessions/${id}/end`).set(bearer(u.token)).send(body);
 }
 
+/**
+ * Strict sessions are also bounded by the server's clock from creation, so a
+ * test that "ran" a full session moves createdAt back with startedAt (the raw
+ * collection, because mongoose keeps createdAt immutable).
+ */
+async function ranSince(id, msAgo = HOURS_AGO * 3600_000) {
+  await Session.collection.updateOne(
+    { _id: new Session.base.Types.ObjectId(id) },
+    { $set: { createdAt: new Date(Date.now() - msAgo) } },
+  );
+}
+
 function logEvent(u, id, event, packageName = 'com.example.app') {
   return request(app).post(`/api/sessions/${id}/log`).set(bearer(u.token))
     .send({ event, metadata: { packageName } });
@@ -74,7 +86,7 @@ describe('POST /api/sessions — focusMode', () => {
     ['STRICT', false],
   ])('%s saves the mode and blockApps=%s with every timer type', async (focusMode, blocks) => {
     const u = await makeUser();
-    for (const timerMode of ['COUNTDOWN', 'POMODORO', 'STOPWATCH']) {
+    for (const timerMode of ['COUNTDOWN', 'POMODORO']) {
       const res = await create(u, { focusMode, timerMode });
       expect(res.status).toBe(201);
       expect(res.body).toMatchObject({ focusMode, timerMode, blockApps: blocks, strike: false, strikeReason: null });
@@ -91,11 +103,11 @@ describe('POST /api/sessions — focusMode', () => {
     expect((await create(u, { focusMode: 'MEDIUM', blockApps: false })).body.blockApps).toBe(true);
   });
 
-  it('refuses HARD with a clear message', async () => {
+  it('refuses HARD without a registered NFC tag (see hardMode.test.js)', async () => {
     const u = await makeUser();
     const res = await create(u, { focusMode: 'HARD' });
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/Hard mode is not available yet/);
+    expect(res.body.message).toMatch(/Hard mode needs an NFC tag/);
     expect(await Session.countDocuments()).toBe(0);
   });
 
@@ -151,6 +163,7 @@ describe('PATCH /api/sessions/:id/end — Strict strikes', () => {
   it('a full Strict session is completed with no strike', async () => {
     const u = await makeUser();
     const { body: s } = await create(u, { focusMode: 'STRICT' });
+    await ranSince(s.id);
     const res = await end(u, s.id, { status: 'COMPLETED', actualDurationSec: 1500 });
     expect(res.body.session).toMatchObject({ status: 'COMPLETED', strike: false, strikeReason: null, focusScore: 92 });
   });
@@ -174,10 +187,12 @@ describe('PATCH /api/sessions/:id/end — Strict strikes', () => {
   it('allows up to the 60 s clock tolerance short of planned', async () => {
     const u = await makeUser();
     const a = await create(u, { focusMode: 'STRICT' });
+    await ranSince(a.body.id);
     const ok = await end(u, a.body.id, { status: 'COMPLETED', actualDurationSec: 1440 });   // 60 s short
     expect(ok.body.session).toMatchObject({ status: 'COMPLETED', strike: false });
 
     const b = await create(u, { focusMode: 'STRICT' });
+    await ranSince(b.body.id);
     const bad = await end(u, b.body.id, { status: 'COMPLETED', actualDurationSec: 1439 });  // 61 s short
     expect(bad.body.session).toMatchObject({ status: 'ABANDONED', strike: true, strikeReason: 'ENDED_EARLY' });
   });
@@ -190,9 +205,29 @@ describe('PATCH /api/sessions/:id/end — Strict strikes', () => {
     expect(res.body.session).toMatchObject({ status: 'ABANDONED', strike: true, strikeReason: 'ENDED_EARLY' });
   });
 
-  it('works with Pomodoro and Stopwatch timers', async () => {
+  it('a backdated startedAt is a strike: focus time is bounded by when the server created the session', async () => {
     const u = await makeUser();
-    for (const timerMode of ['POMODORO', 'STOPWATCH']) {
+    // Created just now, but claims to have started 25 minutes ago.
+    const { body: s } = await create(u, { focusMode: 'STRICT', startedAt: new Date(Date.now() - 1500_000).toISOString() });
+    const res = await end(u, s.id, { status: 'COMPLETED', actualDurationSec: 1500 });
+    expect(res.body.session).toMatchObject({ status: 'ABANDONED', strike: true, strikeReason: 'ENDED_EARLY', focusScore: 0 });
+    expect(res.body.streak).toBe(0);
+  });
+
+  it('a future endedAt is a strike: it is clamped to the server clock', async () => {
+    const u = await makeUser();
+    const now = Date.now();
+    const { body: s } = await create(u, { focusMode: 'STRICT', startedAt: new Date(now).toISOString() });
+    const res = await end(u, s.id, {
+      status: 'COMPLETED', actualDurationSec: 1500, endedAt: new Date(now + 1500_000).toISOString(),
+    });
+    expect(res.body.session).toMatchObject({ status: 'ABANDONED', strike: true, strikeReason: 'ENDED_EARLY', focusScore: 0 });
+    expect((await Session.findById(s.id)).endedAt.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('works with Pomodoro timers', async () => {
+    const u = await makeUser();
+    for (const timerMode of ['POMODORO']) {
       const s = await create(u, { focusMode: 'STRICT', timerMode });
       const res = await end(u, s.body.id, { status: 'ABANDONED', endReason: 'LEFT_APP' });
       expect(res.body.session).toMatchObject({ timerMode, strike: true, strikeReason: 'LEFT_APP', focusScore: 0 });
@@ -237,8 +272,8 @@ describe('PATCH /api/sessions/:id/end — no strike outside Strict', () => {
 
 describe('decideStrike', () => {
   const base = { focusMode: 'STRICT', requestedStatus: 'COMPLETED', endReason: null, actualSec: 1500, plannedSec: 1500 };
-  it('only Strict can strike', () => {
-    for (const focusMode of [null, undefined, 'EASY', 'MEDIUM'])
+  it('only Strict can strike here (Hard is decideHardEnd)', () => {
+    for (const focusMode of [null, undefined, 'EASY', 'MEDIUM', 'HARD'])
       expect(decideStrike({ ...base, focusMode, requestedStatus: 'ABANDONED', actualSec: 0 })).toEqual({ strike: false, reason: null });
   });
   it('decides the reason', () => {
@@ -246,6 +281,9 @@ describe('decideStrike', () => {
     expect(decideStrike({ ...base, requestedStatus: 'ABANDONED' })).toEqual({ strike: true, reason: 'ENDED_EARLY' });
     expect(decideStrike({ ...base, requestedStatus: 'ABANDONED', endReason: 'LEFT_APP' })).toEqual({ strike: true, reason: 'LEFT_APP' });
     expect(decideStrike({ ...base, actualSec: 1000 })).toEqual({ strike: true, reason: 'ENDED_EARLY' });
+    // A Hard-only reason sent for a Strict session is ignored.
+    expect(decideStrike({ ...base, requestedStatus: 'ABANDONED', endReason: 'TOO_MANY_ATTEMPTS' }))
+      .toEqual({ strike: true, reason: 'ENDED_EARLY' });
   });
 });
 

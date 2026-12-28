@@ -1,4 +1,4 @@
-// 002 — Focus Streak: keep everyone's best streak.
+// 003 — Focus Streak: keep everyone's best streak.
 //
 //   users.streakState.longestDays ← max(statistics.longestStreak) per user
 //
@@ -7,7 +7,7 @@
 // it from the longest the old streak ever recorded, so nobody's best streak
 // drops when the rules change. $max makes it idempotent and never lowers a
 // value already there.
-export const id = '002-streak-longest';
+export const id = '003-streak-longest';
 
 export async function up(db) {
   const best = await db.collection('statistics').aggregate([

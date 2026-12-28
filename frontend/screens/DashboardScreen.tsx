@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
+import StrikeLockCard from '../components/StrikeLockCard';
 import SectionLabel from '../components/SectionLabel';
 import { colors, spacing, fontSize, radii, ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -179,6 +180,9 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
           </View>
         </View>
       </View>
+
+      {/* ── Apps still blocked after a Hard strike ─────────────────────────── */}
+      <StrikeLockCard nav={nav} style={styles.mb14} />
 
       {/* ── Streak Card (dark) ─────────────────────────────────────────────── */}
       <Card dark style={styles.scoreCard} padding={22}>

@@ -6,9 +6,10 @@
 import mongoose from 'mongoose';
 import logger from '../utils/logger.js';
 import * as m001 from './001-session-duration-seconds.js';
-import * as m002 from './002-streak-longest.js';
+import * as m002 from './002-remove-stopwatch.js';
+import * as m003 from './003-streak-longest.js';
 
-export const MIGRATIONS = [m001, m002];
+export const MIGRATIONS = [m001, m002, m003];
 
 export async function runMigrations({ db = mongoose.connection.db, log = logger } = {}) {
   const ledger  = db.collection('_migrations');

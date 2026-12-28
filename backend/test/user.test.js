@@ -35,6 +35,13 @@ describe('PATCH /api/user/settings', () => {
     });
   });
 
+  it('refuses the removed STOPWATCH default timer mode', async () => {
+    const token = await makeUser();
+    const res = await request(app).patch('/api/user/settings').set(auth(token))
+      .send({ defaultTimerMode: 'STOPWATCH' });
+    expect(res.status).toBe(400);
+  });
+
   it('syncs the routine-reminders preference (default on)', async () => {
     const token = await makeUser();
     const me = await request(app).get('/api/user/me').set(auth(token));

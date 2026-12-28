@@ -6,6 +6,7 @@ import { createApp } from '../app.js';
 import Session, { plannedSecOf, actualSecOf } from '../models/Session.js';
 import { runMigrations } from '../migrations/index.js';
 import { up as backfill } from '../migrations/001-session-duration-seconds.js';
+import { up as removeStopwatch } from '../migrations/002-remove-stopwatch.js';
 
 const app = createApp();
 let seq = 0;
@@ -156,10 +157,11 @@ describe('migration 001 backfill', () => {
 
   it('runMigrations applies each migration once and records it', async () => {
     const silent = { info() {}, warn() {}, error() {} };
-    expect(await runMigrations({ log: silent })).toEqual(['001-session-duration-seconds', '002-streak-longest']);
+    const ALL = ['001-session-duration-seconds', '002-remove-stopwatch', '003-streak-longest'];
+    expect(await runMigrations({ log: silent })).toEqual(ALL);
     expect(await runMigrations({ log: silent })).toEqual([]);
     const ledger = await mongoose.connection.db.collection('_migrations').find().toArray();
-    expect(ledger.map(l => l._id)).toEqual(['001-session-duration-seconds', '002-streak-longest']);
+    expect(ledger.map(l => l._id)).toEqual(ALL);
   });
 
   it('migrated legacy rows read the same through the API as before', async () => {
@@ -174,5 +176,30 @@ describe('migration 001 backfill', () => {
     const after = await request(app).get('/api/sessions').set(auth(token));
     expect(after.body).toEqual(before.body);
     expect(after.body[0]).toMatchObject({ duration: 20, plannedDuration: 25, plannedDurationSec: 1500, actualDurationSec: 1200 });
+  });
+});
+
+describe('migration 002 remove Stopwatch', () => {
+  it('turns stored STOPWATCH sessions and default timer modes into COUNTDOWN, once', async () => {
+    const db = mongoose.connection.db;
+    const userId = new mongoose.Types.ObjectId();
+    const base = { userId, categoryId: 'c', dateStr: '2026-01-01', blockedApps: [], status: 'COMPLETED' };
+    const { insertedIds } = await db.collection('sessions').insertMany([
+      { ...base, timerMode: 'STOPWATCH' },
+      { ...base, timerMode: 'POMODORO' },
+    ]);
+    await db.collection('users').insertMany([
+      { email: 'sw-1@example.test', settings: { defaultTimerMode: 'STOPWATCH' } },
+      { email: 'sw-2@example.test', settings: { defaultTimerMode: 'POMODORO' } },
+    ]);
+
+    expect(await removeStopwatch(db)).toEqual({ sessionsUpdated: 1, usersUpdated: 1 });
+    const [sw, pomo] = Object.values(insertedIds).map(_id => db.collection('sessions').findOne({ _id }));
+    expect((await sw).timerMode).toBe('COUNTDOWN');
+    expect((await pomo).timerMode).toBe('POMODORO');
+    const users = await db.collection('users').find({ email: /^sw-/ }).sort({ email: 1 }).toArray();
+    expect(users.map(u => u.settings.defaultTimerMode)).toEqual(['COUNTDOWN', 'POMODORO']);
+
+    expect(await removeStopwatch(db)).toEqual({ sessionsUpdated: 0, usersUpdated: 0 });
   });
 });

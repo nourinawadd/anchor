@@ -1,12 +1,12 @@
 # Custom Breaks: API contract
 
-Planned and on-demand breaks for **COUNTDOWN** and **STOPWATCH** sessions. Pomodoro keeps its own break cycle, and its client-logged `BREAK_*` events are unchanged. The server records every Custom Break's real start and end, so the allowance, focus time and temptation counts can't drift from what happened.
+Planned and on-demand breaks for **COUNTDOWN** sessions. Pomodoro keeps its own break cycle, and its client-logged `BREAK_*` events are unchanged. The server records every Custom Break's real start and end, so the allowance, focus time and temptation counts can't drift from what happened.
 
 Backend: `backend/utils/breaks.js` and `backend/routes/sessions.js`. Tests: `backend/test/breaks.test.js`. The app's on-device mock (`frontend/api/mockBreaks.ts`) follows the same rules.
 
 ## Rules
 
-- A `breakPlan` is accepted only for `COUNTDOWN` and `STOPWATCH` sessions. A plan on a `POMODORO` session returns 400. A session without a plan behaves exactly as before.
+- A `breakPlan` is accepted only for `COUNTDOWN` sessions. A plan on a `POMODORO` session returns 400. A session without a plan behaves exactly as before.
 - The planned duration (`plannedDurationSec`) counts **focus time only**. Breaks are added on top of it.
 - A planned break's `startAfter` is measured in **focus minutes**, not wall-clock time. Pauses and earlier breaks don't move it. The client owns the focus clock, so the client decides when a planned break is due and calls start. The server only refuses a planned break when less wall-clock time than `startAfter` has passed since the session started (with 60 s of slack).
 - Only one break can be open at a time. Each planned break can be taken once.
@@ -44,7 +44,7 @@ All numbers must be JSON integers (strings such as `"10"` are rejected).
 | Field | Limits |
 |---|---|
 | `planned` | 0–10 breaks, sorted by `startAfter`, no duplicates |
-| `planned[].startAfter` | An integer. COUNTDOWN: from 1 to the planned minutes − 1. STOPWATCH: from 1 to 480. |
+| `planned[].startAfter` | An integer, from 1 to the planned minutes − 1. |
 | `planned[].duration` | 1–60 minutes |
 | `allowance` | `null` / absent = on-demand breaks off |
 | `allowance.maxBreaks` | 0–10, or `null` for no count limit |

@@ -134,7 +134,7 @@ describe('session started with an NFC tag', () => {
     expect(mine.body.startedWithTag).toBe(true);
     expect((await Session.findById(mine.id)).nfcTagUid).toBe('AA:BB:01');
 
-    for (const nfcTagUid of ['EE:FF:03', 'CC:DD:02', 42, undefined]) {
+    for (const nfcTagUid of ['EE:FF:03', 'CC:DD:02', undefined]) {
       const s = await start(u, { nfcTagUid });
       expect(s.body.startedWithTag).toBe(false);
       expect((await Session.findById(s.id)).nfcTagUid).toBeNull();

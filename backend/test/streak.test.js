@@ -262,7 +262,7 @@ describe('freeze notes', () => {
 
 describe('migration 002: keep the old longest streak', () => {
   it('seeds streakState.longestDays from Statistics, never lowering it', async () => {
-    const { up } = await import('../migrations/002-streak-longest.js');
+    const { up } = await import('../migrations/003-streak-longest.js');
     const { default: Statistics } = await import('../models/Statistics.js');
     const mongoose = (await import('mongoose')).default;
 

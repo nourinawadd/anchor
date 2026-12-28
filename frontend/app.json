@@ -30,10 +30,13 @@
           "UIInterfaceOrientationLandscapeRight"
         ]
       },
-      "buildNumber": "57",
+      "buildNumber": "58",
       "usesAppleSignIn": true,
       "entitlements": {
-        "com.apple.developer.family-controls": true
+        "com.apple.developer.family-controls": true,
+        "com.apple.security.application-groups": [
+          "group.dev.gradproject.anchor"
+        ]
       }
     },
     "web": {
@@ -103,6 +106,36 @@
                 {
                   "bundleIdentifier": "dev.gradproject.anchor.widget",
                   "targetName": "AnchorWidget"
+                },
+                {
+                  "bundleIdentifier": "dev.gradproject.anchor.shieldconfig",
+                  "targetName": "AnchorShieldConfig",
+                  "entitlements": {
+                    "com.apple.developer.family-controls": true,
+                    "com.apple.security.application-groups": [
+                      "group.dev.gradproject.anchor"
+                    ]
+                  }
+                },
+                {
+                  "bundleIdentifier": "dev.gradproject.anchor.shieldaction",
+                  "targetName": "AnchorShieldAction",
+                  "entitlements": {
+                    "com.apple.developer.family-controls": true,
+                    "com.apple.security.application-groups": [
+                      "group.dev.gradproject.anchor"
+                    ]
+                  }
+                },
+                {
+                  "bundleIdentifier": "dev.gradproject.anchor.activitymonitor",
+                  "targetName": "AnchorActivityMonitor",
+                  "entitlements": {
+                    "com.apple.developer.family-controls": true,
+                    "com.apple.security.application-groups": [
+                      "group.dev.gradproject.anchor"
+                    ]
+                  }
                 }
               ]
             }
