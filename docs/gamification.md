@@ -175,6 +175,8 @@ The spec above doesn't settle these points, and the code needs an answer for eac
 - **Profile:** bring back the Profile screen that was removed on 1 December 2026. It opens from the name at the top of the drawer, as it did before.
     - It shows the avatar, name, email and member since, then the stats it had before (sessions, total focus, best streak), then the current streak, freezes, milestones, Recall Cards stats and Temptations stats.
     - Change password, sign out and delete account stay in Settings, where they are now, so nothing appears twice.
+    - Every number comes from the server (`GET /api/user/stats`, `GET /api/milestones`). The app loads only the last 100 sessions, so it never counts them itself. Sessions and total focus count completed sessions only; best streak is `focusStreak.longest` in the current unit.
+    - Recall Cards and Temptations stats are added when those features are built.
 
 ### Focus Streak
 
@@ -278,4 +280,7 @@ The list lives in one place (`backend/services/milestones/definitions.js`). Each
 - `PATCH /api/sessions/:id/end` adds `milestonesEarned`: `[{ key, title, earnedAt }]`, only the ones this session newly earned.
 - `GET /api/milestones` returns `{ milestones: [{ key, title, requirement, earned, earnedAt, fromHistory, progress }] }`. `progress` is `{ current, target, unit }` while locked (e.g. `6.5` of `10` `hours`), `null` once earned.
 - The first check for a user (a session end or `GET /api/milestones`) unlocks what earlier sessions already earned, with `fromHistory: true`. These are never in `milestonesEarned`.
+- `GET /api/user/stats` returns `{ sessions, totalFocusSec, focusStreak }` for the Profile, from the whole history.
+- The app shows Holding the Line and Iron Grip (`frontend/utils/milestones.ts`) locked, with no progress, until temptations are counted.
+- The session summary shows one line per entry of `milestonesEarned` ("Milestone: Deep Dive"), including a session that finished while Anchor was closed. When several sessions are ended at launch, the one summary shown lists the milestones of all of them, each once. An end sent later from offline shows its milestones on the Profile only.
 - Sharp Memory reads `countRememberedCards` in `backend/services/milestones/recallCards.js`, which returns 0 until Recall Cards are built.

@@ -64,18 +64,20 @@ export default function Drawer({ isOpen, onClose, currentScreen, nav }: Props) {
       {/* Drawer panel */}
       <Animated.View style={[styles.drawer, { width: W, transform: [{ translateX }] }]}>
 
-        {/* User info — tap to open Settings (account lives there) */}
+        {/* User info — tap to open the Profile (account actions stay in Settings) */}
         <TouchableOpacity
           style={styles.userRow}
-          onPress={() => { hSelection(); nav.navigate('Settings', { from: 'drawer' }); }}
+          onPress={() => { hSelection(); nav.navigate('Profile', { from: 'drawer' }); }}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`${name}, open profile`}
         >
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{initial}</Text>
           </View>
           <View style={styles.userInfo}>
-            <Text style={styles.userName}>{name}</Text>
-            <Text style={styles.userEmail}>Account & settings</Text>
+            <Text style={styles.userName} numberOfLines={1}>{name}</Text>
+            <Text style={styles.userEmail} numberOfLines={1}>{nav.user.email || 'View profile'}</Text>
           </View>
         </TouchableOpacity>
 

@@ -28,6 +28,7 @@ import {
 import { decideStrictAbsence, strictDeadline, LOCK_FROM_ANCHOR_MS } from '../utils/presence';
 import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import { streakFromEndReply, streakParams } from '../utils/streak';
+import { earnedFromEndReply, milestonesParam, type EarnedMilestone } from '../utils/milestones';
 import { hardLockPlan, HARD_MAX_ATTEMPTS } from '../utils/hardLock';
 import { rememberStrikeLock } from '../utils/strikeLock';
 import { syncAttempts } from '../utils/attemptSync';
@@ -1036,6 +1037,9 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // (offline / not created): the summary shows the last streak the server
     // sent, with no "extended" line. The app never counts it itself.
     let streakInfo: ReturnType<typeof streakFromEndReply> = null;
+    // Milestones this session newly earned, as the server answered. An end
+    // sent later (offline) shows them only on the Profile.
+    let milestonesEarned: EarnedMilestone[] = [];
     let strike: { reason: StrikeReason | null } | null = null;
     let serverAnswered = false;
 
@@ -1061,6 +1065,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           streak?: number;
           focusStreak?: unknown;
           streakExtended?: boolean;
+          milestonesEarned?: unknown;
           distractionCount?: number;
           blockedAppAttempts?: number;
           detectedDistractions?: number;
@@ -1075,6 +1080,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         if (res.session.strike) strike = { reason: res.session.strikeReason ?? null };
         streakInfo         = streakFromEndReply(res);
         if (streakInfo?.focusStreak) nav.applyStreak(streakInfo.focusStreak);
+        milestonesEarned   = earnedFromEndReply(res);
         blockedAttemptsVal = res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0;
         // Server's break totals win; a server without break support omits them.
         if (typeof res.session.breaksTaken  === 'number') breaksTaken  = res.session.breaksTaken;
@@ -1139,6 +1145,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       blockedLabel:    shields ? blockedLabel : '',
       blockedAttempts: String(blockedAttemptsVal),
       ...streakParams(streakInfo),
+      ...milestonesParam(milestonesEarned),
       finishedWhileClosed: '',
       // Always set (0 when none) so a previous session's values can't carry over
       // through the merged nav params. Pomodoro breaks aren't Custom Breaks.

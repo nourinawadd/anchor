@@ -11,6 +11,7 @@ import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
 import { streakText, extendedLine, type StreakUnit } from '../utils/streak';
+import { milestoneLines } from '../utils/milestones';
 import { GlassButton } from '../components/Glass';
 import { strikeMessage, modeLabel, parseFocusMode, shieldsApps, type StrikeReason } from '../utils/focusMode';
 
@@ -52,6 +53,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   const breaksTaken  = parseInt(nav.params.breaksTaken  ?? '0') || 0;
   const breakMins    = parseInt(nav.params.breakMinutes ?? '0') || 0;
   const hadBreaks    = breaksTaken > 0;
+  // One quiet line per milestone this session newly earned (from the /end
+  // reply; none when it didn't answer). No popup.
+  const milestones   = milestoneLines(nav.params.milestonesEarned);
 
   const stats: { value: string; label: string }[] = [
     ...(hadBreaks
@@ -141,6 +145,14 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
             <Text style={styles.streakNote}>This session doesn't count toward your streak.</Text>
           )}
         </Card>
+
+        {milestones.length > 0 && (
+          <View style={styles.milestones}>
+            {milestones.map(line => (
+              <Text key={line} style={styles.milestoneLine}>{line}</Text>
+            ))}
+          </View>
+        )}
 
         {/* A Hard strike keeps the apps blocked; the tag unblocks them. */}
         <StrikeLockCard nav={nav} style={styles.strikeLock} />
@@ -242,6 +254,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xxl,
   },
   strikeLock: { alignSelf: 'stretch', marginBottom: spacing.xxl },
+  // Pulled up under the streak box, which keeps its own bottom margin.
+  milestones:    { alignSelf: 'stretch', marginTop: -spacing.md, marginBottom: spacing.xxl, gap: spacing.xs },
+  milestoneLine: { fontSize: fontSize.sm, fontWeight: '600', color: colors.ink, textAlign: 'center' },
   streakLabel: {
     fontSize: fontSize.xs, fontWeight: '600',
     color: colors.muted, letterSpacing: 0.8,

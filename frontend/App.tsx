@@ -5,6 +5,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs } from './store/sessions';
 import { isFocusStreak, streakFromEndReply, streakParams, type FocusStreak } from './utils/streak';
 import { loadCachedStreak, saveCachedStreak, clearCachedStreak } from './utils/streakCache';
+import { earnedFromEndReply, mergeEarned, milestonesParam, type EarnedMilestone } from './utils/milestones';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
 import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking, AppState } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
@@ -19,6 +20,7 @@ import OnboardingScreen, { INTRO_ONBOARDING_KEY } from './screens/OnboardingScre
 import OnboardingScreenTimeScreen from './screens/OnboardingScreenTimeScreen';
 import OnboardingCalendarScreen from './screens/OnboardingCalendarScreen';
 import DashboardScreen from './screens/DashboardScreen';
+import ProfileScreen from './screens/ProfileScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import NotificationSettingsScreen from './screens/NotificationSettingsScreen';
 import CreateSessionScreen from './screens/CreateSessionScreen';
@@ -66,7 +68,7 @@ import * as Notifications from 'expo-notifications';
 export type ScreenName =
   | 'Onboarding' | 'SignUp' | 'Login' | 'VerifyEmail' | 'ForgotPassword'
   | 'OnboardingScreenTime' | 'OnboardingCalendar'
-  | 'Dashboard' | 'Settings' | 'ChangePassword' | 'NotificationSettings'
+  | 'Dashboard' | 'Profile' | 'Settings' | 'ChangePassword' | 'NotificationSettings'
   | 'CreateSession' | 'NFCScan' | 'ActiveSession' | 'SessionComplete'
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
   | 'Subjects' | 'Course' | 'CourseChat' | 'Quiz' | 'Memory' | 'Assistant'
@@ -244,10 +246,12 @@ export default function App() {
     const prev = paramsRef.current;
     let base = prev;
     // Same for planBlockId / riskPredictionId (they'd link a later session to
-    // the wrong block or prediction), and for Create Session's pre-fill keys,
-    // which only survive the round trip to NFC setup / NFC scan and back.
+    // the wrong block or prediction), for nfcTag (only a session started by a
+    // scan has one: NFCScan passes it again), and for Create Session's
+    // pre-fill keys, which only survive the round trip to NFC setup / NFC
+    // scan and back.
     if (screen === 'ActiveSession') {
-      const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, planBlockId, riskPredictionId, ...rest } = prev;
+      const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, planBlockId, riskPredictionId, nfcTag, ...rest } = prev;
       base = rest;
     } else if (screen === 'CreateSession') {
       const { breakPlan, ...rest } = prev;
@@ -584,10 +588,14 @@ export default function App() {
       streak?: number;
       focusStreak?: unknown;
       streakExtended?: boolean;
+      milestonesEarned?: unknown;
       blockedAppAttempts?: number;
       hardAttempts?: { attempts: number } | null;
     };
     let finished: { s: SessionRecord; res: EndReply } | null = null;
+    // Milestones newly earned by every session ended here, in end order: the
+    // one summary shown below lists them all.
+    let earnedHere: EarnedMilestone[] = [];
 
     // Strict mode: the marker ActiveSessionScreen writes when the user leaves
     // the app. If it's still here the app never came back to the foreground
@@ -644,6 +652,7 @@ export default function App() {
             });
             ended = true;
             if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
+            earnedHere = mergeEarned(earnedHere, earnedFromEndReply(res));
             if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
           } catch (e) {
             // Offline: keep the strike and send it later; the session is over either way.
@@ -679,6 +688,7 @@ export default function App() {
           });
           ended = true;
           if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
+          earnedHere = mergeEarned(earnedHere, earnedFromEndReply(res));
           if (shieldsApps(s.focusMode) && isHardLockReady() && !res.session.strike) {
             if (s.focusMode === 'HARD') endHardLock().catch(() => {});
             endAttempts().catch(() => {});
@@ -748,6 +758,9 @@ export default function App() {
           blockedAttempts: String(res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0),
           // The streak and "extended" exactly as the server answered.
           ...streakParams(streakFromEndReply(res)),
+          // Milestones newly earned by every session ended here, not only
+          // this one.
+          ...milestonesParam(earnedHere),
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',
@@ -910,6 +923,7 @@ export default function App() {
         {current === 'OnboardingScreenTime'    && <OnboardingScreenTimeScreen nav={nav} />}
         {current === 'OnboardingCalendar'      && <OnboardingCalendarScreen nav={nav} />}
         {current === 'Dashboard'       && <DashboardScreen nav={nav} />}
+        {current === 'Profile'         && <ProfileScreen nav={nav} />}
         {current === 'Settings'        && <SettingsScreen nav={nav} />}
         {current === 'NotificationSettings' && <NotificationSettingsScreen nav={nav} />}
         {current === 'CreateSession'   && <CreateSessionScreen nav={nav} />}
