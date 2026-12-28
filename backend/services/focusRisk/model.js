@@ -4,7 +4,7 @@
 // produces the same coefficients.
 //
 // Why not scikit-learn: the backend is a single Node/Express service on Render
-// with no Python runtime. A model with ~11 features doesn't justify adding a
+// with no Python runtime. A model with ~10 features doesn't justify adding a
 // second service; this closed-form solver is small enough to test fully.
 
 const EPS = 1e-6;

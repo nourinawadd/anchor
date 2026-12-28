@@ -137,7 +137,10 @@ describe('account types — feature parity for a social account', () => {
     });
     const auth = await google();
     const token = auth.body.accessToken;
-    const today = new Date().toISOString().slice(0, 10);
+    // Started 30 min ago, so it's in the past at any time of day (a future
+    // start is moved back to the server's now). It may be yesterday's session
+    // just after midnight: the week still includes it and the streak holds.
+    const startedAt = new Date(Date.now() - 30 * 60_000).toISOString();
 
     // Run the core productivity loop exactly as a password user would.
     const cats = await request(app).get('/api/user/categories')
@@ -145,7 +148,7 @@ describe('account types — feature parity for a social account', () => {
     const created = await request(app).post('/api/sessions')
       .set('Authorization', `Bearer ${token}`)
       .send({ categoryId: cats.body[0].id, timerMode: 'COUNTDOWN', timerConfig: { plannedDuration: 25 },
-              dateStr: today, startedAt: `${today}T09:00:00.000Z` });
+              dateStr: startedAt.slice(0, 10), startedAt });
     expect(created.status).toBe(201);
 
     const ended = await request(app).patch(`/api/sessions/${created.body.id}/end`)

@@ -25,7 +25,7 @@ function prediction(over: Partial<FocusRiskPrediction> = {}): FocusRiskPredictio
     ],
     shouldWarn: true,
     suggestion: { type: 'shorter_session', minutes: 25, message: 'Sessions like this are often abandoned. Try 25 minutes?' },
-    modelVersion: 'focus-risk-logreg@1',
+    modelVersion: 'focus-risk-logreg@2',
     ...over,
   };
 }

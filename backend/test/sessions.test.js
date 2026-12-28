@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
+import Session from '../models/Session.js';
 
 const app = createApp();
 
@@ -170,9 +171,8 @@ describe('focus score formula', () => {
     expect(await scoreFor({ timerMode: 'POMODORO' })).toBe(99);
   });
 
-  it('gives no bonus for COUNTDOWN or STOPWATCH', async () => {
+  it('gives no bonus for COUNTDOWN', async () => {
     expect(await scoreFor({ timerMode: 'COUNTDOWN' })).toBe(92);   // 80 + 12
-    expect(await scoreFor({ timerMode: 'STOPWATCH' })).toBe(92);
   });
 
   it('scales with the actual/planned ratio', async () => {
@@ -251,5 +251,38 @@ describe('DELETE /api/sessions (all finished sessions)', () => {
 
     const left = await request(app).get('/api/sessions').set('Authorization', `Bearer ${other.token}`);
     expect(left.body).toHaveLength(1);
+  });
+});
+
+describe('client times are bounded by the server clock', () => {
+  it('a future endedAt becomes the server now (any mode)', async () => {
+    const reg = await request(createApp()).post('/api/auth/register')
+      .send({ name: 'Clock', email: `clock-${Date.now()}@example.test`, password: 'sup3rsecret' });
+    const app2 = createApp();
+    const token = reg.body.accessToken;
+    const cats = await request(app2).get('/api/user/categories').set('Authorization', `Bearer ${token}`);
+    const startedAt = new Date(Date.now() - 600_000);
+    const s = await request(app2).post('/api/sessions').set('Authorization', `Bearer ${token}`)
+      .send({ categoryId: cats.body[0].id, plannedDurationSec: 1500, timezone: 'UTC', startedAt: startedAt.toISOString() });
+    const res = await request(app2).patch(`/api/sessions/${s.body.id}/end`).set('Authorization', `Bearer ${token}`)
+      .send({ status: 'COMPLETED', actualDurationSec: 1500, endedAt: new Date(Date.now() + 3600_000).toISOString() });
+    expect(res.status).toBe(200);
+    // Ten minutes ran: the claim of 25 is cut to the real wall-clock time (+60 s tolerance).
+    expect(res.body.session.actualDurationSec).toBeLessThanOrEqual(660 + 2);
+    const doc = await Session.findById(s.body.id);
+    expect(doc.endedAt.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('a future startedAt becomes the server now', async () => {
+    const app2 = createApp();
+    const reg = await request(app2).post('/api/auth/register')
+      .send({ name: 'Clock', email: `clock2-${Date.now()}@example.test`, password: 'sup3rsecret' });
+    const token = reg.body.accessToken;
+    const cats = await request(app2).get('/api/user/categories').set('Authorization', `Bearer ${token}`);
+    const s = await request(app2).post('/api/sessions').set('Authorization', `Bearer ${token}`)
+      .send({ categoryId: cats.body[0].id, plannedDurationSec: 1500, timezone: 'UTC',
+              startedAt: new Date(Date.now() + 86_400_000).toISOString() });
+    expect(s.status).toBe(201);
+    expect(new Date(s.body.startedAtISO).getTime()).toBeLessThanOrEqual(Date.now());
   });
 });

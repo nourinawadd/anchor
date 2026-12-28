@@ -1,4 +1,4 @@
-// Custom Breaks (COUNTDOWN / STOPWATCH sessions).
+// Custom Breaks (COUNTDOWN sessions).
 //
 // A session's break plan is sent as top-level `breakPlan` on create (legacy:
 // timerConfig.breakPlan) and stored in timerConfig.breakPlan; the breaks
@@ -11,13 +11,12 @@
 // length), so ending early gives the rest back.
 import { requireInt, requireEnum, requireBool, badRequest } from '../middleware/validate.js';
 
-export const BREAK_MODES   = ['COUNTDOWN', 'STOPWATCH'];
+export const BREAK_MODES   = ['COUNTDOWN'];
 export const BREAK_TYPES   = ['PLANNED', 'ON_DEMAND'];
 export const MAX_PLANNED   = 10;
 export const MAX_BREAK_LEN = 60;   // minutes, per break
 export const MAX_ALLOW_N   = 10;   // on-demand breaks per session
 export const MAX_ALLOW_MIN = 180;  // on-demand minutes per session
-const STOPWATCH_MAX_MIN    = 480;
 
 const MIN_MS = 60_000;
 
@@ -35,7 +34,7 @@ export function validateBreakPlan(raw, { timerMode, plannedDurationSec }) {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== 'object' || Array.isArray(raw)) throw badRequest('breakPlan must be an object');
   if (!BREAK_MODES.includes(timerMode))
-    throw badRequest('breakPlan is only supported for COUNTDOWN and STOPWATCH sessions');
+    throw badRequest('breakPlan is only supported for COUNTDOWN sessions');
 
   // ── planned breaks ──
   const plannedRaw = raw.planned ?? [];
@@ -43,9 +42,7 @@ export function validateBreakPlan(raw, { timerMode, plannedDurationSec }) {
   if (plannedRaw.length > MAX_PLANNED)
     throw badRequest(`breakPlan.planned may contain at most ${MAX_PLANNED} breaks`);
 
-  const maxStart = timerMode === 'STOPWATCH'
-    ? STOPWATCH_MAX_MIN
-    : Math.ceil(plannedDurationSec / 60) - 1;   // a break must start before focus ends
+  const maxStart = Math.ceil(plannedDurationSec / 60) - 1;   // a break must start before focus ends
   const planned = plannedRaw.map((p, i) => {
     if (!p || typeof p !== 'object') throw badRequest(`breakPlan.planned[${i}] must be an object`);
     return {

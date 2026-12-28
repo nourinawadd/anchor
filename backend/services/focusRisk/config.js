@@ -8,7 +8,7 @@ const num = (v, fallback, { min = -Infinity, max = Infinity } = {}) => {
 };
 
 export const BASELINE_VERSION = 'focus-risk-baseline@1';
-export const MODEL_VERSION    = 'focus-risk-logreg@1';
+export const MODEL_VERSION    = 'focus-risk-logreg@2';
 
 export function focusRiskConfig() {
   const e = process.env;

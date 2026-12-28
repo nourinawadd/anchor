@@ -483,6 +483,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     const scored = s.completed && s.focusScore !== null;
     const breaks = s.breaksTaken > 0 ? ` · ${s.breaksTaken} break${s.breaksTaken === 1 ? '' : 's'}` : '';
     const mode   = s.focusMode ? ` · ${modeLabel(s.focusMode)}` : '';
+    const tries  = s.blockedAttempts ? ` · ${s.blockedAttempts} blocked attempt${s.blockedAttempts === 1 ? '' : 's'}` : '';
     const row = (
       <GlassButton
         key={live ? r.key : undefined}
@@ -497,7 +498,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
             <Text style={styles.rowTitle} numberOfLines={1}>{s.title}</Text>
           </View>
           <Text style={styles.rowMeta}>
-            {s.duration} min · {s.startTime}{s.endTime ? `–${s.endTime}` : ''}{breaks}{mode}
+            {s.duration} min · {s.startTime}{s.endTime ? `–${s.endTime}` : ''}{breaks}{mode}{tries}
           </Text>
         </View>
         {live ? (
@@ -507,7 +508,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         ) : scored ? (
           <View style={styles.pillDark}><Text style={styles.pillDarkText}>{s.focusScore}</Text></View>
         ) : s.strike ? (
-          // Strict mode strike: not a measured score of 0.
+          // Strict or Hard strike: not a measured score of 0.
           <View
             style={[styles.pill, { backgroundColor: ui.color.danger.bg }]}
             accessibilityLabel={`Strike. ${strikeMessage(s.strikeReason)}`}

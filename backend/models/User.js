@@ -44,7 +44,7 @@ const PlannerSettingsSchema = new mongoose.Schema({
 const SettingsSchema = new mongoose.Schema({
   defaultTimerMode: {
     type:    String,
-    enum:    ['COUNTDOWN', 'POMODORO', 'STOPWATCH'],
+    enum:    ['COUNTDOWN', 'POMODORO'],
     default: 'COUNTDOWN',
   },
   defaultDuration: { type: Number, default: 45 },

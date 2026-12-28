@@ -1,6 +1,7 @@
 import express from 'express';
 import Session, { plannedSecOf } from '../models/Session.js';
 import FocusLog from '../models/FocusLog.js';
+import UserTag from '../models/UserTag.js';
 import Statistics from '../models/Statistics.js';
 import User from '../models/User.js';
 import auth from '../middleware/auth.js';
@@ -22,10 +23,32 @@ import {
   allowanceRemaining, totalBreakSec, hasCustomBreaks, requireBreakInt,
 } from '../utils/breaks.js';
 import {
-  FOCUS_MODE, ACCEPTED_FOCUS_MODES, STRIKE_REASON, STRIKE_REASONS, modeBlocksApps, modeAllowsStrikes,
+  FOCUS_MODE, ACCEPTED_FOCUS_MODES, STRIKE_REASON, STRIKE_REASONS, HARD_MAX_ATTEMPTS, modeBlocksApps, modeAllowsStrikes,
 } from '../constants/focusModes.js';
+import { readTagUid, findUserTag } from '../utils/nfc.js';
 
 const router = express.Router();
+
+/** Log an NFC tag check for a session: NFC_VERIFIED when the tag is the user's, else NFC_REJECTED. */
+function logTagCheck(session, userId, uid, ok, timestamp) {
+  return FocusLog.create({
+    sessionId: session._id,
+    userId,
+    event:     ok ? FOCUS_EVENT.NFC_VERIFIED : FOCUS_EVENT.NFC_REJECTED,
+    timestamp,
+    metadata:  { tagUid: uid },
+  });
+}
+
+/** Hard: what the shield and the app show ("Attempt 2 of 3"). */
+function hardAttemptInfo(attempts) {
+  return {
+    attempts,
+    maxAttempts:  HARD_MAX_ATTEMPTS,
+    attemptsLeft: Math.max(0, HARD_MAX_ATTEMPTS - attempts),
+    limitReached: attempts >= HARD_MAX_ATTEMPTS,
+  };
+}
 
 router.use(auth);
 
@@ -49,26 +72,49 @@ export function computeFocusScore(actualSec, plannedSec, isPomo, distractionCoun
   return Math.min(99, Math.max(20, Math.round(ratio * 80) + pomoBon - penalty + 12));
 }
 
-/** Optional focusMode on create: null when absent (older builds); HARD refused. */
+/** Optional focusMode on create: null when absent (older builds). */
 function readFocusMode(v) {
   if (v === undefined || v === null) return null;
-  if (v === FOCUS_MODE.HARD) throw badRequest('Hard mode is not available yet. Choose EASY, MEDIUM or STRICT.');
   return requireEnum(v, ACCEPTED_FOCUS_MODES, { field: 'focusMode' });
 }
 
+/** Whether the focus time reaches the plan, within the clock tolerance. No plan → yes. */
+function reachedPlan(actualSec, plannedSec) {
+  return typeof plannedSec !== 'number' || actualSec + CLOCK_SKEW_TOLERANCE_SEC >= plannedSec;
+}
+
 /**
- * Server-side strike decision at /end (docs/focus-modes.md). Only STRICT
- * sessions can get a strike. A STRICT session that isn't completed is a strike
- * (reason from the app, default ENDED_EARLY); one reported COMPLETED with
- * clearly less focus time than planned is a strike too (ENDED_EARLY).
- * Returns { strike, reason }.
+ * Server-side strike decision at /end for STRICT (docs/focus-modes.md). A
+ * STRICT session that isn't completed is a strike (reason from the app:
+ * LEFT_APP, else ENDED_EARLY); one reported COMPLETED with clearly less focus
+ * time than planned is a strike too (ENDED_EARLY). Other modes never strike
+ * here (HARD is decided by decideHardEnd). Returns { strike, reason }.
  */
 export function decideStrike({ focusMode, requestedStatus, endReason, actualSec, plannedSec }) {
-  if (!modeAllowsStrikes(focusMode)) return { strike: false, reason: null };
-  if (requestedStatus !== 'COMPLETED') return { strike: true, reason: endReason ?? STRIKE_REASON.ENDED_EARLY };
-  if (typeof plannedSec === 'number' && actualSec + CLOCK_SKEW_TOLERANCE_SEC < plannedSec)
-    return { strike: true, reason: STRIKE_REASON.ENDED_EARLY };
+  if (focusMode !== FOCUS_MODE.STRICT) return { strike: false, reason: null };
+  if (requestedStatus !== 'COMPLETED')
+    return { strike: true, reason: endReason === STRIKE_REASON.LEFT_APP ? STRIKE_REASON.LEFT_APP : STRIKE_REASON.ENDED_EARLY };
+  if (!reachedPlan(actualSec, plannedSec)) return { strike: true, reason: STRIKE_REASON.ENDED_EARLY };
   return { strike: false, reason: null };
+}
+
+/**
+ * How a HARD session ends (docs/focus-modes.md). Returns
+ * { refused, strike, reason, status }:
+ *   - HARD_MAX_ATTEMPTS or more blocked-app attempts → strike TOO_MANY_ATTEMPTS
+ *     (ABANDONED, score 0), whatever the app asked for.
+ *   - Focus time reaches the plan and the app says COMPLETED → COMPLETED.
+ *   - Anything earlier is an early end: allowed only with the user's own NFC
+ *     tag (ABANDONED, no strike, like Medium); without it the end is refused
+ *     and the session keeps running.
+ */
+export function decideHardEnd({ requestedStatus, actualSec, plannedSec, attempts, tagVerified }) {
+  if (attempts >= HARD_MAX_ATTEMPTS)
+    return { refused: false, strike: true, reason: STRIKE_REASON.TOO_MANY_ATTEMPTS, status: 'ABANDONED' };
+  if (requestedStatus === 'COMPLETED' && reachedPlan(actualSec, plannedSec))
+    return { refused: false, strike: false, reason: null, status: 'COMPLETED' };
+  if (!tagVerified) return { refused: true, strike: false, reason: null, status: null };
+  return { refused: false, strike: false, reason: null, status: 'ABANDONED' };
 }
 
 /** Parse an optional ISO timestamp from the body; 400 on garbage. */
@@ -78,6 +124,15 @@ function parseInstant(v, field) {
   if (typeof v !== 'string' && typeof v !== 'number') throw badRequest(`${field} must be an ISO timestamp`);
   if (Number.isNaN(d.getTime())) throw badRequest(`${field} must be an ISO timestamp`);
   return d;
+}
+
+/**
+ * A client time can't be in the future: past the clock tolerance, it becomes
+ * the server's now. (A future endedAt would otherwise buy focus time that was
+ * never spent.)
+ */
+export function clampToNow(d, now = new Date()) {
+  return d.getTime() > now.getTime() + CLOCK_SKEW_TOLERANCE_SEC * 1000 ? now : d;
 }
 
 /**
@@ -162,13 +217,19 @@ router.get('/', asyncHandler(async (req, res) => {
 //         blockedApps, startedAt, timezone?, dateStr? (legacy), nfcTagUid?,
 //         riskPredictionId? (Focus-Risk prediction shown before Start),
 //         planBlockId?, routineId? (Routines), blockApps? (default true),
-//         focusMode? (EASY|MEDIUM|STRICT; HARD → 400) }
+//         focusMode? (EASY|MEDIUM|STRICT|HARD) }
 // timerConfig.plannedDuration (minutes) is still accepted from older builds.
-// With a focusMode, blockApps is derived from it (only MEDIUM blocks) and any
-// blockApps sent alongside is ignored. Without one, nothing changes.
+// With a focusMode, blockApps is derived from it (MEDIUM and HARD block) and
+// any blockApps sent alongside is ignored. Without one, nothing changes.
+// HARD needs at least one NFC tag registered to the user (its only early way
+// out), else 400.
+// nfcTagUid: kept only when the tag is registered to the user, and logged as
+// NFC_VERIFIED; any other tag is logged as NFC_REJECTED and not kept. It never
+// stops the start (the app checks the tag first; its tag list may be stale).
 router.post('/', asyncHandler(async (req, res) => {
-  const { categoryId, customName, timerMode, blockedApps, dateStr, nfcTagUid } = req.body;
+  const { categoryId, customName, timerMode, blockedApps, dateStr } = req.body;
   const timerConfig = req.body.timerConfig ?? {};
+  const startTagUid = readTagUid(req.body.nfcTagUid, { field: 'nfcTagUid' });
 
   // Study Planner: a session started from a plan block (optional).
   const planBlockId = req.body.planBlockId == null ? null : requireObjectId(req.body.planBlockId, { field: 'planBlockId' });
@@ -189,7 +250,7 @@ router.post('/', asyncHandler(async (req, res) => {
 
   const finalMode = timerMode === undefined
     ? 'COUNTDOWN'
-    : requireEnum(timerMode, ['COUNTDOWN', 'POMODORO', 'STOPWATCH'], { field: 'timerMode' });
+    : requireEnum(timerMode, ['COUNTDOWN', 'POMODORO'], { field: 'timerMode' });
 
   const plannedDurationSec = readPlannedSec(req.body);
   const pomodoroWork = timerConfig.pomodoroWork === undefined
@@ -212,6 +273,9 @@ router.post('/', asyncHandler(async (req, res) => {
 
   // Focus Modes (optional): the mode decides whether apps are blocked.
   const focusMode = readFocusMode(req.body.focusMode);
+  // Hard can only be ended early with the user's NFC tag, so it needs one.
+  if (focusMode === FOCUS_MODE.HARD && !(await UserTag.exists({ userId: req.user._id })))
+    throw badRequest('Hard mode needs an NFC tag. Register one in Settings first.');
 
   // Without a mode: older builds don't send blockApps; they always apply the shield.
   const blockApps = focusMode !== null
@@ -222,7 +286,8 @@ router.post('/', asyncHandler(async (req, res) => {
 
   const userTz   = resolveTimezone(req.user);
   const sessionTz = req.body.timezone ?? userTz;
-  const startedAt = parseInstant(req.body.startedAt, 'startedAt') ?? new Date();
+  const createNow = new Date();
+  const startedAt = clampToNow(parseInstant(req.body.startedAt, 'startedAt') ?? createNow, createNow);
   const sessionDay = resolveSessionDay({
     startedAt, clientTz: req.body.timezone, clientDateStr: dateStr, userTz,
   });
@@ -232,6 +297,8 @@ router.post('/', asyncHandler(async (req, res) => {
   const routineId = planBlockId
     ? null
     : await resolveRoutineLink(req.user, req.body.routineId, sessionDay, req.log);
+
+  const startTagOk = startTagUid !== null && (await findUserTag(req.user._id, startTagUid)) !== null;
 
   const session = await Session.create({
     userId:      req.user._id,
@@ -250,7 +317,7 @@ router.post('/', asyncHandler(async (req, res) => {
     dateStr:     sessionDay,
     timezone:    sessionTz,
     startedAt,
-    nfcTagUid:   nfcTagUid || null,
+    nfcTagUid:   startTagOk ? startTagUid : null,
     planBlockId,
     routineId,
     blockApps,
@@ -262,6 +329,9 @@ router.post('/', asyncHandler(async (req, res) => {
   // and owner-scoped — a bad or foreign id is ignored, never a 400.
   if (req.body.riskPredictionId !== undefined)
     await linkPredictionToSession(req.user._id, req.body.riskPredictionId, session._id);
+
+  // The tag scan comes before the start, so its event is logged first.
+  if (startTagUid !== null) await logTagCheck(session, req.user._id, startTagUid, startTagOk, session.startedAt);
 
   await FocusLog.create({
     sessionId: session._id,
@@ -280,27 +350,39 @@ router.post('/', asyncHandler(async (req, res) => {
 //         endReason? (LEFT_APP|ENDED_EARLY — only used for STRICT sessions) }
 // The server decides strikes (decideStrike). A strike session is stored as
 // ABANDONED with focusScore 0, strike: true and strikeReason.
+// nfcTagUid is checked against the user's tags: NFC_VERIFIED when it is one of
+// theirs, else NFC_REJECTED. The session still ends either way; the reply's
+// nfcVerified says which (null when no tag was sent).
 router.patch('/:id/end', asyncHandler(async (req, res) => {
   requireObjectId(req.params.id);
   const endReason = req.body.endReason === undefined || req.body.endReason === null
     ? null
     : requireEnum(req.body.endReason, STRIKE_REASONS, { field: 'endReason' });
+  const endTagUid = readTagUid(req.body.nfcTagUid, { field: 'nfcTagUid' });
 
   const session = await Session.findOne({ _id: req.params.id, userId: req.user._id });
   if (!session) return res.status(404).json({ message: 'Session not found' });
   if (session.status !== 'ACTIVE')
     return res.status(400).json({ message: `Session is already ${session.status}` });
 
-  const { status, timerState, nfcTagUid } = req.body;
+  const { status, timerState } = req.body;
+  const endTagOk = endTagUid !== null && (await findUserTag(req.user._id, endTagUid)) !== null;
   const requestedStatus = ['COMPLETED', 'ABANDONED'].includes(status) ? status : 'ABANDONED';
-  const endTime     = parseInstant(req.body.endedAt, 'endedAt') ?? new Date();
+  const serverNow   = new Date();
+  const endTime     = clampToNow(parseInstant(req.body.endedAt, 'endedAt') ?? serverNow, serverNow);
   const startTime   = session.startedAt ?? session.createdAt;
   if (endTime < startTime) throw badRequest('endedAt must not be before the session start');
 
   // actualDurationSec = focus time the client measured (excludes pauses and
   // Pomodoro breaks), bounded by real wall-clock time between the UTC start
   // and end instants. Without a client figure, wall-clock time is used.
-  const wallSec     = Math.floor((endTime - startTime) / 1000);
+  // Modes with strikes are also bounded by the server's own clock (the session
+  // was created when the user tapped Start), so a backdated startedAt can't
+  // turn an early stop into a completed session.
+  const clientWallSec = Math.floor((endTime - startTime) / 1000);
+  const wallSec = modeAllowsStrikes(session.focusMode)
+    ? Math.max(0, Math.min(clientWallSec, Math.floor((serverNow - session.createdAt) / 1000)))
+    : clientWallSec;
   const reportedSec = readReportedActualSec(req.body);
 
   // Custom Breaks: close a break still open at session end (clamped to its
@@ -323,10 +405,28 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   // Focus Modes: the server, not the app, decides strikes. A strike is kept
   // as ABANDONED (no new status) with a score of 0.
   const plannedSec = plannedSecOf(session);
-  const { strike, reason: strikeReason } = decideStrike({
-    focusMode: session.focusMode, requestedStatus, endReason, actualSec: actualDurationSec, plannedSec,
-  });
-  const finalStatus = strike ? 'ABANDONED' : requestedStatus;
+  const isHard = session.focusMode === FOCUS_MODE.HARD;
+  let strike, strikeReason, finalStatus, hardAttempts = null;
+  if (isHard) {
+    // Hard: attempts are counted from the logs, with this end's break times.
+    hardAttempts = await FocusLog.countHardAttempts({ _id: session._id, breaks, timerConfig: session.timerConfig });
+    const d = decideHardEnd({
+      requestedStatus, actualSec: actualDurationSec, plannedSec, attempts: hardAttempts, tagVerified: endTagOk,
+    });
+    // Nothing has been written yet, so a refused end leaves the session as it was.
+    if (d.refused) {
+      return res.status(403).json({
+        code:    'HARD_NEEDS_TAG',
+        message: 'A Hard session can only end early with your NFC tag.',
+      });
+    }
+    ({ strike, reason: strikeReason, status: finalStatus } = d);
+  } else {
+    ({ strike, reason: strikeReason } = decideStrike({
+      focusMode: session.focusMode, requestedStatus, endReason, actualSec: actualDurationSec, plannedSec,
+    }));
+    finalStatus = strike ? 'ABANDONED' : requestedStatus;
+  }
 
   // Focus score is computed server-side from authoritative sources only.
   // Client-supplied focusScore / distractionCount values are ignored.
@@ -372,6 +472,7 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
         focusScore,
         strike,
         strikeReason,
+        blockedAttempts: session.blockApps === false ? null : (hardAttempts ?? counts.appBlocked),
         endedAt: endTime,
       },
     },
@@ -393,16 +494,8 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     });
   }
 
-  // Log NFC_VERIFIED before SESSION_ENDED so the event order is chronological.
-  if (nfcTagUid) {
-    await FocusLog.create({
-      sessionId: updated._id,
-      userId:    req.user._id,
-      event:     FOCUS_EVENT.NFC_VERIFIED,
-      timestamp: endTime,
-      metadata:  { tagUid: String(nfcTagUid).slice(0, 100) },
-    });
-  }
+  // Log the tag check before SESSION_ENDED so the event order is chronological.
+  if (endTagUid !== null) await logTagCheck(updated, req.user._id, endTagUid, endTagOk, endTime);
 
   await FocusLog.create({
     sessionId: updated._id,
@@ -458,6 +551,9 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     distractionCount,
     blockedAppAttempts:   counts.appBlocked,
     detectedDistractions: counts.detected,
+    nfcVerified: endTagUid === null ? null : endTagOk,
+    // Hard only: the attempt count the server used (null for other modes).
+    hardAttempts: isHard ? hardAttemptInfo(hardAttempts) : null,
   });
 }));
 
@@ -492,7 +588,12 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
   const ts  = parseInstant(req.body.timestamp, 'timestamp');
   const timestamp = ts && ts >= session.startedAt && ts <= now ? ts : now;
 
-  const log = await FocusLog.create({
+  // An attempt sent again (the reply was lost, or the app was closed) is the
+  // same attempt, not a new one: in Hard a duplicate could give a strike.
+  const resent = event === FOCUS_EVENT.APP_BLOCKED && timestamp === ts
+    ? await FocusLog.findOne({ sessionId: session._id, event, timestamp })
+    : null;
+  const log = resent ?? await FocusLog.create({
     sessionId: session._id,
     userId:    req.user._id,
     event,
@@ -500,11 +601,19 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
     metadata,
   });
 
+  // Hard: each APP_BLOCKED is an attempt (one per tap on the shield's button).
+  // The reply carries the count so far; at the limit the app ends the session
+  // and /end gives the strike (the apps stay blocked until the planned end).
+  if (session.focusMode === FOCUS_MODE.HARD && event === FOCUS_EVENT.APP_BLOCKED) {
+    const attempts = await FocusLog.countHardAttempts(session);
+    return res.status(201).json({ ...log.toJSON(), hardAttempts: hardAttemptInfo(attempts) });
+  }
+
   res.status(201).json(log);
 }));
 
 // ─── Custom Breaks ───────────────────────────────────────────────────────────
-// COUNTDOWN / STOPWATCH sessions with a timerConfig.breakPlan. The server
+// COUNTDOWN sessions with a timerConfig.breakPlan. The server
 // records every break's real start/end so allowance, focus time and
 // temptation counting can't be gamed by the client. See utils/breaks.js.
 

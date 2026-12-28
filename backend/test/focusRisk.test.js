@@ -101,7 +101,6 @@ describe('feature construction', () => {
     const { vector } = buildFeatures(setup(), [], []);
     expect(F('log_planned_minutes', vector)).toBeCloseTo(Math.log(50));
     expect(F('is_pomodoro', vector)).toBe(1);
-    expect(F('is_stopwatch', vector)).toBe(0);
     expect(F('hour_sin', vector) ** 2 + F('hour_cos', vector) ** 2).toBeCloseTo(1);
   });
 

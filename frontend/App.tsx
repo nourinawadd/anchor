@@ -48,10 +48,12 @@ import { registerForPush, unregisterPush, cancelLegacyDailyNudge, cancelSessionA
 import {
   isSupported as screenTimeSupported,
   clearShield as clearScreenTimeShield,
+  isHardLockReady, endHardLock, endAttempts,
 } from 'anchor-screen-time';
 import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
-import { STRICT_AWAY_STORAGE_KEY, type StrikeReason } from './utils/focusMode';
+import { syncAttempts } from './utils/attemptSync';
+import { STRICT_AWAY_STORAGE_KEY, shieldsApps, type StrikeReason } from './utils/focusMode';
 import { getFacts as getPresenceFacts } from 'anchor-app-presence';
 import { decideStrictAbsence } from './utils/presence';
 import { flushPendingEnds, pendingEndIds, queueEnd, isRetryable } from './utils/pendingEnds';
@@ -539,6 +541,8 @@ export default function App() {
         strike?: boolean; strikeReason?: StrikeReason | null;
       };
       streak: number;
+      blockedAppAttempts?: number;
+      hardAttempts?: { attempts: number } | null;
     };
     let finished: { s: SessionRecord; res: EndReply } | null = null;
 
@@ -607,6 +611,13 @@ export default function App() {
       }
 
       if (Date.now() >= startMs + wallMs) {
+        // Shield taps made while Anchor was closed: the server counts them at
+        // /end (3 in Hard is a strike), so it needs them first. Can't be sent
+        // now: leave the session for the next launch.
+        if (shieldsApps(s.focusMode)) {
+          const a = await syncAttempts(s.id, token, s.focusMode === 'HARD');
+          if (a.unsent.length) continue;
+        }
         // Break-plan sessions end when the focus would have, counting only the
         // breaks actually recorded; everything else ends at the window, as before.
         const endMs = breakPlanOf(s)
@@ -623,6 +634,10 @@ export default function App() {
             }),
           });
           ended = true;
+          if (shieldsApps(s.focusMode) && isHardLockReady() && !res.session.strike) {
+            if (s.focusMode === 'HARD') endHardLock().catch(() => {});
+            endAttempts().catch(() => {});
+          }
           if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
         } catch (e) {
           console.warn('[sessions] failed to finalize orphaned session', e);
@@ -686,7 +701,7 @@ export default function App() {
           actualMinutes:   String(Math.max(1, Math.round(secs / 60))),
           focusScore:      res.session.focusScore != null ? String(res.session.focusScore) : '—',
           blockedLabel:    '',
-          blockedAttempts: '0',
+          blockedAttempts: String(res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0),
           streak:          String(res.streak),
           streakDelta:     day === toDateStr(new Date()) && isFirstCompletedOfDay(list, s.id, day) ? '1' : '',
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),

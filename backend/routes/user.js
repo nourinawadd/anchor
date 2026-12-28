@@ -12,6 +12,7 @@ import CoachConversation from '../models/CoachConversation.js';
 import StudyTask from '../models/StudyTask.js';
 import StudyPlan from '../models/StudyPlan.js';
 import FocusRiskPrediction from '../models/FocusRiskPrediction.js';
+import { readTagUid, findUserTag, MAX_LABEL_LEN } from '../utils/nfc.js';
 import { deleteAllStudyData } from '../services/study/materialService.js';
 import Quiz from '../models/Quiz.js';
 import QuizAttempt from '../models/QuizAttempt.js';
@@ -37,7 +38,7 @@ router.use(auth);
 // if present in the body, and only after passing its bounds check.
 const SETTING_VALIDATORS = {
   defaultSessionType:   v => requireEnum(v, ['STUDY', 'WORK', 'CUSTOM'], { field: 'defaultSessionType' }),
-  defaultTimerMode:     v => requireEnum(v, ['COUNTDOWN', 'POMODORO', 'STOPWATCH'], { field: 'defaultTimerMode' }),
+  defaultTimerMode:     v => requireEnum(v, ['COUNTDOWN', 'POMODORO'], { field: 'defaultTimerMode' }),
   defaultDuration:      v => requireInt(v, { min: 1, max: 480, field: 'defaultDuration' }),
   pomodoroWork:         v => requireInt(v, { min: 1, max: 60, field: 'pomodoroWork' }),
   pomodoroBreak:        v => requireInt(v, { min: 1, max: 60, field: 'pomodoroBreak' }),
@@ -150,6 +151,15 @@ router.delete('/me', asyncHandler(async (req, res) => {
   res.json({ deleted: true });
 }));
 
+/** Optional tag label on register: trimmed, at most 32 characters, 'My Tag' when empty. */
+function readTagLabel(v) {
+  if (v === undefined || v === null) return 'My Tag';
+  if (typeof v !== 'string') throw badRequest('label must be a string');
+  const label = v.trim();
+  if (label.length > MAX_LABEL_LEN) throw badRequest(`label must be at most ${MAX_LABEL_LEN} characters`);
+  return label || 'My Tag';
+}
+
 // ─── GET /api/user/nfc-tags ───────────────────────────────────────────────────
 router.get('/nfc-tags', asyncHandler(async (req, res) => {
   const userTags = await UserTag.find({ userId: req.user._id })
@@ -160,9 +170,12 @@ router.get('/nfc-tags', asyncHandler(async (req, res) => {
 
 // ─── POST /api/user/nfc-tags ──────────────────────────────────────────────────
 // Body: { uid: string, label?: string }
+// uid: letters, digits, ':' or '-', at most 64 characters (stored upper case).
+// label: at most 32 characters, 'My Tag' when empty.
 router.post('/nfc-tags', asyncHandler(async (req, res) => {
-  const uid = (req.body.uid ?? '').trim().toUpperCase();
+  const uid = readTagUid(req.body.uid);
   if (!uid) return res.status(400).json({ message: 'uid is required' });
+  const label = readTagLabel(req.body.label);
 
   const tag = await NFCTag.findOneAndUpdate(
     { uid },
@@ -176,7 +189,7 @@ router.post('/nfc-tags', asyncHandler(async (req, res) => {
   const userTag = await UserTag.create({
     userId:       req.user._id,
     tagId:        tag._id,
-    label:        req.body.label || 'My Tag',
+    label,
     registeredAt: new Date(),
   });
 
@@ -200,9 +213,10 @@ router.delete('/nfc-tags/:userTagId', asyncHandler(async (req, res) => {
 router.patch('/nfc-tags/:userTagId', asyncHandler(async (req, res) => {
   requireObjectId(req.params.userTagId, { field: 'userTagId' });
 
-  const label = (req.body.label ?? '').trim();
-  if (!label)            return res.status(400).json({ message: 'label is required' });
-  if (label.length > 32) return res.status(400).json({ message: 'label must be at most 32 characters' });
+  const label = typeof req.body.label === 'string' ? req.body.label.trim() : '';
+  if (!label) return res.status(400).json({ message: 'label is required' });
+  if (label.length > MAX_LABEL_LEN)
+    return res.status(400).json({ message: `label must be at most ${MAX_LABEL_LEN} characters` });
 
   const updated = await UserTag.findOneAndUpdate(
     { _id: req.params.userTagId, userId: req.user._id },
@@ -217,15 +231,10 @@ router.patch('/nfc-tags/:userTagId', asyncHandler(async (req, res) => {
 // ─── POST /api/user/nfc-verify ────────────────────────────────────────────────
 // Body: { uid: string }
 router.post('/nfc-verify', asyncHandler(async (req, res) => {
-  const uid = (req.body.uid ?? '').trim().toUpperCase();
+  const uid = readTagUid(req.body.uid);
   if (!uid) return res.status(400).json({ message: 'uid is required' });
 
-  const tag = await NFCTag.findOne({ uid });
-  if (!tag) return res.json({ valid: false, tag: null });
-
-  const userTag = await UserTag.findOne({ userId: req.user._id, tagId: tag._id })
-    .populate('tagId');
-
+  const userTag = await findUserTag(req.user._id, uid);
   res.json({ valid: !!userTag, tag: userTag || null });
 }));
 

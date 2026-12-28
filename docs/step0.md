@@ -27,7 +27,7 @@ Never call `Date#getHours`, `getDay`, or `setHours` on the server. They read the
 | Event | Meaning | Written by |
 |---|---|---|
 | `SESSION_STARTED` / `SESSION_ENDED` | Lifecycle. `metadata.reason` is `COMPLETED` or `ABANDONED`. | Server |
-| `NFC_VERIFIED` / `NFC_REJECTED` | Tag check-in. `metadata.tagUid` holds the tag ID. | Server |
+| `NFC_VERIFIED` / `NFC_REJECTED` | Tag check at session start or end: `VERIFIED` when the tag is registered to the user, else `REJECTED`. `metadata.tagUid` holds the tag ID. See `nfc.md`. | Server |
 | `APP_BLOCKED` | A block was **enforced**: the user tried to open a shielded app and the shield stopped them. | Client |
 | `DISTRACTION` | A distraction was **detected** that no shield stopped. | Client |
 | `BREAK_STARTED` / `BREAK_ENDED` | Pomodoro breaks. | Client |

@@ -38,7 +38,7 @@ Every feature is computed only from what was known at the session's start instan
 | Local start hour | sin/cos of hour + minute/60, in the session's timezone (else `settings.timezone`) | It's the session's own setup |
 | Weekday | sin/cos of local weekday | Same |
 | Planned duration | ln(minutes) | Same |
-| Timer mode | `is_pomodoro`, `is_stopwatch` flags | Same |
+| Timer mode | `is_pomodoro` flag | Same |
 | Category history | Smoothed abandon rate in this category: (abandoned + 3·p₀) / (n + 3) | Uses only sessions with `endedAt ≤ t` |
 | Previous outcomes | Last outcome (1/0), and the smoothed rate over the last 5 | Same |
 | Recent distractions | ln(1 + distraction events in [t − 7 days, t)) | Uses other sessions' events only |
@@ -63,8 +63,8 @@ The 3-session minimum used by other AI features is far too low for this, so it i
 
 The model is **logistic regression with L2 regularization** (λ = 1, intercept not penalized), on features standardized with training-set statistics. It is fit by Newton–Raphson / IRLS: there is no randomness, the iteration cap and tolerance are fixed, and identical data gives identical coefficients.
 
-- **Constant features** (for example, a user who never used Stopwatch) get zero weight.
-- **Why not scikit-learn:** the backend is a single Node/Express service on Render, and the repo has no Python runtime. A second service just for an 11-feature linear model would add deploys and network hops for no accuracy gain. If a richer model (for example, gradient boosting) is needed later, that's the point to add one.
+- **Constant features** (for example, a user who never used Pomodoro) get zero weight.
+- **Why not scikit-learn:** the backend is a single Node/Express service on Render, and the repo has no Python runtime. A second service just for a 10-feature linear model would add deploys and network hops for no accuracy gain. If a richer model (for example, gradient boosting) is needed later, that's the point to add one.
 
 **Chronological evaluation** (`evaluateModel`):
 
@@ -82,7 +82,7 @@ The model is **logistic regression with L2 regularization** (λ = 1, intercept n
 
 An uncalibrated score is never shown as a probability. When calibration fails, the baseline is served and `confidence.reason` is `model_not_calibrated`. On histories with no real signal, the model typically overfits and loses to the baseline, so the baseline is served.
 
-**Versioning.** `modelVersion` is `focus-risk-logreg@1` or `focus-risk-baseline@1`. Bump it whenever the features, encoding or fitting change. `trainingFingerprint` is a SHA-256 prefix of the ordered `(sessionId, label)` pairs used, so a stored prediction can be reproduced exactly from that data. Models are refit on each request, which is cheap at this size; there is no model cache to go stale.
+**Versioning.** `modelVersion` is `focus-risk-logreg@2` or `focus-risk-baseline@1`. Bump it whenever the features, encoding or fitting change. `trainingFingerprint` is a SHA-256 prefix of the ordered `(sessionId, label)` pairs used, so a stored prediction can be reproduced exactly from that data. Models are refit on each request, which is cheap at this size; there is no model cache to go stale.
 
 ## Risk level, confidence and warning
 

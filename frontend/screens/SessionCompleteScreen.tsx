@@ -6,6 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
+import StrikeLockCard from '../components/StrikeLockCard';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
@@ -37,7 +38,7 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   const streak       = Number.isFinite(serverStreak) ? serverStreak : computeStreak(nav.sessions);
   const streakGrew   = Number.isFinite(serverStreak) && nav.params.streakDelta === '1';
   const whileClosed  = nav.params.finishedWhileClosed === '1';
-  // Strict mode strike (decided by the server): score 0, no streak.
+  // Strict or Hard strike (decided by the server): score 0, no streak.
   const isStrike     = nav.params.strike === '1';
   const strikeReason = (nav.params.strikeReason || null) as StrikeReason | null;
   // Focus mode ('' / missing = a session from before Focus Modes: no label).
@@ -133,6 +134,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
             <Text style={styles.streakNote}>This session doesn't count toward your streak.</Text>
           )}
         </Card>
+
+        {/* A Hard strike keeps the apps blocked; the tag unblocks them. */}
+        <StrikeLockCard nav={nav} style={styles.strikeLock} />
 
         {/* ── Primary button ────────────────────────────────────────────────── */}
         <GlassButton
@@ -230,6 +234,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg, paddingHorizontal: spacing.xl,
     marginBottom: spacing.xxl,
   },
+  strikeLock: { alignSelf: 'stretch', marginBottom: spacing.xxl },
   streakLabel: {
     fontSize: fontSize.xs, fontWeight: '600',
     color: colors.muted, letterSpacing: 0.8,
