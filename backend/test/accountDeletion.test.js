@@ -9,6 +9,7 @@ import UserTag from '../models/UserTag.js';
 import NFCTag from '../models/NFCTag.js';
 import AIInsight from '../models/AIInsight.js';
 import RefreshToken from '../models/RefreshToken.js';
+import Milestone from '../models/Milestone.js';
 import Routine from '../models/Routine.js';
 import RoutineSkip from '../models/RoutineSkip.js';
 import { shiftDateStr } from '../utils/datetime.js';
@@ -74,6 +75,8 @@ describe('DELETE /api/user/me', () => {
     await AIInsight.create({ userId: user.id });
 
     const userId = (await User.findOne({ email: user.email }))._id;
+    // The completed session earned First Drop.
+    expect(await Milestone.countDocuments({ userId })).toBeGreaterThan(0);
 
     const res = await request(app).delete('/api/user/me').set(auth(token));
     expect(res.status).toBe(200);
@@ -88,6 +91,7 @@ describe('DELETE /api/user/me', () => {
     expect(await RefreshToken.countDocuments({ userId })).toBe(0);
     expect(await Routine.countDocuments({ userId })).toBe(0);
     expect(await RoutineSkip.countDocuments({ userId })).toBe(0);
+    expect(await Milestone.countDocuments({ userId })).toBe(0);
 
     // The physical tag record is shared across users and must survive.
     expect(await NFCTag.countDocuments({ uid: 'AA:BB:CC:DD' })).toBe(1);

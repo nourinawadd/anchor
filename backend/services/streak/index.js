@@ -61,6 +61,16 @@ function engineInput(user, { days, today, yesterday }) {
   };
 }
 
+/**
+ * Engine input for a user without the day history (rules, release day, stored
+ * longest…), for callers that build the days themselves (services/milestones).
+ */
+export function streakRulesInput(user, { now = new Date() } = {}) {
+  const today = localDayOf(now, resolveTimezone(user));
+  const { days, openDays, ...rest } = engineInput(user, { days: new Map(), today, yesterday: shiftDateStr(today, -1) });
+  return rest;
+}
+
 function plainRules(user) {
   return (user.streakRuleHistory ?? []).map(r => ({
     mode: r.mode, weeklyTarget: r.weeklyTarget, effectiveFrom: r.effectiveFrom, setAt: r.setAt ?? null,

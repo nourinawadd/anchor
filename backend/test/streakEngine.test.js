@@ -5,7 +5,7 @@
 // January 2027: Fri 1, Sat 2, Sat 9, Sat 16, Sat 23, Sat 30. Weeks run Sat–Fri.
 import { describe, it, expect } from 'vitest';
 import {
-  computeStreak, applyRuleChange, previewRuleChange, weekStartOf, weekEndOf, nextWeekStart, ruleAt,
+  computeStreak, replayStreak, applyRuleChange, previewRuleChange, weekStartOf, weekEndOf, nextWeekStart, ruleAt,
 } from '../services/streak/engine.js';
 import { shiftDateStr } from '../utils/datetime.js';
 
@@ -305,5 +305,53 @@ describe('preview', () => {
     const input = { days: daysOf(run(jan(10), 3)), openDays: [jan(12)], rules: [], today: jan(12), releaseDate: RELEASE };
     expect(previewRuleChange({ ...input, requested: { mode: 'WEEKLY', weeklyTarget: 5 } }))
       .toMatchObject({ startsOn: jan(16), current: 1, unit: 'weeks' });
+  });
+});
+
+// ─── Back in the Water (replayStreak's comeback) ─────────────────────────────
+
+describe('comeback: a lost streak rebuilt (Milestones)', () => {
+  const comeback = ({ focus, today, rules = [] }) => replayStreak({
+    days: daysOf(focus), today, rules, releaseDate: RELEASE, openDays: [today],
+  }).comeback;
+
+  it('a 3-day streak lost to a miss, then 3 days again', () => {
+    const focus = [...run(jan(2), 3), ...run(jan(7), 3)];   // jan 5–6 missed
+    expect(comeback({ focus, today: jan(8) })).toEqual({ lost: true, rebuilt: false });
+    expect(comeback({ focus, today: jan(9) })).toEqual({ lost: true, rebuilt: true });
+  });
+
+  it('losing a 2-day streak is not enough', () => {
+    const focus = [...run(jan(2), 2), ...run(jan(6), 5)];
+    expect(comeback({ focus, today: jan(10) })).toEqual({ lost: false, rebuilt: false });
+  });
+
+  it('a miss covered by a freeze is not a loss', () => {
+    const focus = [...run(jan(2), 7), ...run(jan(10), 3)];  // jan 9 frozen
+    const r = replayStreak({ days: daysOf(focus), today: jan(12), releaseDate: RELEASE, openDays: [jan(12)] });
+    expect(r.status.current).toBe(10);
+    expect(r.comeback).toEqual({ lost: false, rebuilt: false });
+  });
+
+  it('freezes used up, then the streak resets: a loss', () => {
+    const focus = [...run(jan(2), 7), ...run(jan(12), 3)];  // jan 9 frozen, jan 10 resets
+    expect(comeback({ focus, today: jan(14) })).toEqual({ lost: true, rebuilt: true });
+  });
+
+  it('a mode recount to 0 is not a loss', () => {
+    // Daily jan 6–8 (3 days), Weekly target 5 from Sat jan 9: the week had 3
+    // focus days, so the streak becomes 0 weeks without a miss.
+    const focus = [...run(jan(6), 3), ...run(jan(9), 5)];
+    const r = replayStreak({
+      days: daysOf(focus), today: jan(13), rules: [WEEKLY(5, jan(9))], releaseDate: RELEASE, openDays: [jan(13)],
+    });
+    expect(r.status).toMatchObject({ current: 1, unit: 'weeks' });
+    expect(r.comeback).toEqual({ lost: false, rebuilt: false });
+  });
+
+  it('Weekly: a 1-week streak lost to a missed week, then 1 week again', () => {
+    const rules = [WEEKLY(1, '2026-12-26')];
+    expect(comeback({ focus: [jan(4)], today: jan(16), rules })).toEqual({ lost: true, rebuilt: false });
+    expect(comeback({ focus: [jan(4), jan(17)], today: jan(17), rules })).toEqual({ lost: true, rebuilt: true });
   });
 });

@@ -114,6 +114,13 @@ const SessionSchema = new mongoose.Schema({
   // ABANDONED with focusScore 0, so it never counts toward streaks or averages.
   strike:       { type: Boolean, default: false },
   strikeReason: { type: String, enum: [...STRIKE_REASONS, null], default: null },
+  // NFC tag the session was started with (normalized uid), kept only when the
+  // tag is registered to this user. null = started without a tag.
+  nfcTagUid: { type: String, default: null },
+  // Set at /end once Milestones shipped (services/milestones). Finished
+  // sessions without it are the past history the first milestone check
+  // unlocks quietly.
+  afterMilestonesRelease: { type: Boolean, default: false },
 }, {
   timestamps: true,
 });
@@ -199,6 +206,9 @@ SessionSchema.statics.toFrontendRecord = function (doc, tz = 'UTC') {
     focusMode:    doc.focusMode ?? null,
     strike:       Boolean(doc.strike),
     strikeReason: doc.strikeReason ?? null,
+
+    // Started by tapping an NFC tag registered to this user.
+    startedWithTag: Boolean(doc.nfcTagUid),
   };
 };
 

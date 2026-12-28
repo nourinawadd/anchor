@@ -87,8 +87,24 @@ export function pendingRule(rules, today) {
  * @param {string}   [p.seenThrough]  Freeze uses on or before it were seen.
  * @param {{days?:number, weeks?:number}} [p.storedLongest]  High-water marks.
  */
-export function computeStreak({
+export function computeStreak(input) {
+  return replayStreak(input).status;
+}
+
+/** A lost or rebuilt streak "counts" for Back in the Water at this length. */
+export const COMEBACK_THRESHOLD = Object.freeze({ days: 3, weeks: 1 });
+
+/**
+ * computeStreak, plus what Milestones need from the same replay:
+ * `comeback.lost`: a streak at least `comebackThreshold` long (in its unit)
+ * was reset by a missed day or week (freezes used up included; a mode
+ * recount is not a loss); `comeback.rebuilt`: after such a loss, a streak
+ * reached the threshold again.
+ * Returns { status, comeback: { lost, rebuilt } }.
+ */
+export function replayStreak({
   days, openDays = [], rules = [], today, releaseDate, seenThrough = null, storedLongest = {},
+  comebackThreshold = COMEBACK_THRESHOLD,
 }) {
   const open = openDays instanceof Set ? openDays : new Set(openDays);
   const isFocus = (d) => {
@@ -117,7 +133,15 @@ export function computeStreak({
   let weekCount = 0;      // focus days so far in the week being walked
   let weekMet   = false;  // that week already counted (Weekly)
 
-  const reset = () => { current = 0; earn = 0; runStart = null; uses = []; };
+  let lost      = false;  // Back in the Water: a long enough streak was lost…
+  let rebuilt   = false;  // …and a long enough one was built after it
+  const threshold = () => (rule.mode === STREAK_MODE.WEEKLY ? comebackThreshold.weeks : comebackThreshold.days);
+
+  // Only a miss resets: mode recounts set `current` directly.
+  const reset = () => {
+    if (current >= threshold()) lost = true;
+    current = 0; earn = 0; runStart = null; uses = [];
+  };
 
   if (start) {
     for (let d = start; d <= today; d = shiftDateStr(d, 1)) {
@@ -200,6 +224,8 @@ export function computeStreak({
         const weekEnds = d === weekEndOf(d);
         if (weekEnds && !weekMet && !isOpen) reset();
       }
+
+      if (lost && current >= threshold()) rebuilt = true;
     }
   }
 
@@ -208,7 +234,7 @@ export function computeStreak({
   const unit = rule.mode === STREAK_MODE.WEEKLY ? 'weeks' : 'days';
   const wStart = weekStartOf(today);
 
-  return {
+  const status = {
     current,
     unit,
     mode:         rule.mode,
@@ -232,6 +258,7 @@ export function computeStreak({
     },
     pendingChange: pendingRule(rules, today),
   };
+  return { status, comeback: { lost, rebuilt } };
 }
 
 // ─── Rule changes ────────────────────────────────────────────────────────────

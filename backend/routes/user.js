@@ -22,6 +22,7 @@ import Routine from '../models/Routine.js';
 import RoutineSkip from '../models/RoutineSkip.js';
 import { onCategoryDeleted as onRoutineCategoryDeleted } from '../services/routines/routineService.js';
 import RefreshToken from '../models/RefreshToken.js';
+import Milestone from '../models/Milestone.js';
 import auth from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import {
@@ -156,6 +157,7 @@ router.delete('/me', asyncHandler(async (req, res) => {
     Routine.deleteMany({ userId }),
     RoutineSkip.deleteMany({ userId }),
     RefreshToken.deleteMany({ userId }),
+    Milestone.deleteMany({ userId }),
   ]);
   await User.findByIdAndDelete(userId);
   res.json({ deleted: true });

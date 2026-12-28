@@ -124,6 +124,10 @@ const UserSchema = new mongoose.Schema({
   streakRuleHistory: { type: [StreakRuleSchema], default: () => ([]) },
   streakState:       { type: StreakStateSchema, default: () => ({}) },
 
+  // Milestones (services/milestones): when the first check ran and unlocked
+  // what the past history had already earned. null = never checked.
+  milestonesCheckedAt: { type: Date, default: null },
+
   // Default true so accounts created before this feature (and social accounts,
   // whose email the provider already verified) hydrate as verified with no
   // migration. /register sets false explicitly when verification is required.

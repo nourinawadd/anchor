@@ -1,6 +1,8 @@
 import express from 'express';
 import Session, { plannedSecOf } from '../models/Session.js';
 import FocusLog from '../models/FocusLog.js';
+import NFCTag from '../models/NFCTag.js';
+import UserTag from '../models/UserTag.js';
 import Statistics from '../models/Statistics.js';
 import User from '../models/User.js';
 import auth from '../middleware/auth.js';
@@ -16,6 +18,7 @@ import { sendPush } from '../utils/push.js';
 import { resolveTimezone, isValidTimezone, localDayOf, diffDays, userTodayStr } from '../utils/datetime.js';
 import { getStreakStatus, streakAfterSessionEnd } from '../services/streak/index.js';
 import { FOCUS_TOLERANCE_SEC } from '../constants/streak.js';
+import { checkMilestonesAfterSessionEnd } from '../services/milestones/index.js';
 import {
   FOCUS_EVENT, CLIENT_LOGGABLE_EVENTS, normalizeEventMetadata,
 } from '../constants/focusEvents.js';
@@ -125,6 +128,21 @@ function validateBlockedApps(arr) {
 }
 
 /**
+ * The NFC tag a session was started with, normalized as tags are registered
+ * (trimmed, upper case), or null when it isn't registered to this user. An
+ * unknown or malformed tag is ignored, never a 400, so older builds still work.
+ */
+async function registeredTagUid(userId, raw) {
+  if (typeof raw !== 'string') return null;
+  const uid = raw.trim().toUpperCase();
+  if (!uid || uid.length > 100) return null;
+  const tag = await NFCTag.findOne({ uid }, { _id: 1 }).lean();
+  if (!tag) return null;
+  const owned = await UserTag.exists({ userId, tagId: tag._id });
+  return owned ? uid : null;
+}
+
+/**
  * After any session mutation: rebuild the affected day's metrics, replay the
  * Focus Streak from the session history (services/streak), and copy it onto
  * the day's Statistics doc. Statistics is never mutated directly.
@@ -166,7 +184,8 @@ router.get('/', asyncHandler(async (req, res) => {
 // ─── POST /api/sessions ───────────────────────────────────────────────────────
 // Create a new session (ACTIVE state) when the user taps "Start".
 // Body: { categoryId, customName, timerMode, plannedDurationSec, timerConfig?,
-//         blockedApps, startedAt, timezone?, dateStr? (legacy), nfcTagUid?,
+//         blockedApps, startedAt, timezone?, dateStr? (legacy),
+//         nfcTagUid? (kept only if registered to this user → startedWithTag),
 //         riskPredictionId? (Focus-Risk prediction shown before Start),
 //         planBlockId?, routineId? (Routines), blockApps? (default true),
 //         focusMode? (EASY|MEDIUM|STRICT; HARD → 400) }
@@ -257,7 +276,7 @@ router.post('/', asyncHandler(async (req, res) => {
     dateStr:     sessionDay,
     timezone:    sessionTz,
     startedAt,
-    nfcTagUid:   nfcTagUid || null,
+    nfcTagUid:   await registeredTagUid(req.user._id, nfcTagUid),
     planBlockId,
     routineId,
     blockApps,
@@ -380,6 +399,7 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
         strike,
         strikeReason,
         endedAt: endTime,
+        afterMilestonesRelease: true,
       },
     },
     { returnDocument: 'after' },
@@ -458,6 +478,16 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   invalidateSuggestion(req.user._id);
   await onPlannedSessionEnded(updated, req.log);
 
+  // Milestones. The session has already ended, so a failure here is logged
+  // and the reply goes out without them (a 5xx would make the app retry /end
+  // into a 400). The next session end picks up anything missed.
+  let milestonesEarned = [];
+  try {
+    milestonesEarned = await checkMilestonesAfterSessionEnd(req.user, updated);
+  } catch (err) {
+    req.log?.error({ err, sessionId: String(updated._id) }, '[milestones] check failed');
+  }
+
   res.json({
     session: Session.toFrontendRecord(updated, tz),
     // Current streak (number, kept for older app builds), the full Focus
@@ -466,6 +496,9 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     streak:          streak.status.current,
     focusStreak:     streak.status,
     streakExtended:  streak.extended,
+    // Milestones this session earned: [{ key, title, earnedAt }]. Ones
+    // unlocked from past history are never listed here.
+    milestonesEarned,
     // Total of both kinds (unchanged), plus the split.
     distractionCount,
     blockedAppAttempts:   counts.appBlocked,

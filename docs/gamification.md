@@ -267,3 +267,15 @@ The streak is worked out from session history (`backend/services/streak/`). Wher
 - **Weekly mode equivalents:** Steady Week is 1 week, Moored is 5 weeks, Back in the Water is 1 week.
 - **Sharp Memory:** cards are reviewed before a session, so it appears on that session's summary.
 - **Holding the Line** and **Iron Grip** are worked out on the phone, and stay locked until temptations are counted.
+- **Past history's date:** milestones unlocked from past history are dated the day of the user's first check.
+- **Losing a streak** for Back in the Water means a missed day or week reset it (freezes used up included). A Daily ↔ Weekly recount to 0 is not a loss.
+
+#### Backend API
+
+The list lives in one place (`backend/services/milestones/definitions.js`). Each milestone is saved once per user (`Milestone`, unique per user and key) and is deleted with the account.
+
+- `POST /api/sessions` keeps `nfcTagUid` only if the tag is registered to the user. Session records have `startedWithTag`.
+- `PATCH /api/sessions/:id/end` adds `milestonesEarned`: `[{ key, title, earnedAt }]`, only the ones this session newly earned.
+- `GET /api/milestones` returns `{ milestones: [{ key, title, requirement, earned, earnedAt, fromHistory, progress }] }`. `progress` is `{ current, target, unit }` while locked (e.g. `6.5` of `10` `hours`), `null` once earned.
+- The first check for a user (a session end or `GET /api/milestones`) unlocks what earlier sessions already earned, with `fromHistory: true`. These are never in `milestonesEarned`.
+- Sharp Memory reads `countRememberedCards` in `backend/services/milestones/recallCards.js`, which returns 0 until Recall Cards are built.
