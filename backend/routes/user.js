@@ -3,7 +3,7 @@ import { Expo } from 'expo-server-sdk';
 import User from '../models/User.js';
 import NFCTag from '../models/NFCTag.js';
 import UserTag from '../models/UserTag.js';
-import Session from '../models/Session.js';
+import Session, { actualSecOf } from '../models/Session.js';
 import FocusLog from '../models/FocusLog.js';
 import Statistics from '../models/Statistics.js';
 import AIInsight from '../models/AIInsight.js';
@@ -30,7 +30,7 @@ import {
   requireObjectId, requireInt, requireEnum, requireBool, badRequest,
 } from '../middleware/validate.js';
 import { isValidTimezone } from '../utils/datetime.js';
-import { streakRuleUpdate } from '../services/streak/index.js';
+import { streakRuleUpdate, getStreakStatus } from '../services/streak/index.js';
 import { readStreakMode, readWeeklyTarget } from './streak.js';
 
 const router = express.Router();
@@ -73,6 +73,27 @@ const NOTIFY_VALIDATORS = {
 router.get('/me', asyncHandler(async (req, res) => {
   const withHash = await User.findById(req.user._id).select('passwordHash').lean();
   res.json({ ...req.user.toJSON(), hasPassword: !!withHash?.passwordHash });
+}));
+
+// ─── GET /api/user/stats ──────────────────────────────────────────────────────
+// Lifetime numbers for the Profile screen, from the whole history (the app
+// only loads the last 100 sessions, so it can't count them itself).
+// { sessions, totalFocusSec, focusStreak }: completed sessions only (as for
+// streaks and milestones), their real focus time, and the Focus Streak, whose
+// `longest` (in its `unit`) is the best streak.
+router.get('/stats', asyncHandler(async (req, res) => {
+  const [completed, focusStreak] = await Promise.all([
+    Session.find(
+      { userId: req.user._id, status: 'COMPLETED' },
+      { status: 1, actualDurationSec: 1, 'timerState.actualDuration': 1 },
+    ).lean(),
+    getStreakStatus(req.user),
+  ]);
+  res.json({
+    sessions:      completed.length,
+    totalFocusSec: completed.reduce((sum, s) => sum + (actualSecOf(s) ?? 0), 0),
+    focusStreak,
+  });
 }));
 
 // ─── PATCH /api/user/settings ─────────────────────────────────────────────────
