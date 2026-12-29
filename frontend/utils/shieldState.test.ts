@@ -22,9 +22,16 @@ test('every kind of shield tap is saved with what it was on', () => {
   }
 });
 
+test('no blocked-app attempt is ever sent', () => {
+  for (const file of ['App.tsx', 'screens/ActiveSessionScreen.tsx', 'utils/pendingEnds.ts', 'utils/shieldAttempts.ts', 'utils/temptationStore.ts']) {
+    assert.ok(!read(file).includes('APP_BLOCKED'), file);
+  }
+  assert.ok(!read('utils/shieldAttempts.ts').includes('apiFetch'));
+});
+
 // Apple's rules and our privacy policy: what was tapped never leaves the phone.
 test('the attempts sent to the server carry no app', () => {
-  assert.ok(!read('utils/attemptSync.ts').includes('targets'));
+  assert.ok(!read('utils/shieldAttempts.ts').includes('targets'));
 });
 
 test('the app, its extensions and the Swift code use the same App Group', () => {

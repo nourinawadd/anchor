@@ -28,11 +28,13 @@ import {
 import { decideStrictAbsence, strictDeadline, LOCK_FROM_ANCHOR_MS } from '../utils/presence';
 import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import { streakFromEndReply, streakParams } from '../utils/streak';
-import { earnedFromEndReply, milestonesParam, type EarnedMilestone } from '../utils/milestones';
+import { earnedFromEndReply, mergeEarned, milestonesParam, type EarnedMilestone } from '../utils/milestones';
 import { recallParam } from '../utils/recall';
+import { breakRanges, temptationsParam } from '../utils/temptations';
+import { recordTemptations } from '../utils/temptationStore';
 import { hardLockPlan, HARD_MAX_ATTEMPTS } from '../utils/hardLock';
 import { rememberStrikeLock } from '../utils/strikeLock';
-import { syncAttempts } from '../utils/attemptSync';
+import { readAttempts } from '../utils/shieldAttempts';
 import {
   startMonitoring as startLockMonitoring,
   stopMonitoring as stopLockMonitoring,
@@ -266,6 +268,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     count:    resumeBreakInfo?.list.length ?? 0,
     closedMs: resumeBreakInfo?.closedMs ?? 0,
   });
+  // When each Custom Break ran: shield taps during one aren't temptations.
+  const breakTimesRef    = useRef<[number, number][]>(breakRanges(resumeBreakInfo?.list ?? []));
   // Planned breaks already taken (each happens once); seeded from a resumed record.
   const takenPlannedRef  = useRef<Set<number>>(new Set(
     [...(resumeBreakInfo?.list ?? []), ...(breakState?.breaks ?? [])]
@@ -578,6 +582,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const cb: CustomBreak = { ...b, savedFocusSecs: saved, startedAtMs: Date.now() };
     if (cb.type === 'PLANNED' && cb.plannedIndex !== null) takenPlannedRef.current.add(cb.plannedIndex);
     localBreaksRef.current.count += 1;
+    breakTimesRef.current.push([cb.startedAtMs, cb.startedAtMs + cb.duration * 60_000]);
     customBreakRef.current = cb;
     setCustomBreak(cb);
     setBreakRemaining(cb.duration * 60);
@@ -642,6 +647,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     if (!cb) return;
     customBreakRef.current = null;
     localBreaksRef.current.closedMs += breakSpentMs(cb);
+    const times = breakTimesRef.current[breakTimesRef.current.length - 1];
+    if (times) times[1] = Math.min(times[1], Date.now());
     setCustomBreak(null);
     setBreakRemaining(0);
     setRemaining(cb.savedFocusSecs);
@@ -993,7 +1000,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const elapsed         = left ? left.focusSecs : focusElapsedSecs();
     const actualMinutes   = Math.max(1, Math.round(elapsed / 60));
     const completionRatio = Math.min(1, elapsed / Math.max(1, totalSecs));
-    // Distractions are counted server-side from APP_BLOCKED + DISTRACTION
+    // Distractions are counted server-side from the DISTRACTION
     // focus-log events and returned by /end. This local score is only the
     // offline fallback, so it assumes none were recorded.
     let blockedAttemptsVal = blockedAttempts;
@@ -1004,16 +1011,15 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     );
     const endedAt = left ? left.endedAt : new Date();
     const allFocusDone = focusDone();
-    // The server counts the attempts at /end, so it needs the latest ones first.
-    let unsentAttempts: string[] = [];
-    if (shields && nav.token && sessionIdRef.current) {
-      const a = await syncAttempts(sessionIdRef.current, nav.token, isHard);
-      unsentAttempts     = a.unsent;
+    // The latest taps. In Hard, the 3rd is a strike.
+    if (shields && sessionIdRef.current) {
+      const a = await readAttempts(sessionIdRef.current, isHard, unlockedBreaks());
       blockedAttemptsVal = a.count;
       if (a.limitReached) outOfAttempts = true;
     }
     const finalStatus = !left && !outOfAttempts && allFocusDone ? 'COMPLETED' : 'ABANDONED';
-    // The server decides the strike; the app only says why it ended.
+    // The server decides Strict's strike; Hard's is decided here, because the
+    // attempts never leave the phone.
     const endReason: StrikeReason | null = outOfAttempts ? 'TOO_MANY_ATTEMPTS'
       : !isStrict || finalStatus === 'COMPLETED' ? null
       : left ? 'LEFT_APP' : 'ENDED_EARLY';
@@ -1047,6 +1053,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     let recall = recallParam(null);
     let strike: { reason: StrikeReason | null } | null = null;
     let serverAnswered = false;
+    // The server may store an end the app reports as completed as ended early.
+    let storedCompleted = finalStatus === 'COMPLETED';
 
     const endBody = {
       status:            finalStatus,
@@ -1072,9 +1080,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
           streakExtended?: boolean;
           milestonesEarned?: unknown;
           distractionCount?: number;
-          blockedAppAttempts?: number;
           detectedDistractions?: number;
-          hardAttempts?: { attempts: number } | null;
         }>(
           `/sessions/${sessionIdRef.current}/end`, nav.token, {
             method: 'PATCH',
@@ -1087,7 +1093,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         if (streakInfo?.focusStreak) nav.applyStreak(streakInfo.focusStreak);
         milestonesEarned   = earnedFromEndReply(res);
         recall             = recallParam(res.session);
-        blockedAttemptsVal = res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0;
+        if (res.session.status) storedCompleted = res.session.status === 'COMPLETED';
         // Server's break totals win; a server without break support omits them.
         if (typeof res.session.breaksTaken  === 'number') breaksTaken  = res.session.breaksTaken;
         if (typeof res.session.breakMinutes === 'number') breakMinutes = res.session.breakMinutes;
@@ -1104,7 +1110,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         // sent once the server can be reached (utils/pendingEnds), in every
         // mode: otherwise the next launch would resume the session or mark it
         // completed with its full time.
-        if (isRetryable(e)) queueEnd(sessionIdRef.current, endBody, unsentAttempts).catch(() => {});
+        if (isRetryable(e)) queueEnd(sessionIdRef.current, endBody).catch(() => {});
       }
     }
 
@@ -1122,6 +1128,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // After a Hard strike the apps stay blocked until the planned end or a scan
     // of the user's tag (utils/strikeLock), and the shield keeps saying why.
     if (isHard && strike && sessionIdRef.current) await rememberStrikeLock(sessionIdRef.current);
+    // Temptations Resisted: completed sessions that block apps, counted and kept
+    // on the phone. Before endAttempts below, which clears the taps.
+    const resisted = shields && storedCompleted && !strike && sessionIdRef.current
+      ? await recordTemptations(sessionIdRef.current, nav.token, breakTimesRef.current)
+      : null;
+    if (resisted) milestonesEarned = mergeEarned(milestonesEarned, resisted.earned);
     // Otherwise the session's lock and count are over.
     // Queued behind any lock call still running, so it can't be set again.
     if (shields && !strike) {
@@ -1153,6 +1165,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       ...streakParams(streakInfo),
       ...milestonesParam(milestonesEarned),
       ...recall,
+      ...temptationsParam(resisted?.summary ?? null),
       finishedWhileClosed: '',
       // Always set (0 when none) so a previous session's values can't carry over
       // through the merged nav params. Pomodoro breaks aren't Custom Breaks.
@@ -1208,11 +1221,15 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creating, running, focusRunning, phase, round, customBreak]);
 
-  /** Send new shield taps to the server; at the Hard limit, end with a strike. */
+  /** Breaks that unlocked the apps: Hard doesn't count a tap made in one. */
+  const unlockedBreaks = (): [number, number][] =>
+    planRef.current?.unlockAppsDuringBreak ? breakTimesRef.current : [];
+
+  /** Count the shield taps; at the Hard limit, end with a strike. */
   const checkAttempts = async () => {
     const id = sessionIdRef.current;
-    if (!shields || !id || !nav.token || endStartedRef.current) return;
-    const a = await syncAttempts(id, nav.token, isHard);
+    if (!shields || !id || endStartedRef.current) return;
+    const a = await readAttempts(id, isHard, unlockedBreaks());
     if (unmountedRef.current || endStartedRef.current) return;
     setBlockedAttempts(a.count);
     if (a.limitReached) doEndRef.current(null, undefined, true);

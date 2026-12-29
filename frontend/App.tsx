@@ -56,8 +56,10 @@ import {
 } from 'anchor-screen-time';
 import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
-import { syncAttempts } from './utils/attemptSync';
+import { readAttempts } from './utils/shieldAttempts';
 import { recallParam } from './utils/recall';
+import { breakRanges, temptationsParam } from './utils/temptations';
+import { recordTemptations, type SessionTemptations } from './utils/temptationStore';
 import { STRICT_AWAY_STORAGE_KEY, shieldsApps, type StrikeReason } from './utils/focusMode';
 import { getFacts as getPresenceFacts } from 'anchor-app-presence';
 import { decideStrictAbsence } from './utils/presence';
@@ -590,10 +592,8 @@ export default function App() {
       focusStreak?: unknown;
       streakExtended?: boolean;
       milestonesEarned?: unknown;
-      blockedAppAttempts?: number;
-      hardAttempts?: { attempts: number } | null;
     };
-    let finished: { s: SessionRecord; res: EndReply } | null = null;
+    let finished: { s: SessionRecord; res: EndReply; resisted: SessionTemptations | null; attempts: number } | null = null;
     // Milestones newly earned by every session ended here, in end order: the
     // one summary shown below lists them all.
     let earnedHere: EarnedMilestone[] = [];
@@ -654,7 +654,7 @@ export default function App() {
             ended = true;
             if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
             earnedHere = mergeEarned(earnedHere, earnedFromEndReply(res));
-            if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
+            if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted: null, attempts: 0 };
           } catch (e) {
             // Offline: keep the strike and send it later; the session is over either way.
             if (isRetryable(e)) queueEnd(s.id, body).catch(() => {});
@@ -665,13 +665,13 @@ export default function App() {
       }
 
       if (Date.now() >= startMs + wallMs) {
-        // Shield taps made while Anchor was closed: the server counts them at
-        // /end (3 in Hard is a strike), so it needs them first. Can't be sent
-        // now: leave the session for the next launch.
-        if (shieldsApps(s.focusMode)) {
-          const a = await syncAttempts(s.id, token, s.focusMode === 'HARD');
-          if (a.unsent.length) continue;
-        }
+        // Shield taps made while Anchor was closed. In Hard, 3 are a strike:
+        // the phone decides it, and the server is told only that.
+        const taps = shieldsApps(s.focusMode)
+          ? await readAttempts(s.id, s.focusMode === 'HARD',
+              breakPlanOf(s)?.unlockAppsDuringBreak ? breakRanges(s.breaks) : [])
+          : null;
+        const attempts = taps?.count ?? 0;
         // Break-plan sessions end when the focus would have, counting only the
         // breaks actually recorded; everything else ends at the window, as before.
         const endMs = breakPlanOf(s)
@@ -681,7 +681,8 @@ export default function App() {
           const res = await apiFetch<EndReply>(`/sessions/${s.id}/end`, token, {
             method: 'PATCH',
             body: JSON.stringify({
-              status:            'COMPLETED',
+              status:            taps?.limitReached ? 'ABANDONED' : 'COMPLETED',
+              ...(taps?.limitReached ? { endReason: 'TOO_MANY_ATTEMPTS' } : {}),
               actualDurationSec: s.plannedDurationSec ?? (s.plannedDuration ?? s.duration) * 60,
               timerState:        { actualDuration: s.plannedDuration ?? s.duration },  // legacy backends
               endedAt:           new Date(endMs).toISOString(),
@@ -690,11 +691,16 @@ export default function App() {
           ended = true;
           if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
           earnedHere = mergeEarned(earnedHere, earnedFromEndReply(res));
+          // Temptations Resisted, before endAttempts clears the taps.
+          const resisted = shieldsApps(s.focusMode) && !res.session.strike && (res.session.status ?? 'COMPLETED') === 'COMPLETED'
+            ? await recordTemptations(s.id, token, breakRanges(s.breaks))
+            : null;
+          if (resisted) earnedHere = mergeEarned(earnedHere, resisted.earned);
           if (shieldsApps(s.focusMode) && isHardLockReady() && !res.session.strike) {
             if (s.focusMode === 'HARD') endHardLock().catch(() => {});
             endAttempts().catch(() => {});
           }
-          if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
+          if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted, attempts };
         } catch (e) {
           console.warn('[sessions] failed to finalize orphaned session', e);
         }
@@ -744,7 +750,7 @@ export default function App() {
     // from the /end reply. Skipped if the user is already in the session flow.
     if (finished && !liveSessionRef.current
         && !['ActiveSession', 'NFCScan', 'CreateSession', 'SessionComplete'].includes(currentRef.current)) {
-      const { s, res } = finished;
+      const { s, res, resisted, attempts } = finished;
       let shown: string[] = [];
       try { shown = JSON.parse((await AsyncStorage.getItem(ORPHAN_SUMMARY_KEY)) ?? '[]'); } catch { /* ignore */ }
       if (!shown.includes(s.id)) {
@@ -757,13 +763,14 @@ export default function App() {
           actualMinutes:   String(Math.max(1, Math.round(secs / 60))),
           focusScore:      res.session.focusScore != null ? String(res.session.focusScore) : '—',
           blockedLabel:    '',
-          blockedAttempts: String(res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0),
+          blockedAttempts: String(attempts),
           // The streak and "extended" exactly as the server answered.
           ...streakParams(streakFromEndReply(res)),
           // Milestones newly earned by every session ended here, not only
           // this one.
           ...milestonesParam(earnedHere),
           ...recallParam(res.session),
+          ...temptationsParam(resisted?.summary ?? null),
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',
