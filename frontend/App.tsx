@@ -2,7 +2,10 @@
 // Root component. Owns all global state: auth token, sessions, user profile.
 // When the token changes, sessions and user settings are re-fetched from the API.
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs, isFirstCompletedOfDay, toDateStr } from './store/sessions';
+import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs } from './store/sessions';
+import { isFocusStreak, streakFromEndReply, streakParams, type FocusStreak } from './utils/streak';
+import { loadCachedStreak, saveCachedStreak, clearCachedStreak } from './utils/streakCache';
+import { earnedFromEndReply, mergeEarned, milestonesParam, type EarnedMilestone } from './utils/milestones';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
 import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking, AppState } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
@@ -17,6 +20,7 @@ import OnboardingScreen, { INTRO_ONBOARDING_KEY } from './screens/OnboardingScre
 import OnboardingScreenTimeScreen from './screens/OnboardingScreenTimeScreen';
 import OnboardingCalendarScreen from './screens/OnboardingCalendarScreen';
 import DashboardScreen from './screens/DashboardScreen';
+import ProfileScreen from './screens/ProfileScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import NotificationSettingsScreen from './screens/NotificationSettingsScreen';
 import CreateSessionScreen from './screens/CreateSessionScreen';
@@ -52,11 +56,14 @@ import {
 } from 'anchor-screen-time';
 import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
-import { syncAttempts } from './utils/attemptSync';
+import { readAttempts } from './utils/shieldAttempts';
+import { recallParam } from './utils/recall';
+import { breakRanges, temptationsParam } from './utils/temptations';
+import { recordTemptations, type SessionTemptations } from './utils/temptationStore';
 import { STRICT_AWAY_STORAGE_KEY, shieldsApps, type StrikeReason } from './utils/focusMode';
 import { getFacts as getPresenceFacts } from 'anchor-app-presence';
 import { decideStrictAbsence } from './utils/presence';
-import { flushPendingEnds, pendingEndIds, queueEnd, isRetryable } from './utils/pendingEnds';
+import { flushPendingEnds, pendingEndIds, queueEnd, isRetryable, whenFlushed } from './utils/pendingEnds';
 import { endActivity as endLiveActivity } from 'anchor-live-activity';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -64,7 +71,7 @@ import * as Notifications from 'expo-notifications';
 export type ScreenName =
   | 'Onboarding' | 'SignUp' | 'Login' | 'VerifyEmail' | 'ForgotPassword'
   | 'OnboardingScreenTime' | 'OnboardingCalendar'
-  | 'Dashboard' | 'Settings' | 'ChangePassword' | 'NotificationSettings'
+  | 'Dashboard' | 'Profile' | 'Settings' | 'ChangePassword' | 'NotificationSettings'
   | 'CreateSession' | 'NFCScan' | 'ActiveSession' | 'SessionComplete'
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
   | 'Subjects' | 'Course' | 'CourseChat' | 'Quiz' | 'Memory' | 'Assistant'
@@ -92,8 +99,18 @@ export type NavProps = {
   addSession:       (s: SessionRecord) => void;
   deleteSession:    (id: string) => void;
   refreshSessions:  () => void;
-  /** Current streak as the server computes it (null until loaded). Same number SessionComplete shows. */
-  streak:           number | null;
+  /**
+   * The Focus Streak as the server last sent it (docs/gamification.md §1):
+   * days or weeks, freezes, freeze uses not yet shown. Kept on the device, so
+   * offline it's the last one the server sent. null until one arrives.
+   */
+  streak:           FocusStreak | null;
+  /** Show a streak the server just sent (e.g. in an /end reply). */
+  applyStreak:      (s: FocusStreak) => void;
+  /** Reload the streak from the server, once offline ends have been sent. */
+  refreshStreak:    () => void;
+  /** The freeze note was shown: tell the server, up to this freeze use date. */
+  markFreezeNotesSeen: (through: string) => void;
   user:             UserProfile;
   updateUser:       (updates: Partial<UserProfile>) => void;
   userTags:         UserTag[];
@@ -142,7 +159,7 @@ export default function App() {
   const [sessions,   setSessions]   = useState<SessionRecord[]>([]);
   const [user,       setUser]       = useState<UserProfile>(DEFAULT_USER);
   const [userTags,   setUserTags]   = useState<UserTag[]>([]);
-  const [streak,     setStreak]     = useState<number | null>(null);
+  const [streak,     setStreak]     = useState<FocusStreak | null>(null);
   const [token,      setTokenState] = useState<string | null>(null);
   const [hydrated,   setHydrated]   = useState(false);
 
@@ -232,10 +249,12 @@ export default function App() {
     const prev = paramsRef.current;
     let base = prev;
     // Same for planBlockId / riskPredictionId (they'd link a later session to
-    // the wrong block or prediction), and for Create Session's pre-fill keys,
-    // which only survive the round trip to NFC setup / NFC scan and back.
+    // the wrong block or prediction), for nfcTag (only a session started by a
+    // scan has one: NFCScan passes it again), and for Create Session's
+    // pre-fill keys, which only survive the round trip to NFC setup / NFC
+    // scan and back.
     if (screen === 'ActiveSession') {
-      const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, planBlockId, riskPredictionId, ...rest } = prev;
+      const { resumeId, resumeStartedAt, resumeBreaks, breakPlan, planBlockId, riskPredictionId, nfcTag, ...rest } = prev;
       base = rest;
     } else if (screen === 'CreateSession') {
       const { breakPlan, ...rest } = prev;
@@ -397,6 +416,7 @@ export default function App() {
     setUser(DEFAULT_USER);
     setUserTags([]);
     setStreak(null);
+    clearCachedStreak();
     setParams({});
     paramsRef.current = {};
     // Forced sign-out ends any running session (unmounting it clears the shield).
@@ -453,16 +473,40 @@ export default function App() {
     return () => sub?.remove?.();
   }, [navigate, reset]);
 
-  // The streak the server computes (Statistics.computeStreak, in the user's
-  // timezone, over every day): the same number /end returns to SessionComplete.
-  // The client-side computeStreak only sees the last 100 sessions GET /sessions
-  // returns and uses the device's day, so it can disagree.
+  // ── Focus Streak ──
+  // The server decides it (docs/gamification.md); the app never counts it.
+  // The last one it sent is kept on the device and shown while offline.
+  const applyStreak = useCallback((s: FocusStreak) => {
+    setStreak(s);
+    saveCachedStreak(s);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    loadCachedStreak().then(s => { if (s) setStreak(cur => cur ?? s); });
+  }, [token]);
+
+  // Launch work that ends sessions (offline ends, sessions that finished while
+  // Anchor was closed). The streak is loaded only once it's done: before, the
+  // server would see a missed day and could report a freeze as used.
+  const launchEndsRef = useRef<Promise<unknown>>(Promise.resolve());
+
   const refreshStreak = useCallback(() => {
     if (!token) return;
-    apiFetch<{ currentStreak: number }>('/analytics/summary?period=day', token)
-      .then(r => { if (typeof r?.currentStreak === 'number') setStreak(r.currentStreak); })
-      .catch(() => {});
-  }, [token]);
+    launchEndsRef.current
+      .catch(() => {})
+      .then(() => whenFlushed())
+      .then(() => apiFetch<unknown>('/streak', token))
+      .then(r => { if (isFocusStreak(r)) applyStreak(r); })
+      .catch(() => {});   // offline: keep showing the last one
+  }, [token, applyStreak]);
+
+  const markFreezeNotesSeen = useCallback((through: string) => {
+    if (!token) return;
+    apiFetch<unknown>('/streak/freeze-notes/seen', token, { method: 'POST', body: JSON.stringify({ through }) })
+      .then(r => { if (isFocusStreak(r)) applyStreak(r); })
+      .catch(() => {});   // not sent: the note shows again next time, which is fine
+  }, [token, applyStreak]);
 
   // Taps on the Live Activity (Lock Screen, Dynamic Island, Apple Watch) open
   // anchor://session. Any app or web page can open that URL too, so it carries
@@ -487,15 +531,19 @@ export default function App() {
   }, [token, signOut, refreshStreak]);
 
   // Session ends kept while offline (utils/pendingEnds): try again each
-  // time the app comes to the foreground. Each is sent once.
+  // time the app comes to the foreground. Each is sent once. Then reload the
+  // streak: the day may have changed (a freeze may have been used) and a
+  // late end can change it.
   useEffect(() => {
     if (!token) return;
     const sub = AppState.addEventListener('change', st => {
       if (st !== 'active') return;
-      flushPendingEnds(token).then(done => { if (done.length) refreshSessions(); }).catch(() => {});
+      flushPendingEnds(token)
+        .then(done => { if (done.length) refreshSessions(); else refreshStreak(); })
+        .catch(() => refreshStreak());
     });
     return () => sub.remove();
-  }, [token, refreshSessions]);
+  }, [token, refreshSessions, refreshStreak]);
 
   // A session is orphaned when the app is killed mid-session: only
   // ActiveSessionScreen ever calls /end, so the session stays ACTIVE in the DB
@@ -537,14 +585,18 @@ export default function App() {
     // The latest orphan finalised here, with its /end reply, for the summary.
     type EndReply = {
       session: {
-        dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number;
+        status?: string; dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number;
         strike?: boolean; strikeReason?: StrikeReason | null;
       };
-      streak: number;
-      blockedAppAttempts?: number;
-      hardAttempts?: { attempts: number } | null;
+      streak?: number;
+      focusStreak?: unknown;
+      streakExtended?: boolean;
+      milestonesEarned?: unknown;
     };
-    let finished: { s: SessionRecord; res: EndReply } | null = null;
+    let finished: { s: SessionRecord; res: EndReply; resisted: SessionTemptations | null; attempts: number } | null = null;
+    // Milestones newly earned by every session ended here, in end order: the
+    // one summary shown below lists them all.
+    let earnedHere: EarnedMilestone[] = [];
 
     // Strict mode: the marker ActiveSessionScreen writes when the user leaves
     // the app. If it's still here the app never came back to the foreground
@@ -600,7 +652,9 @@ export default function App() {
               body: JSON.stringify(body),
             });
             ended = true;
-            if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
+            if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
+            earnedHere = mergeEarned(earnedHere, earnedFromEndReply(res));
+            if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted: null, attempts: 0 };
           } catch (e) {
             // Offline: keep the strike and send it later; the session is over either way.
             if (isRetryable(e)) queueEnd(s.id, body).catch(() => {});
@@ -611,13 +665,13 @@ export default function App() {
       }
 
       if (Date.now() >= startMs + wallMs) {
-        // Shield taps made while Anchor was closed: the server counts them at
-        // /end (3 in Hard is a strike), so it needs them first. Can't be sent
-        // now: leave the session for the next launch.
-        if (shieldsApps(s.focusMode)) {
-          const a = await syncAttempts(s.id, token, s.focusMode === 'HARD');
-          if (a.unsent.length) continue;
-        }
+        // Shield taps made while Anchor was closed. In Hard, 3 are a strike:
+        // the phone decides it, and the server is told only that.
+        const taps = shieldsApps(s.focusMode)
+          ? await readAttempts(s.id, s.focusMode === 'HARD',
+              breakPlanOf(s)?.unlockAppsDuringBreak ? breakRanges(s.breaks) : [])
+          : null;
+        const attempts = taps?.count ?? 0;
         // Break-plan sessions end when the focus would have, counting only the
         // breaks actually recorded; everything else ends at the window, as before.
         const endMs = breakPlanOf(s)
@@ -627,18 +681,26 @@ export default function App() {
           const res = await apiFetch<EndReply>(`/sessions/${s.id}/end`, token, {
             method: 'PATCH',
             body: JSON.stringify({
-              status:            'COMPLETED',
+              status:            taps?.limitReached ? 'ABANDONED' : 'COMPLETED',
+              ...(taps?.limitReached ? { endReason: 'TOO_MANY_ATTEMPTS' } : {}),
               actualDurationSec: s.plannedDurationSec ?? (s.plannedDuration ?? s.duration) * 60,
               timerState:        { actualDuration: s.plannedDuration ?? s.duration },  // legacy backends
               endedAt:           new Date(endMs).toISOString(),
             }),
           });
           ended = true;
+          if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
+          earnedHere = mergeEarned(earnedHere, earnedFromEndReply(res));
+          // Temptations Resisted, before endAttempts clears the taps.
+          const resisted = shieldsApps(s.focusMode) && !res.session.strike && (res.session.status ?? 'COMPLETED') === 'COMPLETED'
+            ? await recordTemptations(s.id, token, breakRanges(s.breaks))
+            : null;
+          if (resisted) earnedHere = mergeEarned(earnedHere, resisted.earned);
           if (shieldsApps(s.focusMode) && isHardLockReady() && !res.session.strike) {
             if (s.focusMode === 'HARD') endHardLock().catch(() => {});
             endAttempts().catch(() => {});
           }
-          if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res };
+          if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted, attempts };
         } catch (e) {
           console.warn('[sessions] failed to finalize orphaned session', e);
         }
@@ -676,6 +738,7 @@ export default function App() {
         customName:      live.title,
         // Always set: '' (no mode) must not inherit a mode from merged params.
         focusMode:       live.focusMode ?? '',
+        sessionType:     live.sessionType ?? '',
         blockedApps:     (live.blockedApps ?? []).join(','),
         nfcTag:          '',
       });
@@ -687,12 +750,11 @@ export default function App() {
     // from the /end reply. Skipped if the user is already in the session flow.
     if (finished && !liveSessionRef.current
         && !['ActiveSession', 'NFCScan', 'CreateSession', 'SessionComplete'].includes(currentRef.current)) {
-      const { s, res } = finished;
+      const { s, res, resisted, attempts } = finished;
       let shown: string[] = [];
       try { shown = JSON.parse((await AsyncStorage.getItem(ORPHAN_SUMMARY_KEY)) ?? '[]'); } catch { /* ignore */ }
       if (!shown.includes(s.id)) {
         AsyncStorage.setItem(ORPHAN_SUMMARY_KEY, JSON.stringify([...shown, s.id].slice(-20))).catch(() => {});
-        const day   = res.session.dateStr ?? s.dateStr;
         const secs  = res.session.actualDurationSec ?? (s.plannedDuration ?? s.duration) * 60;
         const pomo  = s.timerMode === 'POMODORO';
         navigate('SessionComplete', {
@@ -701,9 +763,14 @@ export default function App() {
           actualMinutes:   String(Math.max(1, Math.round(secs / 60))),
           focusScore:      res.session.focusScore != null ? String(res.session.focusScore) : '—',
           blockedLabel:    '',
-          blockedAttempts: String(res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0),
-          streak:          String(res.streak),
-          streakDelta:     day === toDateStr(new Date()) && isFirstCompletedOfDay(list, s.id, day) ? '1' : '',
+          blockedAttempts: String(attempts),
+          // The streak and "extended" exactly as the server answered.
+          ...streakParams(streakFromEndReply(res)),
+          // Milestones newly earned by every session ended here, not only
+          // this one.
+          ...milestonesParam(earnedHere),
+          ...recallParam(res.session),
+          ...temptationsParam(resisted?.summary ?? null),
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',
@@ -715,7 +782,7 @@ export default function App() {
       }
     }
     return null;
-  }, [token, refreshSessions, navigate]);
+  }, [token, refreshSessions, navigate, applyStreak]);
 
   const refreshTags = useCallback(() => {
     if (!token) return;
@@ -745,6 +812,8 @@ export default function App() {
         setSessions([]);
         return null;
       });
+    // The streak waits for every end above to reach the server (see refreshStreak).
+    launchEndsRef.current = reconciled;
     refreshStreak();
 
     // Permission-priming onboarding chain (Screen Time → Calendar), each shown
@@ -781,6 +850,8 @@ export default function App() {
           weeklyGoalMinutes:    me.settings?.weeklyGoalMinutes     ?? 600,
           preferredDuration:    me.settings?.defaultDuration       ?? 25,
           pomodoroEnabled:      me.settings?.defaultTimerMode === 'POMODORO',
+          streakMode:           me.settings?.streakMode === 'WEEKLY' ? 'WEEKLY' : 'DAILY',
+          weeklyTarget:         me.settings?.weeklyTarget          ?? 5,
           notificationsEnabled: me.settings?.notificationsEnabled  ?? true,
           reminderHour:         me.settings?.reminderHour          ?? 20,
           nudgeHour:            me.settings?.nudgeHour             ?? 9,
@@ -825,6 +896,9 @@ export default function App() {
     deleteSession,
     refreshSessions,
     streak,
+    applyStreak,
+    refreshStreak,
+    markFreezeNotesSeen,
     user,
     updateUser,
     userTags,
@@ -859,6 +933,7 @@ export default function App() {
         {current === 'OnboardingScreenTime'    && <OnboardingScreenTimeScreen nav={nav} />}
         {current === 'OnboardingCalendar'      && <OnboardingCalendarScreen nav={nav} />}
         {current === 'Dashboard'       && <DashboardScreen nav={nav} />}
+        {current === 'Profile'         && <ProfileScreen nav={nav} />}
         {current === 'Settings'        && <SettingsScreen nav={nav} />}
         {current === 'NotificationSettings' && <NotificationSettingsScreen nav={nav} />}
         {current === 'CreateSession'   && <CreateSessionScreen nav={nav} />}

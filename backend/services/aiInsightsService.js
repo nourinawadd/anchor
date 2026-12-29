@@ -253,7 +253,7 @@ ${categorySection}
 TOP DISTRACTIONS:
 ${profile.topDistractions.length > 0
   ? profile.topDistractions.map(d => `  - ${d.name}: ${d.count} times`).join('\n')
-  : '  (none recorded)'}
+  : '  (none reported; the app does not report attempts to open blocked apps, so this does not mean there were none)'}
 
 Based on this data, return ONLY a JSON object with this exact shape (no markdown, no commentary):
 {

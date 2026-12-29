@@ -9,6 +9,7 @@ import UserTag from '../models/UserTag.js';
 import NFCTag from '../models/NFCTag.js';
 import AIInsight from '../models/AIInsight.js';
 import RefreshToken from '../models/RefreshToken.js';
+import Milestone from '../models/Milestone.js';
 import Routine from '../models/Routine.js';
 import RoutineSkip from '../models/RoutineSkip.js';
 import { shiftDateStr } from '../utils/datetime.js';
@@ -37,7 +38,10 @@ async function seedOwnedData(token) {
   // Session (+ its SESSION_STARTED FocusLog) via the API.
   const cats = await request(app).get('/api/user/categories').set(auth(token));
   const session = await request(app).post('/api/sessions').set(auth(token))
-    .send({ categoryId: cats.body[0].id, dateStr: today(), timerConfig: { plannedDuration: 25 } });
+    .send({
+      categoryId: cats.body[0].id, dateStr: today(), timerConfig: { plannedDuration: 25 },
+      startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),   // ran its 25 minutes
+    });
   expect(session.status).toBe(201);
 
   // End it so Statistics get built via syncStats.
@@ -74,6 +78,8 @@ describe('DELETE /api/user/me', () => {
     await AIInsight.create({ userId: user.id });
 
     const userId = (await User.findOne({ email: user.email }))._id;
+    // The completed session earned First Drop.
+    expect(await Milestone.countDocuments({ userId })).toBeGreaterThan(0);
 
     const res = await request(app).delete('/api/user/me').set(auth(token));
     expect(res.status).toBe(200);
@@ -88,6 +94,7 @@ describe('DELETE /api/user/me', () => {
     expect(await RefreshToken.countDocuments({ userId })).toBe(0);
     expect(await Routine.countDocuments({ userId })).toBe(0);
     expect(await RoutineSkip.countDocuments({ userId })).toBe(0);
+    expect(await Milestone.countDocuments({ userId })).toBe(0);
 
     // The physical tag record is shared across users and must survive.
     expect(await NFCTag.countDocuments({ uid: 'AA:BB:CC:DD' })).toBe(1);

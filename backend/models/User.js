@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
-import bcrypt   from 'bcryptjs'; 
+import bcrypt   from 'bcryptjs';
+import {
+  STREAK_MODE, STREAK_MODES, WEEKLY_TARGET_MIN, WEEKLY_TARGET_MAX, WEEKLY_TARGET_DEFAULT,
+} from '../constants/streak.js';
 
 const NotifySchema = new mongoose.Schema({
   dailyNudge:      { type: Boolean, default: true },
@@ -68,6 +71,32 @@ const SettingsSchema = new mongoose.Schema({
 
   // Learning memory consent (models/UserMemory.js). Off until the user turns it on.
   aiMemory: { type: Boolean, default: false },
+
+  // Focus Streak goal mode (docs/gamification.md §1): the user's latest
+  // choice. A change only starts on the next Saturday; the rule each week is
+  // judged by comes from User.streakRuleHistory (services/streak).
+  streakMode:   { type: String, enum: STREAK_MODES, default: STREAK_MODE.DAILY },
+  weeklyTarget: {
+    type: Number, min: WEEKLY_TARGET_MIN, max: WEEKLY_TARGET_MAX, default: WEEKLY_TARGET_DEFAULT,
+  },
+}, { _id: false });
+
+// One dated Focus Streak rule. It applies from effectiveFrom (a Saturday,
+// user-local YYYY-MM-DD) until the next entry. No entries = Daily from the start.
+const StreakRuleSchema = new mongoose.Schema({
+  mode:          { type: String, enum: STREAK_MODES, required: true },
+  weeklyTarget:  { type: Number, min: WEEKLY_TARGET_MIN, max: WEEKLY_TARGET_MAX, required: true },
+  effectiveFrom: { type: String, required: true },
+  setAt:         { type: Date, default: null },
+}, { _id: false });
+
+// What the streak keeps besides the session history: the longest streaks
+// (never lowered, even when sessions are deleted) and the last freeze use the
+// user has seen the note for. The streak itself is always replayed.
+const StreakStateSchema = new mongoose.Schema({
+  longestDays:            { type: Number, default: 0 },
+  longestWeeks:           { type: Number, default: 0 },
+  freezeNotesSeenThrough: { type: String, default: null },
 }, { _id: false });
 
 const UserSchema = new mongoose.Schema({
@@ -90,6 +119,26 @@ const UserSchema = new mongoose.Schema({
 
   settings:     { type: SettingsSchema, default: () => ({}) },
   pushTokens:   { type: [String], default: [] },
+
+  // Focus Streak (services/streak).
+  streakRuleHistory: { type: [StreakRuleSchema], default: () => ([]) },
+  streakState:       { type: StreakStateSchema, default: () => ({}) },
+
+  // The last change of settings.timezone: the zone it changed from, and when.
+  // For 24 hours the user's day is never earlier than in `from`, so moving
+  // west can't turn today back into a missed yesterday (utils/datetime.js
+  // userDayOf). null = never changed.
+  timezoneChange: {
+    type: new mongoose.Schema({
+      from: { type: String, required: true },
+      at:   { type: Date, required: true },
+    }, { _id: false }),
+    default: null,
+  },
+
+  // Milestones (services/milestones): when the first check ran and unlocked
+  // what the past history had already earned. null = never checked.
+  milestonesCheckedAt: { type: Date, default: null },
 
   // Default true so accounts created before this feature (and social accounts,
   // whose email the provider already verified) hydrate as verified with no

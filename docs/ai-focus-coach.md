@@ -21,7 +21,7 @@ Tool calling is done through structured output rather than provider-native funct
 | `getSessionsByRange` | `from`, `to`, `limit?` (1–50) | Ended sessions: date, local start time, status, mode, planned/focus minutes, score, `focusMode`, `strike`, `strikeReason` (a strike's score of 0 is a penalty, see `focus-modes.md`) |
 | `getDailyAggregates` | `from`, `to` | Per day: focus minutes, completed, abandoned, average score |
 | `getHourlyAverages` | `from`, `to` | Per local start hour: sessions, average minutes, average score |
-| `getStreak` | — | Current and longest streak, in days |
+| `getStreak` | — | The Focus Streak (`gamification.md` §1): mode (Daily/Weekly), unit (days/weeks), current and longest streak (and the longest in each unit), freezes held, weekly target, today's and this week's focus days, a mode change waiting to start |
 | `getDistractionStats` | `from`, `to` | Distraction totals by type, top 5 apps. Events during breaks are excluded |
 
 - **Identity.** It comes only from `toolContextFor(req.user)`. The argument schemas are `.strict()`, so a model-supplied `userId` or any unknown key is rejected. Every query filters on that user's id.

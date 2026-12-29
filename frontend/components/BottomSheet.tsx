@@ -1,9 +1,10 @@
 // Bottom sheet from the "AI Insights + Study" design: dimmed backdrop, white
 // sheet with 24-pt top corners, grabber, bold title and a round close button.
 // Swipe down anywhere on the card to close it, as in iOS (useSheetDrag).
-import React from 'react';
+import React, { useImperativeHandle, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal, KeyboardAvoidingView, Platform, Animated,
+  type ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
@@ -14,21 +15,38 @@ import { GlassButton, GlassFill, glassAvailable } from './Glass';
 // their text stays crisp over the dimmed screen.
 const SHEET_GLASS = 0.82;
 
+/** Turns the sheet's own scrolling and swipe-to-close off while a wheel inside it is held. */
+export type SheetLock = { setLocked: (locked: boolean) => void };
+
 type Props = {
   visible: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  /** Optional: only a sheet that holds a wheel needs it. */
+  lockRef?: React.Ref<SheetLock>;
+  /** iOS: the sheet has fully closed, so something else can be presented now. */
+  onDismiss?: () => void;
 };
 
 // Every sheet lifts above the keyboard (KeyboardAvoidingView) and scrolls when
 // it doesn't fit, so an input and its button are never hidden behind the
 // keyboard. Taps on buttons work while the keyboard is up ("handled").
-export default function BottomSheet({ visible, onClose, title, children }: Props) {
+export default function BottomSheet({ visible, onClose, title, children, lockRef, onDismiss }: Props) {
   const drag = useSheetDrag(visible, onClose);
+  const scrollRef = useRef<ScrollView>(null);
+
+  // setNativeProps, not state: it applies at once, with no re-render while the
+  // finger is already moving the wheel.
+  useImperativeHandle(lockRef, () => ({
+    setLocked: locked => {
+      drag.setLocked(locked);
+      scrollRef.current?.setNativeProps({ scrollEnabled: !locked });
+    },
+  }));
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
       <KeyboardAvoidingView style={styles.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" activeOpacity={1} />
@@ -47,6 +65,7 @@ export default function BottomSheet({ visible, onClose, title, children }: Props
             </View>
           </View>
           <Animated.ScrollView
+            ref={scrollRef}
             style={{ transform: [{ translateY: drag.scrollShift }] }}
             contentContainerStyle={styles.body}
             showsVerticalScrollIndicator={false}

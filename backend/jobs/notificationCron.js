@@ -3,6 +3,8 @@ import User from '../models/User.js';
 import Session from '../models/Session.js';
 import Statistics from '../models/Statistics.js';
 import { sendPush } from '../utils/push.js';
+import { getStreakStatus } from '../services/streak/index.js';
+import { STREAK_MODE } from '../constants/streak.js';
 import { localHourOf, userTodayStr, resolveTimezone } from '../utils/datetime.js';
 import logger from '../utils/logger.js';
 
@@ -77,23 +79,16 @@ export async function processUser(user, now) {
   // ── At reminderHour+1: streak-at-risk ────────────────────────────────────
   if (hour === (reminderHour + 1) % 24) {
     if (notify.streakAlert && notifyState.streakDateStr !== today) {
-      // computeStreak is authoritative: it uses a grace period so a day with no
-      // sessions yet doesn't prematurely zero a live streak.
-      const { current: streak } = await Statistics.computeStreak(user._id, tz);
-      if (streak > 0) {
-        const todayStat = await Statistics.findOne(
-          { userId: user._id, dateStr: today },
-          { totalFocusMinutes: 1 },
-        );
-        if ((todayStat?.totalFocusMinutes ?? 0) === 0) {
-          const dead2 = await sendPush(user.pushTokens, {
-            title: 'Your streak is at risk 🔥',
-            body:  `You have a ${streak}-day streak — start a session to keep it alive.`,
-            data:  { type: 'STREAK_AT_RISK' },
-          });
-          dead.push(...dead2);
-          stateUpdates['notifyState.streakDateStr'] = today;
-        }
+      const streak = await getStreakStatus(user, { now, persist: false });
+      const body = streakAtRiskBody(streak);
+      if (body) {
+        const dead2 = await sendPush(user.pushTokens, {
+          title: 'Your streak is at risk 🔥',
+          body,
+          data:  { type: 'STREAK_AT_RISK' },
+        });
+        dead.push(...dead2);
+        stateUpdates['notifyState.streakDateStr'] = today;
       }
     }
   }
@@ -105,6 +100,26 @@ export async function processUser(user, now) {
   if (Object.keys(stateUpdates).length) update.$set  = stateUpdates;
   if (dead.length)                       update.$pull = { pushTokens: { $in: dead } };
   await User.findByIdAndUpdate(user._id, update);
+}
+
+/**
+ * The streak-at-risk text, or null when the streak isn't at risk tonight
+ * (docs/gamification.md, "Streak-at-risk notification"). Only a live streak
+ * with today not yet a focus day can be at risk.
+ *   Daily:  only when the user has no freeze to cover today.
+ *   Weekly: only when every day left in the week is needed for the target.
+ */
+export function streakAtRiskBody(streak) {
+  if (streak.current <= 0 || streak.todayIsFocusDay) return null;
+  if (streak.mode === STREAK_MODE.WEEKLY) {
+    const needed = streak.week.target - streak.week.focusDays;
+    if (needed <= 0 || needed !== streak.week.daysLeft) return null;
+    return needed === 1
+      ? `You have a ${streak.current}-week streak — focus today to keep it alive.`
+      : `You have a ${streak.current}-week streak — focus today and every day left this week to keep it alive.`;
+  }
+  if (streak.freezes > 0) return null;
+  return `You have a ${streak.current}-day streak — start a session to keep it alive.`;
 }
 
 // ─── Cron tick ────────────────────────────────────────────────────────────────

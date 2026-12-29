@@ -157,10 +157,11 @@ describe('migration 001 backfill', () => {
 
   it('runMigrations applies each migration once and records it', async () => {
     const silent = { info() {}, warn() {}, error() {} };
-    expect(await runMigrations({ log: silent })).toEqual(['001-session-duration-seconds', '002-remove-stopwatch']);
+    const ALL = ['001-session-duration-seconds', '002-remove-stopwatch', '003-streak-longest'];
+    expect(await runMigrations({ log: silent })).toEqual(ALL);
     expect(await runMigrations({ log: silent })).toEqual([]);
     const ledger = await mongoose.connection.db.collection('_migrations').find().toArray();
-    expect(ledger.map(l => l._id)).toEqual(['001-session-duration-seconds', '002-remove-stopwatch']);
+    expect(ledger.map(l => l._id)).toEqual(ALL);
   });
 
   it('migrated legacy rows read the same through the API as before', async () => {

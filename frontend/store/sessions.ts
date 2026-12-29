@@ -3,6 +3,7 @@
 // ActiveSessionScreen, and SessionCompleteScreen.
 
 import type { FocusMode, StrikeReason } from '../utils/focusMode';
+import type { SessionType } from '../utils/recall';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // Custom Breaks (Countdown sessions). `startAfter` / `duration` are minutes.
@@ -43,7 +44,10 @@ export type SessionRecord = {
   pomodoroWork?: number | null;     // minutes per focus phase
   pomodoroBreak?: number | null;    // minutes per break phase
   blockedApps?: string[];
-  /** Blocked attempts, counted by the server at the end. null: not ended, nothing blocked, or an older session. */
+  /**
+   * Blocked attempts, from older app builds only: current ones never send them,
+   * so it's null for new sessions.
+   */
   blockedAttempts?: number | null;
 
   // Focus Modes (docs/focus-modes.md). Absent / null on older sessions. A
@@ -51,6 +55,9 @@ export type SessionRecord = {
   focusMode?: FocusMode | null;
   strike?: boolean;
   strikeReason?: StrikeReason | null;
+
+  /** Study or Other. null on sessions from before Recall Cards. */
+  sessionType?: SessionType | null;
 
   // Custom Breaks — always present after normalizeBreakFields().
   breakPlan: BreakPlan | null;
@@ -148,46 +155,8 @@ export function fmtHHMM(d: Date): string {
 }
 
 // ─── Aggregate helpers ────────────────────────────────────────────────────────
-/** Consecutive days (from today backwards) that have at least one completed session.
- *  Today having no session yet does NOT break the streak — it's only broken once a
- *  full day passes with no session. So if there's nothing logged today, we start
- *  counting from yesterday and keep the streak alive. */
-export function computeStreak(sessions: SessionRecord[]): number {
-  const done = new Set(sessions.filter(s => s.completed).map(s => s.dateStr));
-  const d = new Date();
-  if (!done.has(toDateStr(d))) d.setDate(d.getDate() - 1);
-  let streak = 0;
-  while (done.has(toDateStr(d))) {
-    streak++;
-    d.setDate(d.getDate() - 1);
-  }
-  return streak;
-}
-
-/**
- * Whether completing this session grew the streak: it did exactly when no
- * other session was completed on its day (the server's computeStreak counts a
- * day once, and keeps yesterday's streak alive until today has a session).
- * Pass the session list from before this session ended.
- */
-export function isFirstCompletedOfDay(sessions: SessionRecord[], sessionId: string, dateStr: string): boolean {
-  return !sessions.some(s => s.completed && s.dateStr === dateStr && s.id !== sessionId);
-}
-
-/** Longest ever consecutive-day streak across all completed sessions */
-export function computeLongestStreak(sessions: SessionRecord[]): number {
-  const sorted = [...new Set(sessions.filter(s => s.completed).map(s => s.dateStr))].sort();
-  let max = 0, cur = 0, prev: string | null = null;
-  for (const ds of sorted) {
-    const diff = prev
-      ? Math.round((new Date(ds + 'T12:00:00').getTime() - new Date(prev + 'T12:00:00').getTime()) / 86_400_000)
-      : null;
-    cur = diff === 1 ? cur + 1 : 1;
-    if (cur > max) max = cur;
-    prev = ds;
-  }
-  return max;
-}
+// The streak is not counted here: the server decides it (docs/gamification.md,
+// utils/streak.ts) and the app shows the last one it sent.
 
 /** Total focus hours from completed sessions, formatted to 1 decimal */
 export function computeFocusHours(sessions: SessionRecord[]): string {

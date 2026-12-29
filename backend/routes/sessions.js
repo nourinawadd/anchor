@@ -1,5 +1,5 @@
 import express from 'express';
-import Session, { plannedSecOf } from '../models/Session.js';
+import Session, { plannedSecOf, SESSION_TYPES } from '../models/Session.js';
 import FocusLog from '../models/FocusLog.js';
 import UserTag from '../models/UserTag.js';
 import Statistics from '../models/Statistics.js';
@@ -14,7 +14,10 @@ import { assertStartableBlock, linkSessionToBlock, onPlannedSessionEnded } from 
 import { resolveRoutineLink } from '../services/routines/routineService.js';
 import { linkPredictionToSession } from '../services/focusRisk/service.js';
 import { sendPush } from '../utils/push.js';
-import { resolveTimezone, isValidTimezone, localDayOf, diffDays, userTodayStr } from '../utils/datetime.js';
+import { resolveTimezone, isValidTimezone, localDayOf, diffDays, userTodayStr, userDayOf, guardDayOf } from '../utils/datetime.js';
+import { getStreakStatus, streakAfterSessionEnd } from '../services/streak/index.js';
+import { FOCUS_TOLERANCE_SEC } from '../constants/streak.js';
+import { checkMilestonesAfterSessionEnd } from '../services/milestones/index.js';
 import {
   FOCUS_EVENT, CLIENT_LOGGABLE_EVENTS, normalizeEventMetadata,
 } from '../constants/focusEvents.js';
@@ -56,8 +59,16 @@ router.use(auth);
 
 // Client and server clocks can disagree slightly when endedAt is server-filled;
 // allow this much slack before clamping reported focus time to wall-clock time.
-const CLOCK_SKEW_TOLERANCE_SEC = 60;
+// Same 60 s the Focus Streak allows on its 15-minute minimum.
+const CLOCK_SKEW_TOLERANCE_SEC = FOCUS_TOLERANCE_SEC;
 const MAX_PLANNED_SEC = 480 * 60;
+
+// The app sends the start request the moment the user taps Start, so a
+// startedAt much earlier than the server received it is not a real start
+// time (a slow device clock, or a backdated request). Past this lag the
+// server's own time is used, so a session can't be dated on a past day.
+// Generous enough for a slow network and a device clock a few minutes off.
+export const MAX_START_LAG_SEC = 5 * 60;
 
 /**
  * Focus score. `distractionCount` is DETECTED distractions only (DISTRACTION
@@ -101,15 +112,17 @@ export function decideStrike({ focusMode, requestedStatus, endReason, actualSec,
 /**
  * How a HARD session ends (docs/focus-modes.md). Returns
  * { refused, strike, reason, status }:
- *   - HARD_MAX_ATTEMPTS or more blocked-app attempts → strike TOO_MANY_ATTEMPTS
- *     (ABANDONED, score 0), whatever the app asked for.
+ *   - The app says endReason TOO_MANY_ATTEMPTS → strike (ABANDONED, score 0),
+ *     whatever status it asked for. The phone counts the attempts and never
+ *     sends them (docs/gamification.md §2). Older builds log each attempt
+ *     instead: HARD_MAX_ATTEMPTS or more logs give the same strike.
  *   - Focus time reaches the plan and the app says COMPLETED → COMPLETED.
  *   - Anything earlier is an early end: allowed only with the user's own NFC
  *     tag (ABANDONED, no strike, like Medium); without it the end is refused
  *     and the session keeps running.
  */
-export function decideHardEnd({ requestedStatus, actualSec, plannedSec, attempts, tagVerified }) {
-  if (attempts >= HARD_MAX_ATTEMPTS)
+export function decideHardEnd({ requestedStatus, endReason, actualSec, plannedSec, attempts, tagVerified }) {
+  if (endReason === STRIKE_REASON.TOO_MANY_ATTEMPTS || attempts >= HARD_MAX_ATTEMPTS)
     return { refused: false, strike: true, reason: STRIKE_REASON.TOO_MANY_ATTEMPTS, status: 'ABANDONED' };
   if (requestedStatus === 'COMPLETED' && reachedPlan(actualSec, plannedSec))
     return { refused: false, strike: false, reason: null, status: 'COMPLETED' };
@@ -136,17 +149,34 @@ export function clampToNow(d, now = new Date()) {
 }
 
 /**
+ * A client start time can't be in the future (clampToNow) nor more than
+ * MAX_START_LAG_SEC before the server received the start: past either bound
+ * it becomes the server's now.
+ */
+export function clampStart(d, now = new Date()) {
+  const c = clampToNow(d, now);
+  return now.getTime() - c.getTime() > MAX_START_LAG_SEC * 1000 ? now : c;
+}
+
+/**
  * Which local day a session counts toward. New clients send `timezone`, and
  * the day is derived from startedAt in that zone. Older app builds send only a
  * device-local `dateStr`: it is trusted when it's within a day of the derived
  * value (settings.timezone may lag a device that just changed zone), else the
  * derived value wins.
+ * `floorDay` is the earliest day allowed: the user's day in their settings
+ * zone, or in a zone they left in the last 24 hours (utils/datetime.js), so a
+ * device switched to a zone further west can't date a session on a day that
+ * has already ended for the user. A zone further east is still followed.
  */
-export function resolveSessionDay({ startedAt, clientTz, clientDateStr, userTz }) {
-  if (clientTz) return localDayOf(startedAt, clientTz);
-  const derived = localDayOf(startedAt, userTz);
-  if (clientDateStr && Math.abs(diffDays(derived, clientDateStr)) <= 1) return clientDateStr;
-  return derived;
+export function resolveSessionDay({ startedAt, clientTz, clientDateStr, userTz, floorDay = null }) {
+  let day;
+  if (clientTz) day = localDayOf(startedAt, clientTz);
+  else {
+    const derived = localDayOf(startedAt, userTz);
+    day = clientDateStr && Math.abs(diffDays(derived, clientDateStr)) <= 1 ? clientDateStr : derived;
+  }
+  return floorDay && floorDay > day ? floorDay : day;
 }
 
 /** Planned focus seconds from either the new or the legacy (minutes) field. */
@@ -177,15 +207,19 @@ function validateBlockedApps(arr) {
 }
 
 /**
- * After any session mutation: rebuild the affected day's metrics, recompute the
- * streak efficiently (Statistics.computeStreak), and persist it. Statistics is
- * never mutated directly.
+ * After any session mutation: rebuild the affected day's metrics, replay the
+ * Focus Streak from the session history (services/streak), and copy it onto
+ * the day's Statistics doc. Statistics is never mutated directly.
+ * With `endedSession`, also says whether that session extended the streak.
+ * Returns { status, extended }.
  */
-async function syncStats(userId, dateStr, tz) {
-  await Statistics.rebuildForDay(userId, dateStr, tz);
-  const { current, longest } = await Statistics.computeStreak(userId, tz);
-  await Statistics.setStreak(userId, dateStr, current, longest);
-  return { streak: current, longestStreak: longest };
+async function syncStats(user, dateStr, tz, endedSession = null) {
+  await Statistics.rebuildForDay(user._id, dateStr, tz);
+  const { status, extended } = endedSession
+    ? await streakAfterSessionEnd(user, endedSession)
+    : { status: await getStreakStatus(user), extended: false };
+  await Statistics.setStreak(user._id, dateStr, status.current, status.longest);
+  return { status, extended };
 }
 
 // ─── GET /api/sessions ────────────────────────────────────────────────────────
@@ -217,7 +251,9 @@ router.get('/', asyncHandler(async (req, res) => {
 //         blockedApps, startedAt, timezone?, dateStr? (legacy), nfcTagUid?,
 //         riskPredictionId? (Focus-Risk prediction shown before Start),
 //         planBlockId?, routineId? (Routines), blockApps? (default true),
-//         focusMode? (EASY|MEDIUM|STRICT|HARD) }
+//         focusMode? (EASY|MEDIUM|STRICT|HARD), sessionType? (STUDY|OTHER) }
+// sessionType: older builds send none and the session is saved with none.
+// A session started from a Study Planner block is always STUDY.
 // timerConfig.plannedDuration (minutes) is still accepted from older builds.
 // With a focusMode, blockApps is derived from it (MEDIUM and HARD block) and
 // any blockApps sent alongside is ignored. Without one, nothing changes.
@@ -287,9 +323,15 @@ router.post('/', asyncHandler(async (req, res) => {
   const userTz   = resolveTimezone(req.user);
   const sessionTz = req.body.timezone ?? userTz;
   const createNow = new Date();
-  const startedAt = clampToNow(parseInstant(req.body.startedAt, 'startedAt') ?? createNow, createNow);
+  const startedAt = clampStart(parseInstant(req.body.startedAt, 'startedAt') ?? createNow, createNow);
   const sessionDay = resolveSessionDay({
     startedAt, clientTz: req.body.timezone, clientDateStr: dateStr, userTz,
+    // App builds that send their zone also sync it to settings on launch, so
+    // the settings zone's day is a safe floor. Older builds may never have
+    // synced it: they only get the zone-change guard.
+    floorDay: req.body.timezone
+      ? userDayOf(req.user, startedAt, createNow)
+      : guardDayOf(req.user, startedAt, createNow),
   });
 
   // Routines (optional): soft link, never a 400 (see resolveRoutineLink). A
@@ -297,6 +339,12 @@ router.post('/', asyncHandler(async (req, res) => {
   const routineId = planBlockId
     ? null
     : await resolveRoutineLink(req.user, req.body.routineId, sessionDay, req.log);
+
+  const sessionType = planBlockId
+    ? 'STUDY'
+    : req.body.sessionType == null
+      ? null
+      : requireEnum(req.body.sessionType, SESSION_TYPES, { field: 'sessionType' });
 
   const startTagOk = startTagUid !== null && (await findUserTag(req.user._id, startTagUid)) !== null;
 
@@ -322,6 +370,7 @@ router.post('/', asyncHandler(async (req, res) => {
     routineId,
     blockApps,
     focusMode,
+    sessionType,
   });
 
   if (planBlockId) await linkSessionToBlock(req.user._id, planBlockId, session._id, req.log);
@@ -347,7 +396,7 @@ router.post('/', asyncHandler(async (req, res) => {
 // ─── PATCH /api/sessions/:id/end ─────────────────────────────────────────────
 // Body: { status: 'COMPLETED'|'ABANDONED', actualDurationSec?, endedAt?, nfcTagUid?,
 //         timerState? (pomodoroRoundsCompleted, breaks; legacy actualDuration minutes),
-//         endReason? (LEFT_APP|ENDED_EARLY — only used for STRICT sessions) }
+//         endReason? (LEFT_APP|ENDED_EARLY for STRICT, TOO_MANY_ATTEMPTS for HARD) }
 // The server decides strikes (decideStrike). A strike session is stored as
 // ABANDONED with focusScore 0, strike: true and strikeReason.
 // nfcTagUid is checked against the user's tags: NFC_VERIFIED when it is one of
@@ -376,13 +425,11 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   // actualDurationSec = focus time the client measured (excludes pauses and
   // Pomodoro breaks), bounded by real wall-clock time between the UTC start
   // and end instants. Without a client figure, wall-clock time is used.
-  // Modes with strikes are also bounded by the server's own clock (the session
-  // was created when the user tapped Start), so a backdated startedAt can't
-  // turn an early stop into a completed session.
+  // Every mode is also bounded by the server's own clock (the session was
+  // created when the user tapped Start), so a backdated startedAt or endedAt
+  // can't buy focus time, streak days or milestones that were never spent.
   const clientWallSec = Math.floor((endTime - startTime) / 1000);
-  const wallSec = modeAllowsStrikes(session.focusMode)
-    ? Math.max(0, Math.min(clientWallSec, Math.floor((serverNow - session.createdAt) / 1000)))
-    : clientWallSec;
+  const wallSec = Math.max(0, Math.min(clientWallSec, Math.floor((serverNow - session.createdAt) / 1000)));
   const reportedSec = readReportedActualSec(req.body);
 
   // Custom Breaks: close a break still open at session end (clamped to its
@@ -402,16 +449,18 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     ? focusWallSec
     : Math.min(reportedSec, focusWallSec + CLOCK_SKEW_TOLERANCE_SEC);
 
-  // Focus Modes: the server, not the app, decides strikes. A strike is kept
+  // Focus Modes: the server decides strikes, except Hard's, which the phone
+  // reports (it never sends the attempts themselves). A strike is kept
   // as ABANDONED (no new status) with a score of 0.
   const plannedSec = plannedSecOf(session);
   const isHard = session.focusMode === FOCUS_MODE.HARD;
   let strike, strikeReason, finalStatus, hardAttempts = null;
   if (isHard) {
-    // Hard: attempts are counted from the logs, with this end's break times.
+    // Attempts logged by an older build (0 from a current one), counted with
+    // this end's break times.
     hardAttempts = await FocusLog.countHardAttempts({ _id: session._id, breaks, timerConfig: session.timerConfig });
     const d = decideHardEnd({
-      requestedStatus, actualSec: actualDurationSec, plannedSec, attempts: hardAttempts, tagVerified: endTagOk,
+      requestedStatus, endReason, actualSec: actualDurationSec, plannedSec, attempts: hardAttempts, tagVerified: endTagOk,
     });
     // Nothing has been written yet, so a refused end leaves the session as it was.
     if (d.refused) {
@@ -425,7 +474,15 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     ({ strike, reason: strikeReason } = decideStrike({
       focusMode: session.focusMode, requestedStatus, endReason, actualSec: actualDurationSec, plannedSec,
     }));
-    finalStatus = strike ? 'ABANDONED' : requestedStatus;
+    // Easy, Medium and no mode: COMPLETED only when the focus time reaches
+    // the plan. An earlier end is kept as ended early (ABANDONED, no strike),
+    // so it never counts toward the streak or milestones. The app only asks
+    // for COMPLETED once the timer has run out, so honest ends are unchanged.
+    finalStatus = strike
+      ? 'ABANDONED'
+      : requestedStatus === 'COMPLETED' && !reachedPlan(actualDurationSec, plannedSec)
+        ? 'ABANDONED'
+        : requestedStatus;
   }
 
   // Focus score is computed server-side from authoritative sources only.
@@ -472,8 +529,11 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
         focusScore,
         strike,
         strikeReason,
-        blockedAttempts: session.blockApps === false ? null : (hardAttempts ?? counts.appBlocked),
+        // The app doesn't send attempts (docs/gamification.md §2), so none here
+        // means "not told", not 0. Older builds still send them.
+        blockedAttempts: session.blockApps === false ? null : ((hardAttempts ?? counts.appBlocked) || null),
         endedAt: endTime,
+        afterMilestonesRelease: true,
       },
     },
     { returnDocument: 'after' },
@@ -514,7 +574,7 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   );
   const prevMinutes = prevStat?.totalFocusMinutes ?? 0;
 
-  const streakData = await syncStats(req.user._id, updated.dateStr, tz);
+  const streak = await syncStats(req.user, updated.dateStr, tz, updated);
 
   // Goal-achieved push — fires once when the session that crosses the daily goal completes.
   if (
@@ -544,16 +604,34 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   invalidateSuggestion(req.user._id);
   await onPlannedSessionEnded(updated, req.log);
 
+  // Milestones. The session has already ended, so a failure here is logged
+  // and the reply goes out without them (a 5xx would make the app retry /end
+  // into a 400). The next session end picks up anything missed.
+  let milestonesEarned = [];
+  try {
+    milestonesEarned = await checkMilestonesAfterSessionEnd(req.user, updated);
+  } catch (err) {
+    req.log?.error({ err, sessionId: String(updated._id) }, '[milestones] check failed');
+  }
+
   res.json({
     session: Session.toFrontendRecord(updated, tz),
-    streak:  streakData.streak,
+    // Current streak (number, kept for older app builds), the full Focus
+    // Streak (unit, longest, freezes, unseen freeze uses…), and whether this
+    // session extended it.
+    streak:          streak.status.current,
+    focusStreak:     streak.status,
+    streakExtended:  streak.extended,
+    // Milestones this session earned: [{ key, title, earnedAt }]. Ones
+    // unlocked from past history are never listed here.
+    milestonesEarned,
     // Total of both kinds (unchanged), plus the split.
     distractionCount,
     blockedAppAttempts:   counts.appBlocked,
     detectedDistractions: counts.detected,
     nfcVerified: endTagUid === null ? null : endTagOk,
-    // Hard only: the attempt count the server used (null for other modes).
-    hardAttempts: isHard ? hardAttemptInfo(hardAttempts) : null,
+    // Hard, from an older build that logs its attempts: the count. Else null.
+    hardAttempts: hardAttempts ? hardAttemptInfo(hardAttempts) : null,
   });
 }));
 
@@ -575,6 +653,11 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
   // with the stored score.
   if (session.status !== 'ACTIVE')
     return res.status(409).json({ message: `Session is already ${session.status}` });
+
+  // Medium's blocked attempts stay on the phone (docs/gamification.md §2). Older
+  // builds still send them: never store them, but answer OK so they don't retry.
+  if (session.focusMode === FOCUS_MODE.MEDIUM && event === FOCUS_EVENT.APP_BLOCKED)
+    return res.json({ ignored: true });
 
   // Client-logged BREAK_* events are for Pomodoro only. Custom Breaks are
   // recorded by the server via /breaks/start and /breaks/end.
@@ -601,7 +684,8 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
     metadata,
   });
 
-  // Hard: each APP_BLOCKED is an attempt (one per tap on the shield's button).
+  // Hard, older builds only (current ones count on the phone): each
+  // APP_BLOCKED is an attempt (one per tap on the shield's button).
   // The reply carries the count so far; at the limit the app ends the session
   // and /end gives the strike (the apps stay blocked until the planned end).
   if (session.focusMode === FOCUS_MODE.HARD && event === FOCUS_EVENT.APP_BLOCKED) {
@@ -776,12 +860,14 @@ router.delete('/', asyncHandler(async (req, res) => {
   const tz = resolveTimezone(req.user);
   const days = [...new Set(sessions.map(s => s.dateStr).filter(Boolean))];
   for (const day of days) await Statistics.rebuildForDay(userId, day, tz);
-  const { current, longest } = await Statistics.computeStreak(userId, tz);
-  await Statistics.setStreak(userId, userTodayStr(tz), current, longest);
+  const status = await getStreakStatus(req.user);
+  await Statistics.setStreak(userId, userTodayStr(tz), status.current, status.longest);
 
   invalidateSuggestion(userId);
 
-  res.json({ deleted: sessions.length, streak: current, longestStreak: longest });
+  res.json({
+    deleted: sessions.length, streak: status.current, longestStreak: status.longest, focusStreak: status,
+  });
 }));
 
 // ─── DELETE /api/sessions/:id ─────────────────────────────────────────────────
@@ -793,11 +879,11 @@ router.delete('/:id', asyncHandler(async (req, res) => {
 
   await FocusLog.deleteMany({ sessionId: session._id });
   const tz = resolveTimezone(req.user);
-  await syncStats(req.user._id, session.dateStr, tz);
+  const { status } = await syncStats(req.user, session.dateStr, tz);
 
   invalidateSuggestion(req.user._id);
 
-  res.json({ deleted: true });
+  res.json({ deleted: true, focusStreak: status });
 }));
 
 export default router;

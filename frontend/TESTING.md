@@ -37,6 +37,22 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Log out → returns to Login; protected screens are no longer reachable.
 
 ## 2. Session loop (`CreateSessionScreen`, `ActiveSessionScreen`, `SessionCompleteScreen`)
+**New Session** (automated: `utils/sessionSetup.test.ts` covers the duration steps, breaks summary and category choice)
+- [ ] The main screen shows the subject pills, the ring, three rows and Start. Without the warning card it fits a normal
+      iPhone without scrolling. On a small phone or with large text it scrolls and Start stays visible.
+- [ ] No categories yet: the category step opens first. Creating one goes to New Session.
+- [ ] Start a session, then open New Session again: the same category is selected.
+- [ ] Type a name, then tap another subject: the name stays.
+- [ ] "+" opens the category step; back returns to New Session. Deleting the selected category selects another.
+- [ ] Start from a planner block and from a Dashboard suggestion: the banner, category, name and length are pre-filled.
+- [ ] − / + go to the previous or next multiple of 5 and stop at 5 min and 8 h 55. The ring is full from 60 min.
+- [ ] Tap the ring: the Time sheet opens with the wheels on the current duration, every time it's opened.
+- [ ] Drag a wheel down slowly and fast: the sheet doesn't move or close. Dragging the title down still closes it.
+- [ ] Done saves the time and is disabled at 0 min. Closing the sheet another way keeps the old time.
+- [ ] Other sheets (Settings, Planner, Subjects) still scroll and close with a swipe down.
+- [ ] Session defaults with Pomodoro on: New Session opens on Pomodoro, except when a length is pre-filled.
+
+**Session**
 - [ ] Create a session in each timer mode: **Countdown** and **Pomodoro**.
 - [ ] Blocked-app / distraction events register during the session.
 - [ ] NFC tag scan verifies presence (where a tag is registered).
@@ -46,10 +62,11 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Pomodoro completion shows the higher score (the +8 bonus is visible vs an equivalent countdown).
 
 ## 3. Dashboard & streaks (`DashboardScreen`)
-- [ ] Completing a session today shows/increments the streak.
+- [ ] Completing a session of 15 minutes or more today shows/increments the streak.
 - [ ] **Grace period:** on a day where you haven't started a session yet, the streak from previous days
       still shows (it is NOT reset to 0 just because today is idle so far).
-- [ ] After a fully skipped day, the next completed session resets the current streak to 1.
+- [ ] After a fully skipped day with no freeze, the next qualifying session resets the current streak to 1.
+      (With a freeze, see section 13.)
 - [ ] Longest streak never decreases.
 
 ## 4. Analytics (`AnalyticsScreen`)
@@ -86,7 +103,14 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 **Setup:** until the backend supports breaks, add `EXPO_PUBLIC_MOCK_BREAKS=1` to `frontend/.env` and
 restart with `npx expo start --dev-client -c`. Metro should log `[mock-breaks] Custom Breaks mock is ON`.
 Use short sessions to keep runs quick (e.g. 10 min, a planned break after 1 min that lasts 1 min).
-On **Create Session**, Pomodoro must be **off** for the *Breaks* section to appear.
+On **New Session**, open **Breaks** and choose **My own**.
+
+**Breaks sheet**
+- [ ] "Add a break" shows the two steppers only when tapped. The On-demand steppers show only with the switch on,
+      starting at 2 breaks and 10 min.
+- [ ] The Breaks row reads "None", "Pomodoro, 25 / 5", "1 planned", "When I ask" or "1 planned, when I ask".
+- [ ] Set up breaks, switch to Pomodoro or None, then back to My own: the breaks are still there.
+- [ ] Shorten the session below a planned break: the row reads "Check your breaks" and Start explains the problem.
 
 **Planned break**
 - [ ] Add one planned break (after 1 min, 1 min long) and start. After 1 min of focus the break starts
@@ -100,7 +124,7 @@ On **Create Session**, Pomodoro must be **off** for the *Breaks* section to appe
 - [ ] History shows the session with "· 1 break" on its row.
 
 **On-demand breaks**
-- [ ] Set *Max breaks* = 3 and *Max total* = 10 min. During focus, **Take a break** appears next to Pause.
+- [ ] Turn **On-demand breaks** on and set *Max breaks* = 3 and *Max total* = 10 min. During focus, **Take a break** appears next to Pause.
 - [ ] Tap it: the sheet offers 5 / 10 / 15 min + Custom, with 15 disabled (longer than the 10 min left).
       Take 5 min → the break starts only after the server confirms.
 - [ ] Tap **End break** after about 1 min, open the sheet again: it says 9 min left (only the minute
@@ -139,7 +163,8 @@ On **Create Session**, Pomodoro must be **off** for the *Breaks* section to appe
 - [ ] A resumed session keeps its real length (not 45 min).
 
 **Pomodoro unchanged**
-- [ ] Pomodoro on: no Breaks section on Create Session, no "Take a break" button.
+- [ ] Breaks set to Pomodoro: the ring shows the total focus time, − / + change the rounds (1–4) and tapping the ring
+      opens the Breaks sheet. The session has no "Take a break" button.
 - [ ] Focus/break rounds, app blocking (unblocked in Pomodoro breaks), notifications and Live Activity
       behave as before.
 - [ ] Summary shows the usual four cards with **Duration**; History rows have no "· breaks".
@@ -161,7 +186,7 @@ Manually, check the real screen:
 - [ ] **Backend down / airplane mode:** no warning and no error alert; Start still works.
 - [ ] **Elevated risk** (an account where long sessions were often abandoned): a dark card appears above
       Start with the suggestion (e.g. "Try 25 minutes?"), the measured figure, and any confidence note.
-- [ ] **Use N min** sets the duration to that value and hides the card. **Use Pomodoro** turns Pomodoro on.
+- [ ] **Use N min** sets the duration to that value and hides the card. **Use Pomodoro** sets Breaks to Pomodoro.
 - [ ] **Keep my plan** / ✕ hides the card for the rest of this visit to the screen.
 - [ ] Start is never disabled or delayed by the warning, with or without NFC.
 - [ ] After starting, `GET` the prediction in Mongo (`focusriskpredictions`): its `sessionId` is the new session.
@@ -201,7 +226,8 @@ native module `anchor-app-presence`. Allow notifications to see the Strict warni
 or run locally): an older backend ignores the mode, so Strict never gets a strike there.
 
 **Picking a mode**
-- [ ] New Session shows Easy / Medium / Strict. Hard isn't shown.
+- [ ] The Focus mode row opens a sheet with Easy / Medium / Strict, each with its description. Hard shows only with a
+      registered tag, on a phone with NFC and a build with the shield extensions.
 - [ ] Fresh install, no blocked apps set up: New Session opens on Easy.
 - [ ] Fresh install, with Screen Time access and blocked apps already chosen: New Session opens on Medium.
 - [ ] Pick Strict, close New Session, open it again: it opens on Strict.
@@ -209,7 +235,9 @@ or run locally): an older backend ignores the mode, so Strict never gets a strik
 - [ ] Medium with access but no apps chosen: Start shows "Choose apps to block"; "Choose apps" opens the picker. The session doesn't start.
 - [ ] Same two checks with "Start with NFC": the alert shows before the NFC scan.
 - [ ] Medium with access and apps chosen: starts normally. Easy and Strict start without any Screen Time setup.
-- [ ] The Screen Time card and "Unlock blocked apps during breaks" show only for Medium.
+- [ ] Tap "Blocked apps": the picker opens with its categories. Swipe it away or cancel, then tap again: it opens every time.
+- [ ] "Blocked apps" (Focus mode sheet) and "Unlock apps during breaks" (Breaks sheet, My own) show only for Medium and Hard.
+- [ ] Tap "Blocked apps": the sheet closes, then the Screen Time picker opens. The row shows the new selection afterwards.
 
 **Shield** (Screen Time access and at least one app selected)
 - [ ] Medium, Countdown and Pomodoro: selected apps are shielded during focus. Top label "MEDIUM MODE", status "Locked".
@@ -293,6 +321,118 @@ Read the result in the test screen after each case. Note anything that isn't the
 - [ ] Deploy the backend before the app build: the new app against the old backend still works, but Strict never strikes.
 - [ ] Medium: after any end (Stop, strike in another session, kill and relaunch), no app stays shielded.
 
+## 13. Gamification: Focus Streak, Milestones, Profile (`docs/gamification.md`)
+
+The server decides all of these; the app only shows them. Several checks need past days. The server
+uses its own clock and refuses backdated sessions, so neither changing the phone's date nor sending an
+old `startedAt` works. On a test backend, insert finished sessions for past days straight into the
+`sessions` collection (`status: 'COMPLETED'`, `dateStr`, `actualDurationSec`, `startedAt`, `endedAt`; see
+`seed` in `backend/test/milestones.test.js`). Check each number against `GET /api/streak`.
+Days before `STREAK_RELEASE_DATE` (`backend/constants/streak.js`) use the old rule: any completed
+session counts, and there are no freezes.
+
+**What counts as a focus day**
+- [ ] A completed 15-minute Countdown makes today a focus day. The summary says "Day N. Streak extended."
+- [ ] A completed 10-minute session counts in History, but the streak doesn't change and there is no "extended" line.
+- [ ] A second qualifying session on the same day: the streak doesn't change and there is no "extended" line.
+- [ ] Ending a 30-minute session early at 20 minutes: no streak change, no "extended" line.
+- [ ] Easy and Medium: Stop at 20 of 30 minutes. History shows it as ended early (no score), not completed.
+- [ ] Strict or Hard strike: "This session doesn't count toward your streak." The streak doesn't change.
+- [ ] Easy, Medium, Strict and Hard sessions that complete each count.
+- [ ] Pomodoro: 3 × 5 min focus (15 min focus in total) counts; 2 × 5 min doesn't. Breaks never count.
+- [ ] Custom Breaks: 15 min focus plus a 10 min break counts; 10 min focus plus a 10 min break doesn't.
+- [ ] A Study Planner session and a Routine session that complete both count.
+- [ ] **Past midnight:** start a 20-minute session at 23:50 and finish it after midnight. Before it ends, the streak
+      doesn't drop. After it ends, yesterday counts and today is still open.
+
+**Freezes (Daily)**
+- [ ] After 7 focus days in a row from the release day on, the Dashboard shows 1 freeze (snowflake), and the Profile shows "1 of 2 freezes".
+- [ ] After 14 days, 2 freezes. After 21, still 2.
+- [ ] Miss one day with a freeze: the next time the app opens, the Dashboard shows "A freeze kept your N-day streak alive."
+      The streak hasn't grown. Freezes went down by 1.
+- [ ] Leave the Dashboard and come back, then kill and relaunch the app: the note doesn't show again.
+- [ ] Miss more days than you have freezes: the streak is 0, freezes are 0, no freeze note, and the Profile's best streak is unchanged.
+- [ ] Streak-at-risk push (Notifications on, reminder hour + 1): sent with no focus day today and no freeze, not sent with a freeze.
+
+**Goal modes (Settings → Streak goal)**
+- [ ] The sheet shows what the streak will become and on which Saturday. Save is disabled for the current goal.
+- [ ] Choose Weekly · 3. The row reads "Weekly · 3 days from <Saturday>". The Dashboard still shows days until that Saturday.
+- [ ] Before Saturday, choose Weekly · 4: the waiting change is replaced. Choose Daily: "Keeps your current goal", and the change is cancelled.
+- [ ] After the Saturday: the streak is in weeks on the Dashboard, the summary ("Week N. Streak extended." when the target is reached), the Profile and Analytics.
+- [ ] In Weekly mode, the freezes still show on the Dashboard and the Profile ("Freezes are kept…"), and a missed day doesn't use one.
+- [ ] Weekly streak-at-risk push: sent only when every day left this week is needed to reach the target.
+- [ ] Calendars (History, Planner) start the week on Saturday.
+
+**Offline and deleting**
+- [ ] Airplane mode mid-session, finish it: the summary shows the last streak the server sent, with no "extended" line. Back online
+      and foregrounded: the streak updates, and the Profile shows any milestone the session earned.
+- [ ] Airplane mode **before** tapping Start (Countdown, no break plan): the session runs, but it is **not saved** and never counts.
+      This is a known gap (see the review notes); note the result.
+- [ ] Delete a completed session from the middle of the streak in History: the streak is recounted (it may drop, or use a freeze). Longest streak stays.
+- [ ] Kill the app mid-session and relaunch after the planned end: the "finished while closed" summary shows the streak line and milestones.
+
+**Time zones**
+- [ ] Change the phone's time zone east (e.g. London → Tokyo), relaunch: Settings' timezone follows, and today's boundary moves with it at once.
+- [ ] A session at 23:30 local counts for that day, not the next.
+- [ ] After midnight, with yesterday missed, set the phone to a zone where it is still yesterday (Settings → General →
+      Date & Time), with or without relaunching Anchor, and complete a session: it counts for **today**, not yesterday.
+- [ ] Move the phone's zone west after a session in the old zone: for 24 hours sessions are dated by the old zone's
+      day; after that, by the new zone's.
+- [ ] A new account in the Americas: the first evening session counts for that local day (not the next UTC day).
+
+**Milestones and Profile**
+- [ ] Drawer → tap the name: the Profile opens (avatar, name, email, member since). Change password, sign out and delete account are only in Settings.
+- [ ] Sessions and Total focus count completed sessions only; they match `GET /api/user/stats`, including accounts with more than 100 sessions.
+- [ ] Best streak and the streak card match `GET /api/streak` (`longest`, `current`, `freezes`).
+- [ ] An account with old history: the first Profile visit shows past milestones as earned, and no session summary announces them.
+- [ ] First completed session of 15 minutes or more: the summary shows "Milestone: First Drop". No popup or animation.
+      A completed 10-minute session earns nothing.
+- [ ] Start a session by tapping your registered NFC tag and complete 15 minutes or more: "Milestone: Hands-On". A session with no tag doesn't earn it.
+- [ ] Unbroken Chain: 10 completed sessions of 15+ minutes in a row. A completed shorter one doesn't count or break the chain; an early end restarts it.
+- [ ] Weekly with a goal of 5+ days: Steady Week after the first week met, Moored after 5. With a goal of 1–4 days, the
+      Profile shows them locked ("…with a goal of 5+ focus days a week"), however many weeks are met.
+- [ ] A 90-minute session completed: "Milestone: Deep Dive". Ended early at 89 minutes: no milestone.
+- [ ] Locked milestones are dimmed, with their requirement and progress ("6.5 of 10 hours"). Holding the Line and Iron Grip say "Not counted yet" where shield taps can't be counted.
+- [ ] Delete the sessions that earned a milestone: it stays earned.
+- [ ] Two sessions finished while Anchor was closed, both earning milestones: the one summary lists both sets, each once.
+- [ ] VoiceOver reads each milestone row and the freeze count.
+
+**Temptations Resisted** (iPhone; the app names need a new EAS build)
+- [ ] Medium: open a blocked app 3 times (more than 5 s apart, tapping OK each time) and finish the session: "You reached for blocked apps 3 times and stayed anchored."
+- [ ] Tapping OK, reopening the app and tapping again within 5 seconds counts once. Two different apps count separately.
+- [ ] No attempts: "Not a single reach. Fully anchored."
+- [ ] Easy, Strict, a session ended early and a strike show no line, and don't change the total.
+- [ ] Attempts during a Custom Break that keeps apps blocked don't count.
+- [ ] New build: the summary lists each app with its icon, name and count. An app blocked through a category may show the category. Websites show too.
+- [ ] Analytics shows the total and the past week's top 3 apps. The Profile shows the total, and progress on Holding the Line and Iron Grip ("3 of 50 temptations").
+- [ ] Kill Anchor mid-session, make attempts, relaunch after the end: the summary counts them, once.
+- [ ] Airplane mode at the end: the line shows, and reconnecting doesn't count the session again.
+- [ ] Another account on the same phone starts from its own total.
+- [ ] Hard still gives a strike on the 3rd attempt.
+- [ ] Hard strike with Anchor closed until after the planned end, and offline: the strike is still given.
+- [ ] Hard: a tap during a Custom Break that unlocks apps doesn't count; in one that keeps them blocked it does.
+- [ ] Medium and Hard with attempts: the session screen counts them, but the server gets no `POST /sessions/:id/log`, and History shows no blocked attempts.
+
+**Recall Cards** (needs a backend with `/api/recall`)
+- [ ] New Session shows Study / Other at the top, Study the first time and then the last choice. Not shown for a Study Planner block.
+- [ ] Complete a Study session: the summary asks "What's one thing you learned?". Other, ended early, a strike or an offline end: it doesn't.
+- [ ] The keyboard doesn't cover the input or Save. Return closes the keyboard. Skip hides the card.
+- [ ] Save a note: an AI question appears. Try "Use this question", "Edit question" and "Keep my note" on three sessions.
+- [ ] An Arabic note gets an Arabic question, shown right to left.
+- [ ] With no `GEMINI_API_KEY`: the question is "What did you learn in … on …?" and can still be edited.
+- [ ] Airplane mode, then Save: an error shows, the note is kept, and saving works once back online.
+- [ ] The next day, start a Study session: the warm-up shows the card before the NFC scan. An Other session or an AI suggestion shows none.
+- [ ] Got it: due again 3 days after it was created. Forgot: due again tomorrow. Skip: still due.
+- [ ] With 5 cards due, the warm-up shows 3. The back arrow returns to New Session with the setup kept.
+- [ ] Airplane mode in the warm-up: "Couldn't save your answer". Retrying online counts once; skipping starts the session.
+- [ ] Analytics shows Study and Other time, and the Recall Cards card with accuracy by week. The Profile shows the same totals.
+- [ ] Against an older backend: no note, no warm-up, no stats card, and sessions start and end as before.
+
+**Compatibility** (before release)
+- [ ] An older App Store build against the new backend: sessions start and end, the Dashboard and summary show a streak, Settings saves, and nothing errors.
+- [ ] Each Focus Mode, Pomodoro, Custom Breaks, a Planner session and the Live Activity (Lock Screen, Dynamic Island, Watch) work as in sections 9, 11 and 12.
+- [ ] Sign out and in as another account: the Dashboard never shows the previous account's streak.
+
 ---
 
 ## Results
@@ -310,5 +450,7 @@ Read the result in the test screen after each case. Note anything that isn't the
 | 9. Custom Breaks        |          |        |       |              |       |
 | 10. Focus-Risk warning  |          |        |       |              |       |
 | 11. Live Activity/Watch |          |        |       |              |       |
+| 12. Focus Modes         |          |        |       |              |       |
+| 13. Gamification        |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________

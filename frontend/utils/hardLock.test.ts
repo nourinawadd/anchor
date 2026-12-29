@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hardLockPlan, sendAttempts, strikeLockEnd } from './hardLock.ts';
+import { hardAttempts, hardLockPlan, strikeLockEnd } from './hardLock.ts';
 
 const NOW = 1_000_000_000;
 const min = (n: number) => NOW + n * 60_000;
@@ -45,38 +45,15 @@ test('the tag unblocks only the lock a strike left', () => {
   assert.equal(strikeLockEnd(null, 's1', NOW), null);
 });
 
-const retryable = (e: unknown) => (e as { status?: number }).status == null;
-const server = (count = 0) => {
-  const got: number[] = [];
-  return {
-    got,
-    post: async (t: number) => {
-      got.push(t); count += 1;
-      return { hardAttempts: { attempts: count, limitReached: count >= 3 } };
-    },
-  };
-};
-
-test('sends only the attempts not sent yet, and takes the limit from the server', async () => {
-  const s = server(1);
-  assert.deepEqual(await sendAttempts([1, 2], 1, s.post, retryable), { sent: 2, unsent: [], limitReached: false });
-  assert.deepEqual(s.got, [2]);
-  assert.deepEqual(await sendAttempts([1, 2, 3], 2, s.post, retryable), { sent: 3, unsent: [], limitReached: true });
-  // The server left one out (made during a break).
-  assert.equal((await sendAttempts([1, 2, 3], 0, server(-1).post, retryable)).limitReached, false);
+test('the 3rd attempt gives the strike, decided on the phone', () => {
+  assert.deepEqual(hardAttempts([]), { count: 0, limitReached: false });
+  assert.deepEqual(hardAttempts([1, 2]), { count: 2, limitReached: false });
+  assert.deepEqual(hardAttempts([1, 2, 3]), { count: 3, limitReached: true });
+  assert.equal(hardAttempts([1, 2, 3, 4]).limitReached, true);
 });
 
-test('offline: keeps the attempts, and the phone decides the limit', async () => {
-  const offline = async () => { throw new Error('network'); };
-  assert.deepEqual(await sendAttempts([1, 2], 0, offline, retryable), { sent: 0, unsent: [1, 2], limitReached: false });
-  assert.deepEqual(await sendAttempts([1, 2, 3], 1, offline, retryable), { sent: 1, unsent: [2, 3], limitReached: true });
-});
-
-test('all sent before the app was closed: still at the limit', async () => {
-  assert.equal((await sendAttempts([1, 2, 3], 3, server().post, retryable)).limitReached, true);
-});
-
-test('an attempt the server refuses is not sent again', async () => {
-  const refuse = async () => { throw { status: 409 }; };
-  assert.deepEqual(await sendAttempts([1], 0, refuse, retryable), { sent: 1, unsent: [], limitReached: false });
+test('a tap during a break that unlocks apps does not count', () => {
+  const open: [number, number][] = [[min(5), min(10)]];
+  assert.deepEqual(hardAttempts([min(1), min(5), min(9)], open), { count: 1, limitReached: false });
+  assert.deepEqual(hardAttempts([min(1), min(2), min(6), min(10)], open), { count: 3, limitReached: true });
 });

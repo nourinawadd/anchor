@@ -15,7 +15,7 @@
 import { z } from 'zod';
 import Session, { actualSecOf, plannedSecOf } from '../../models/Session.js';
 import FocusLog from '../../models/FocusLog.js';
-import Statistics from '../../models/Statistics.js';
+import { getStreakStatusById } from '../streak/index.js';
 import { DISTRACTION_EVENTS, FOCUS_EVENT, eventAppKey } from '../../constants/focusEvents.js';
 import { breakWindows, isDuringBreak } from '../../utils/breaks.js';
 import { zodToJsonSchema } from '../../llm/schema.js';
@@ -182,11 +182,27 @@ const getHourlyAverages = {
 
 const getStreak = {
   name: 'getStreak',
-  description: 'The user\'s current and longest streak of consecutive local days with at least one completed session.',
+  description: 'The user\'s Focus Streak. mode DAILY: the streak counts focus days in a row (a focus day has '
+             + 'a completed session of 15+ minutes; a freeze can cover a missed day). mode WEEKLY: it counts '
+             + 'weeks (Saturday to Friday) in a row with at least weeklyTarget focus days. unit says days or weeks. '
+             + 'Also: longest streak in each unit, freezes held, this week\'s focus days, and a mode change '
+             + 'waiting to start, if any.',
   args: z.object({}).strict(),
   async run({ userId, tz }) {
-    const { current, longest } = await Statistics.computeStreak(userId, tz);
-    return { currentStreakDays: current, longestStreakDays: longest };
+    const s = await getStreakStatusById(userId, { tz });
+    return {
+      mode:               s.mode,
+      unit:               s.unit,
+      currentStreak:      s.current,
+      longestStreak:      s.longest,
+      longestStreakDays:  s.longestDays,
+      longestStreakWeeks: s.longestWeeks,
+      freezesHeld:        s.freezes,
+      weeklyTarget:       s.mode === 'WEEKLY' ? s.weeklyTarget : null,
+      todayIsFocusDay:    s.todayIsFocusDay,
+      focusDaysThisWeek:  s.week.focusDays,
+      pendingModeChange:  s.pendingChange,
+    };
   },
 };
 
@@ -230,7 +246,8 @@ const getDistractionStats = {
       sessionsWithDistractions: perSession.size,
       avgDistractionsPerSession: sessions.length ? round1(total / sessions.length) : null,
       topApps: Object.entries(apps).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([app, count]) => ({ app, count })),
-      note: 'Counts only events the app detected; zero can mean none were detected.',
+      note: 'Counts only events the app reported. Current app versions never report blocked app attempts: they '
+          + 'stay on the user\'s phone. Zero can mean none were reported, not that there were none.',
     };
   },
 };

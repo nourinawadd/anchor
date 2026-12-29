@@ -15,10 +15,16 @@ export function addDays(dateStr: string, n: number): string {
   return toDateStr(d);
 }
 
-/** Monday of the week containing dateStr. */
-export function mondayOf(dateStr: string): string {
+/**
+ * Weeks run Saturday to Friday, as the Focus Streak's weeks do
+ * (docs/gamification.md, "Weeks run Saturday to Friday"). 0 = Sunday … 6 = Saturday.
+ */
+export const WEEK_START_DAY = 6;
+
+/** First day (Saturday) of the week containing dateStr. */
+export function weekStartOf(dateStr: string): string {
   const dow = parseDay(dateStr).getDay();
-  return addDays(dateStr, -((dow + 6) % 7));
+  return addDays(dateStr, -((dow - WEEK_START_DAY + 7) % 7));
 }
 
 export const daysBetween = (from: string, to: string) =>

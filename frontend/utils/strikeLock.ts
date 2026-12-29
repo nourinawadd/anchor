@@ -28,7 +28,7 @@ let scanning = false;
 
 /**
  * Scan a tag and, if it's one of the user's, unblock the apps. The strike
- * stays. The attempts are left alone too: they may still have to be sent.
+ * stays.
  */
 export async function unlockStrikeWithTag(userTagUids: string[]): Promise<boolean> {
   if (scanning) return false;

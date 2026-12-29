@@ -17,6 +17,7 @@ import {
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { isPadDevice, useResponsive } from '../utils/responsive';
+import { clearTemptations } from '../utils/temptationStore';
 import { apiFetch } from '../api/client';
 import { updateAndSync } from '../utils/userSettings';
 import {
@@ -26,13 +27,17 @@ import {
 import { hLight } from '../utils/haptics';
 import { GlassButton } from '../components/Glass';
 import { isHideSessionNamesEnabled, setHideSessionNamesEnabled } from '../utils/liveActivityPrivacy';
+import {
+  WEEKLY_TARGETS, streakGoalLabel, streakText, type StreakMode, type StreakPreview,
+} from '../utils/streak';
+import { dayMonth, longDay } from '../utils/dates';
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90];
 
 /** 120 → "2h", 90 → "1.5h". */
 const fmtGoal = (min: number) => `${Math.round((min / 60) * 10) / 10}h`;
 
-type Sheet = 'daily' | 'weekly' | 'session' | null;
+type Sheet = 'daily' | 'weekly' | 'session' | 'streak' | null;
 
 export default function SettingsScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
@@ -124,6 +129,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     setDeleting(true);
     try {
       await apiFetch('/user/me', token, { method: 'DELETE' });
+      await clearTemptations(token);
       setDeleteModal(false);
       nav.signOut();
     } catch (e: any) {
@@ -175,6 +181,11 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   const tagCount = nav.userTags.length;
   const notifyOn = Object.values(user.notify).filter(Boolean).length;
   const googleConnected = googleCount > 0;
+  // Streak goal: the rule in effect, or the change waiting for Saturday.
+  const pendingGoal = nav.streak?.pendingChange ?? null;
+  const streakGoal  = pendingGoal
+    ? `${streakGoalLabel(pendingGoal.mode, pendingGoal.weeklyTarget)} from ${dayMonth(pendingGoal.startsOn)}`
+    : streakGoalLabel(nav.streak?.mode ?? user.streakMode, nav.streak?.weeklyTarget ?? user.weeklyTarget);
 
   return (
     <View style={s.root}>
@@ -208,6 +219,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
           <SettingsRow label="Daily goal"  value={fmtGoal(user.dailyGoalMinutes)}  onPress={() => setSheet('daily')} />
           <SettingsRow label="Weekly goal" value={fmtGoal(user.weeklyGoalMinutes)} onPress={() => setSheet('weekly')} />
           <SettingsRow label="Session defaults" value={sessionDefaults} onPress={() => setSheet('session')} />
+          <SettingsRow label="Streak goal" value={streakGoal} onPress={() => setSheet('streak')} />
         </SettingsSection>
 
         {/* Study: what the AI remembers about how the student studies */}
@@ -345,6 +357,8 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
         <Text style={s.sheetNote}>Pomodoro: 25 min focus / 5 min break.</Text>
       </BottomSheet>
 
+      <StreakGoalSheet nav={nav} visible={sheet === 'streak'} onClose={() => setSheet(null)} />
+
       {isCalendarSupported() && (
         <BottomSheet visible={connectOpen} onClose={() => setConnectOpen(false)} title="Connect Google Calendar">
           <SheetSubtitle>
@@ -417,6 +431,102 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   );
 }
 
+// ─── Streak goal sheet (docs/gamification.md §1, "Goal modes") ──────────────
+// Daily or Weekly (with focus days per week), what the streak will become,
+// and that the change starts on Saturday. The server previews and decides.
+function StreakGoalSheet({ nav, visible, onClose }: { nav: NavProps; visible: boolean; onClose: () => void }) {
+  const { user, token } = nav;
+  const [mode,    setMode]    = useState<StreakMode>(user.streakMode);
+  const [target,  setTarget]  = useState(user.weeklyTarget);
+  const [preview, setPreview] = useState<StreakPreview | null>(null);
+  const [failed,  setFailed]  = useState(false);
+  const [saving,  setSaving]  = useState(false);
+
+  // Each time it opens, start from the user's latest choice.
+  useEffect(() => {
+    if (!visible) return;
+    setMode(user.streakMode);
+    setTarget(user.weeklyTarget);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible || !token) return;
+    let live = true;
+    setPreview(null);
+    setFailed(false);
+    apiFetch<StreakPreview>(`/streak/preview?mode=${mode}&weeklyTarget=${target}`, token)
+      .then(p => { if (live) setPreview(p); })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [visible, token, mode, target]);
+
+  const save = async () => {
+    if (!token || saving) return;
+    setSaving(true);
+    try {
+      await apiFetch('/user/settings', token, {
+        method: 'PATCH',
+        body: JSON.stringify({ streakMode: mode, weeklyTarget: target }),
+      });
+      nav.updateUser({ streakMode: mode, weeklyTarget: target });
+      nav.refreshStreak();
+      onClose();
+    } catch (e: any) {
+      Alert.alert("Couldn't change your streak goal", e?.message || 'Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // What the streak becomes, in one line.
+  let outcome: string;
+  if (failed) outcome = "Can't show what your streak will become while offline.";
+  else if (!preview) outcome = '';
+  else if (preview.change === 'NONE' && !preview.startsOn) outcome = 'This is your current goal.';
+  else if (preview.change === 'NONE') outcome = `Already set to start on ${longDay(preview.startsOn!)}.`;
+  else if (preview.change === 'CANCELLED') outcome = `Keeps your current goal. Your streak stays at ${streakText(preview.current, preview.unit)}.`;
+  else outcome = `On ${longDay(preview.startsOn!)}, your streak becomes ${streakText(preview.current, preview.unit)} if you keep going until then.`;
+
+  const canSave = !!preview && preview.change !== 'NONE' && !saving;
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose} title="Streak goal">
+      <SheetSubtitle>
+        Daily counts days in a row with a focus session of 15 minutes or more. Weekly counts weeks in a row where you reach your number of focus days.
+      </SheetSubtitle>
+      <ChipRow<StreakMode>
+        options={['DAILY', 'WEEKLY']}
+        active={mode}
+        onSelect={setMode}
+        labelOf={v => (v === 'DAILY' ? 'Daily' : 'Weekly')}
+      />
+      {mode === 'WEEKLY' && (
+        <>
+          <SheetFieldLabel>FOCUS DAYS PER WEEK</SheetFieldLabel>
+          <ChipRow options={WEEKLY_TARGETS} active={target} onSelect={setTarget} />
+        </>
+      )}
+      <Card flat padding={ui.space.xxl} style={s.sheetCard}>
+        {preview || failed
+          ? <Text style={s.streakOutcome}>{outcome}</Text>
+          : <ActivityIndicator size="small" color={C.textMuted} />}
+      </Card>
+      <GlassButton
+        style={[s.sheetBtn, !canSave && { opacity: 0.45 }]}
+        onPress={save}
+        disabled={!canSave}
+        activeOpacity={0.85}
+      >
+        {saving ? <ActivityIndicator color={C.onDark} size="small" /> : <Text style={s.sheetBtnTxt}>Save</Text>}
+      </GlassButton>
+      <Text style={s.sheetNote}>
+        A change starts on Saturday, when the next week begins, so it can't rescue a streak this week.
+      </Text>
+    </BottomSheet>
+  );
+}
+
 const C = ui.color;
 
 const s = StyleSheet.create({
@@ -454,6 +564,7 @@ const s = StyleSheet.create({
   sheetBtn:    { height: 52, borderRadius: ui.radius.lg, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
   sheetBtnTxt: { fontSize: 15, fontWeight: '700', color: C.onDark },
   sheetNote:   { fontSize: 12, color: C.textMuted, textAlign: 'center' },
+  streakOutcome: { fontSize: 15, color: C.ink, lineHeight: 21 },
 
   // Account deletion
   modalOverlay:    { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 32 },

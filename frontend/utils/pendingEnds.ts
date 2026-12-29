@@ -16,8 +16,6 @@ export type PendingEnd = {
   sessionId: string;
   /** The PATCH /sessions/:id/end body, exactly as it would have been sent. */
   body: Record<string, unknown>;
-  /** Blocked-app attempts (ISO times) the server must have before the end. */
-  attempts?: string[];
   queuedAtMs: number;
 };
 
@@ -37,9 +35,9 @@ export function isRetryable(err: unknown): boolean {
 }
 
 /** Keep an /end to send later. One per session: a later one replaces it. */
-export async function queueEnd(sessionId: string, body: Record<string, unknown>, attempts: string[] = []) {
+export async function queueEnd(sessionId: string, body: Record<string, unknown>) {
   const list = (await read()).filter(p => p.sessionId !== sessionId);
-  await write([...list, { sessionId, body, attempts, queuedAtMs: Date.now() }]);
+  await write([...list, { sessionId, body, queuedAtMs: Date.now() }]);
 }
 
 /** Ids of sessions whose end is still waiting to be sent. */
@@ -49,6 +47,15 @@ export async function pendingEndIds(): Promise<Set<string>> {
 
 let flushing: Promise<string[]> | null = null;
 
+/**
+ * Resolves once no flush is in flight. The streak is loaded after this, so it
+ * never reads a history that is still missing an offline end (a day could
+ * look missed and a freeze look used when it wasn't).
+ */
+export function whenFlushed(): Promise<void> {
+  return flushing ? flushing.then(() => {}, () => {}) : Promise.resolve();
+}
+
 /** Send every queued end. Returns the ids the server has now answered for. */
 export function flushPendingEnds(token: string): Promise<string[]> {
   if (flushing) return flushing;
@@ -56,14 +63,6 @@ export function flushPendingEnds(token: string): Promise<string[]> {
     const done: string[] = [];
     for (const p of await read()) {
       try {
-        // Attempts first: in Hard they decide the strike. The server ignores
-        // one it already has, so sending them again is safe.
-        for (const timestamp of p.attempts ?? []) {
-          await apiFetch(`/sessions/${p.sessionId}/log`, token, {
-            method: 'POST',
-            body: JSON.stringify({ event: 'APP_BLOCKED', timestamp, metadata: { source: 'shield' } }),
-          });
-        }
         await apiFetch(`/sessions/${p.sessionId}/end`, token, { method: 'PATCH', body: JSON.stringify(p.body) });
         done.push(p.sessionId);
       } catch (e) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
@@ -8,7 +8,8 @@ import StrikeLockCard from '../components/StrikeLockCard';
 import SectionLabel from '../components/SectionLabel';
 import { colors, spacing, fontSize, radii, ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
-import { computeStreak, computeDailyProgress, toDateStr, fmtHHMM } from '../store/sessions';
+import { computeDailyProgress, toDateStr, fmtHHMM } from '../store/sessions';
+import { unitWord, freezeNote, lastFreezeUseDate } from '../utils/streak';
 import { hMedium, hLight } from '../utils/haptics';
 import { cachedFetch, peekCached } from '../api/client';
 import { getCalendar, peekCalendar, type CalendarFeed, type PlanBlock } from '../api/planner';
@@ -138,9 +139,31 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   // onStart }) with their own row style, before the sort below.
   rows.sort((a, b) => a.min - b.min);
 
+  // ── Focus Streak (docs/gamification.md §1) ──────────────────────────────────
+  // The last streak the server sent (kept on the device for offline use).
+  const focusStreak = nav.streak;
+  const streak      = focusStreak?.current ?? null;
+  const streakUnit  = focusStreak?.unit ?? 'days';
+  // Freezes are shown in both modes: in Weekly they're kept (not earned or
+  // used) and work again after switching back to Daily (docs/gamification.md).
+  const freezes     = focusStreak?.freezes ?? 0;
+
+  // "A freeze kept your 12-day streak alive.": shown once, on this visit, then
+  // the server is told it was seen so it isn't sent again. No popup.
+  const [freezeMsg, setFreezeMsg] = useState<string | null>(null);
+  const markedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const uses    = focusStreak?.freezeUsesUnseen;
+    const text    = freezeNote(uses);
+    const through = lastFreezeUseDate(uses);
+    if (!text || !through || markedRef.current === through) return;
+    markedRef.current = through;
+    setFreezeMsg(text);
+    nav.markFreezeNotesSeen(through);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusStreak]);
+
   // ── Live stats from shared session store ────────────────────────────────────
-  // The server's streak (same as SessionComplete); local count until it loads.
-  const streak    = nav.streak ?? computeStreak(sessions);
   const dailyPct  = computeDailyProgress(sessions, user.dailyGoalMinutes);
   const todayMins = sessions.filter(s => s.completed && s.dateStr === today).reduce((a, s) => a + s.duration, 0);
 
@@ -167,10 +190,24 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
         <SectionLabel noTopMargin style={styles.scoreLabelOverride}>Current Streak</SectionLabel>
         <View style={styles.streakRow}>
           <Text style={styles.scoreValue}>
-            {streak}<Text style={styles.scoreMax}> {streak === 1 ? 'day' : 'days'}</Text>
+            {streak ?? '—'}{streak !== null && <Text style={styles.scoreMax}> {unitWord(streak, streakUnit)}</Text>}
           </Text>
-          <Ionicons name="flame" size={34} color={colors.yellow} style={styles.streakFlame} />
+          <View style={styles.streakRight}>
+            {freezes > 0 && (
+              <View
+                style={styles.freezes}
+                accessible
+                accessibilityLabel={`${freezes} streak ${freezes === 1 ? 'freeze' : 'freezes'}`}
+              >
+                {Array.from({ length: freezes }, (_, i) => (
+                  <Ionicons key={i} name="snow-outline" size={15} color={colors.mutedLight} />
+                ))}
+              </View>
+            )}
+            <Ionicons name="flame" size={34} color={colors.yellow} style={styles.streakFlame} />
+          </View>
         </View>
+        {freezeMsg && <Text style={styles.freezeNote}>{freezeMsg}</Text>}
       </Card>
 
       {/* ── Daily Goal Progress ───────────────────────────────────────────── */}
@@ -260,6 +297,9 @@ const styles = StyleSheet.create({
   scoreMax:   { fontSize: fontSize.xl, color: '#C3CAD4', fontWeight: 'normal' },
   streakRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   streakFlame: { marginBottom: 4 },
+  streakRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  freezes:     { flexDirection: 'row', alignItems: 'center', gap: 3, opacity: 0.8 },
+  freezeNote:  { fontSize: fontSize.sm, color: colors.mutedLight, marginTop: spacing.sm },
 
   mb14: { marginBottom: 14 },
 

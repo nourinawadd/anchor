@@ -26,11 +26,11 @@ Backend: `backend/constants/focusModes.js` and `backend/routes/sessions.js`. Tes
 - Needs at least one **NFC tag registered** to the user, else the start is refused. The app hides Hard without a tag, without NFC, and on Android.
 - Apps stay blocked until the **planned end**.
 - Only the user's own **NFC tag** can end the session early. That early end is not a strike: like Medium, the session is `ABANDONED` with no score and no streak. There is no emergency end without the tag.
-- **An attempt** is one tap on the button of the blocked-app shield ("Attempt 2 of 3"). The app logs each one as `APP_BLOCKED`.
+- **An attempt** is one tap on the button of the blocked-app shield ("Attempt 2 of 3"). They are counted on the phone and never sent to the server (`gamification.md`, "Temptations Resisted").
 - The **3rd attempt** fails the session with a strike (`TOO_MANY_ATTEMPTS`). **The apps stay blocked until the planned end, or until the user scans their own NFC tag.** Without that, three taps would be a way out without the tag. The scan only unblocks the apps: the strike stays.
 - Attempts during a Custom Break that unlocks apps don't count. In a break that keeps apps blocked, they do. Pomodoro breaks always unlock apps.
 - Attempts below the limit cost nothing: they don't lower the score.
-- The attempt count comes from the app, so a modified app could hide attempts (accepted, the same limit as Strict's "left the app").
+- The phone counts the attempts and decides this strike, so a modified app could hide them (accepted, the same limit as Strict's "left the app").
 
 #### Hard lock (native)
 Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `frontend/targets`. They share state through the App Group `group.dev.gradproject.anchor`.
@@ -58,12 +58,12 @@ Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `
 ## Strikes
 - A session with a strike gets a **focus score of 0**.
 - It **doesn't count toward the streak**.
-- A strike **doesn't break the streak by itself**: the streak still only needs one completed session on each day, and today stays open until it ends.
+- A strike **doesn't break the streak by itself**: the streak only needs a focus day (one completed session of 15 minutes or more, see `gamification.md` §1), and today stays open until it ends.
 - A strike's score of 0 **never lowers an average**: daily focus score, the analytics average, AI insights, AI suggestions, the AI coach and Study Planner hour scores all use completed sessions only, and a strike session is never completed.
 
 ## Scoring (all sessions, with or without a mode)
 - Only **detected distractions** (`DISTRACTION`) lower the focus score: −4 each, at most −24.
-- **Blocked-app attempts** (`APP_BLOCKED`) no longer lower it, since the shield did its job. They are still counted.
+- **Blocked-app attempts** (`APP_BLOCKED`) no longer lower it, since the shield did its job. They are counted on the phone only (`gamification.md`, "Temptations Resisted").
 - Both are still recorded and reported. `/end` returns the total plus the split.
 - Events inside a Custom Break still don't count at all (see `custom-breaks.md`).
 
@@ -78,9 +78,9 @@ Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `
 - **The mode decides blocking:** `blockApps` is `true` for `MEDIUM` and `HARD`. A `blockApps` sent with a mode is ignored.
 
 ### End: `PATCH /api/sessions/:id/end`
-**The server decides strikes, not the app.** Only `STRICT` and `HARD` sessions can get one.
+**The server decides Strict's strikes; the phone decides Hard's** and reports it with `endReason`. Only `STRICT` and `HARD` sessions can get one.
 
-`endReason` is optional: `LEFT_APP`, `ENDED_EARLY` or `TOO_MANY_ATTEMPTS`. Only `LEFT_APP` is used, for Strict sessions; otherwise it is ignored (Strict defaults to `ENDED_EARLY`, and Hard counts attempts itself). Any other value is a 400.
+`endReason` is optional: `LEFT_APP`, `ENDED_EARLY` or `TOO_MANY_ATTEMPTS`. Strict uses `LEFT_APP`, and defaults to `ENDED_EARLY`. Hard uses `TOO_MANY_ATTEMPTS`. Any other combination is ignored. Any other value is a 400.
 
 | Strict session ends with | Result |
 |---|---|
@@ -93,22 +93,24 @@ Code: `frontend/modules/anchor-screen-time` (app side) and three extensions in `
 
 | Hard session ends with | Result |
 |---|---|
-| 3 or more attempts (any status, tag or not) | Strike, reason `TOO_MANY_ATTEMPTS`. |
+| `endReason: 'TOO_MANY_ATTEMPTS'` (any status, tag or not), or 3 attempts logged by an older app | Strike, reason `TOO_MANY_ATTEMPTS`. |
 | `status: 'COMPLETED'`, focus time within 60 s of planned | Completed, normal score. Attempts don't lower it. |
 | Anything earlier, with the user's own tag (`nfcTagUid`) | `ABANDONED`, no strike, score `null`. |
 | Anything earlier, without it (no tag, or one that isn't theirs) | **403** `{ code: 'HARD_NEEDS_TAG' }`. Nothing is saved; the session keeps running. |
 
-- Attempts are counted by the server from `APP_BLOCKED` logs (`FocusLog.countHardAttempts`).
+- `FocusLog.countHardAttempts` counts the `APP_BLOCKED` logs older app versions send. **Deploy this backend before releasing the app:** an older backend refuses a strike it has no logs for (403).
 - A refused end is still an answer, so the app's offline queue drops it (`utils/pendingEnds.ts`). The app must only send a Hard early end with a scanned tag.
 - A strike session is stored as **`ABANDONED`** (no new status), with `focusScore: 0`, `strike: true` and `strikeReason`.
 - Easy, Medium and no-mode sessions keep the usual rules: ABANDONED gets score `null` and no strike; COMPLETED gets the normal score.
 
-The `/end` response adds the distraction split:
+The `/end` response adds the distraction split (and, since the Focus Streak, `focusStreak` and `streakExtended`; see `gamification.md`):
 
 ```json
 {
   "session": { "...": "...", "focusMode": "STRICT", "strike": true, "strikeReason": "LEFT_APP", "focusScore": 0 },
   "streak": 3,
+  "focusStreak": { "current": 3, "unit": "days", "...": "..." },
+  "streakExtended": false,
   "distractionCount": 4,
   "blockedAppAttempts": 3,
   "detectedDistractions": 1,
@@ -117,10 +119,10 @@ The `/end` response adds the distraction split:
 }
 ```
 
-`distractionCount` is the total, unchanged in meaning. `nfcVerified` is `true` or `false` when a tag was sent (see `nfc.md`), else `null`. `hardAttempts` is set for Hard sessions only (below).
+`distractionCount` is the total, unchanged in meaning. `nfcVerified` is `true` or `false` when a tag was sent (see `nfc.md`), else `null`. `hardAttempts` is set only for a Hard session whose attempts were logged by an older app (below).
 
-### Attempts: `POST /api/sessions/:id/log`
-For a Hard session, the reply to an `APP_BLOCKED` log adds the count so far:
+### Attempts: `POST /api/sessions/:id/log` (older app versions)
+Current versions never send attempts. For a Medium session, an `APP_BLOCKED` is not stored: the reply is 200 `{ "ignored": true }`. For a Hard session, the reply to an `APP_BLOCKED` log adds the count so far:
 
 ```json
 { "...": "the log", "hardAttempts": { "attempts": 2, "maxAttempts": 3, "attemptsLeft": 1, "limitReached": false } }
@@ -128,7 +130,7 @@ For a Hard session, the reply to an `APP_BLOCKED` log adds the count so far:
 
 An `APP_BLOCKED` sent again with the same `timestamp` is the same attempt: it isn't counted twice (every mode).
 
-When `limitReached` is true, the app ends the session (`/end` gives the strike, no tag needed) and keeps the apps blocked until the planned end or a scan of the tag.
+When `limitReached` is true, that app ends the session (`/end` gives the strike, no tag needed) and keeps the apps blocked until the planned end or a scan of the tag.
 
 ### Session records
 Every session record (create, list, end, breaks) has:
@@ -138,7 +140,7 @@ Every session record (create, list, end, breaks) has:
 | `focusMode` | `'EASY' \| 'MEDIUM' \| 'STRICT' \| 'HARD' \| null` | `null` for sessions without a mode |
 | `strike` | boolean | `false` unless the server gave a strike |
 | `strikeReason` | `'LEFT_APP' \| 'ENDED_EARLY' \| 'TOO_MANY_ATTEMPTS' \| null` | Set only with a strike |
-| `blockedAttempts` | number or `null` | Counted at `/end`. `null` when not ended, nothing was blocked, or the session is older |
+| `blockedAttempts` | number or `null` | From attempts an older app logged. `null` when there are none, as with every current version |
 
 No migration is needed: older rows read as `focusMode: null, strike: false, strikeReason: null`.
 
@@ -148,11 +150,12 @@ The AI coach's `getSessionsByRange` tool returns the same three fields, so it do
 Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested by `utils/focusMode.test.ts` and `utils/presence.test.ts`), `utils/pendingEnds.ts` (offline ends), `screens/CreateSessionScreen.tsx`, `screens/ActiveSessionScreen.tsx`, `App.tsx` (`reconcileOrphans`) and the native module `modules/anchor-app-presence`. Manual checks: `frontend/TESTING.md` §12.
 
 ### Picking a mode
-- New Session has a **Focus Mode** row: Easy, Medium, Hard and Strict. Hard shows only with a registered tag, on a phone with NFC, in a build with the shield extensions (`hardAvailable`).
+- New Session has a **Focus mode** row with the current mode. It opens a sheet (`components/session/FocusModeSheet.tsx`) that lists Easy, Medium, Hard and Strict, each with its description. Hard shows only with a registered tag, on a phone with NFC, in a build with the shield extensions (`hardAvailable`).
 - The default is the last mode the user picked on this device (AsyncStorage `anchor.focusMode`). The first time, it's **Medium** when blocked apps are already set up (Screen Time access plus at least one app, category or site), otherwise **Easy**. Only a mode the user taps is saved (`initialFocusMode` in `utils/focusMode.ts`).
 - **Hard** also needs the server to start, and can't start while an earlier Hard strike still blocks the apps. The alert offers the tag scan that unblocks them.
 - **Medium and Hard need their setup:** Start (and Start with NFC) checks Screen Time access and that at least one app, category or site is selected. If either is missing, an alert explains it and opens the Screen Time setup instead of starting (`mediumStartIssue`). Where Screen Time doesn't exist (not iOS), Medium isn't held back.
-- The Screen Time card and "Unlock blocked apps during breaks" only show for Medium and Hard. Other modes send `unlockAppsDuringBreak: false`.
+- The sheet's **Blocked apps** row, which opens the Screen Time picker, and "Unlock apps during breaks" in the Breaks sheet (**My own** breaks) only show for Medium and Hard. Other modes send `unlockAppsDuringBreak: false`.
+- iOS won't present the Screen Time picker while a sheet is closing, so the app closes the sheet and opens the picker once the sheet reports it has closed.
 - The app sends `focusMode` and `blockApps` (true for Medium and Hard).
 
 ### During a session
@@ -176,11 +179,11 @@ Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested 
 - While a Hard strike still blocks the apps, the summary and the Dashboard show "Apps blocked until 3:45 PM" with an "Unblock with NFC tag" button (`components/StrikeLockCard.tsx`).
 
 ### Attempts
-Code: `utils/attemptSync.ts` and `sendAttempts` in `utils/hardLock.ts`.
-- The shield extension saves each tap. The app sends new ones as `APP_BLOCKED` with their times: when Anchor opens or comes back, and just before `/end`.
+Code: `utils/shieldAttempts.ts` and `hardAttempts` in `utils/hardLock.ts`.
+- The shield extension saves each tap. The app counts them when it opens or comes back, and just before `/end`. Nothing about them is sent.
 - At the limit the app ends the Hard session with the strike as soon as it's opened. The shield already says "Strike".
-- **Offline:** unsent attempts are kept with the queued end and sent before it, so a strike isn't lost.
-- **Anchor was closed past the end:** the next launch sends the attempts first, then ends the session.
+- **Offline:** the queued end carries the strike, so it isn't lost.
+- **Anchor was closed past the end:** the next launch counts the attempts, then ends the session, with the strike if there were 3.
 
 ### Strict
 - **Minimise** (the chevron) is hidden, except during a Pomodoro or Custom Break. If the user browsed Anchor during a break, the session screen comes back when focus resumes.

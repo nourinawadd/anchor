@@ -2,6 +2,7 @@ import express   from 'express';
 import Session, { actualSecOf } from '../models/Session.js';
 import Statistics from '../models/Statistics.js';
 import AIInsight  from '../models/AIInsight.js';
+import { getStreakStatus } from '../services/streak/index.js';
 import auth      from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import {
@@ -41,6 +42,10 @@ router.get('/summary', asyncHandler(async (req, res) => {
     const abandoned = sessions.filter(s => s.status === 'ABANDONED');
 
     const totalMins = sumMinutes(completed);
+    // Study vs other focus time. Sessions from older app builds have no type
+    // and count in neither, so the two can add up to less than the total.
+    const studyMins = sumMinutes(completed.filter(s => s.sessionType === 'STUDY'));
+    const otherMins = sumMinutes(completed.filter(s => s.sessionType === 'OTHER'));
     const compRate = sessions.length > 0
       ? Math.round((completed.length / sessions.length) * 100) : 0;
     const avgScore = completed.filter(s => s.focusScore !== null).length > 0
@@ -108,14 +113,15 @@ router.get('/summary', asyncHandler(async (req, res) => {
       });
     }
 
-    // Compute the streak live (with the until-midnight grace) rather than
-    // reading today's stored doc, which wouldn't exist on a still-idle day.
-    const { current: currentStreak, longest: longestStreak } =
-      await Statistics.computeStreak(req.user._id, tz);
+    // The Focus Streak, replayed live from the session history (today stays
+    // open until it ends), not read from a stored doc.
+    const focusStreak = await getStreakStatus(req.user);
 
     res.json({
       period,
       totalFocusMinutes: totalMins,
+      studyFocusMinutes: studyMins,
+      otherFocusMinutes: otherMins,
       sessionsCount:     sessions.length,
       completedCount:    completed.length,
       abandonedCount:    abandoned.length,
@@ -124,8 +130,10 @@ router.get('/summary', asyncHandler(async (req, res) => {
       bestHour,
       healthScore,
       healthBreakdown:   { consistency, completion, volume },
-      currentStreak,
-      longestStreak,
+      // Kept for older app builds; focusStreak has the unit, freezes, etc.
+      currentStreak:     focusStreak.current,
+      longestStreak:     focusStreak.longest,
+      focusStreak,
       barData,
     });
 }));

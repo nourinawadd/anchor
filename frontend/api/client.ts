@@ -175,6 +175,7 @@ async function realApiFetch<T = unknown>(
     const err: any = new Error(data.message ?? `Request failed (${res.status})`);
     err.status = res.status;
     err.code   = data.code;   // machine-readable error code (e.g. EMAIL_UNVERIFIED)
+    err.card   = data.card;   // the existing Recall Card (CARD_EXISTS)
     err.sessionCount  = data.sessionCount;
     err.sessionsNeeded = data.sessionsNeeded;
     throw err;

@@ -5,7 +5,7 @@
 // re-renders, no native module, so it runs in the existing dev client.
 //
 // The unit label ("hours" / "min") is pinned beside the centered row, exactly
-// like the Clock timer. Used for the session duration on CreateSessionScreen.
+// like the Clock timer. Used for the session duration in New Session's Time sheet.
 import React, { useRef, useEffect } from 'react';
 import {
   View, Text, Animated, ScrollView, StyleSheet,

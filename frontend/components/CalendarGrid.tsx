@@ -4,13 +4,14 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { ui } from '../constants/theme';
-import { firstOfMonth, lastOfMonth, addDays, parseDay, longDay, mondayOf } from '../utils/dates';
+import { firstOfMonth, lastOfMonth, addDays, parseDay, longDay, weekStartOf, WEEK_START_DAY } from '../utils/dates';
 
 export type DayMarks = { done?: boolean; due?: boolean; plan?: boolean };
 
-const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+// Sunday-first letters, rotated so the week starts on WEEK_START_DAY (Saturday).
+const WEEK_LETTERS = Array.from({ length: 7 }, (_, i) => 'SMTWTFS'[(WEEK_START_DAY + i) % 7]);
 
-/** M T W T F S S, Monday first, over 7 equal columns. */
+/** S S M T W T F, Saturday first (utils/dates WEEK_START_DAY), over 7 equal columns. */
 export function WeekdayHeader() {
   return (
     <View style={styles.weekHead}>
@@ -67,7 +68,7 @@ function DayCell({ day, today, marks, selected, outside, disabled, onPick }: Cel
 }
 
 type RowProps = {
-  days: string[];                       // 7 days, Monday first
+  days: string[];                       // 7 days, Saturday first
   today: string;
   selected?: string | null;
   minDate?: string;                     // days before this are disabled
@@ -110,7 +111,7 @@ type MonthGridProps = {
 export function MonthGrid({ year, month, today, selected, minDate, marks, onPick }: MonthGridProps) {
   const last  = lastOfMonth(year, month);
   const weeks: string[][] = [];
-  for (let start = mondayOf(firstOfMonth(year, month)); start <= last; start = addDays(start, 7)) {
+  for (let start = weekStartOf(firstOfMonth(year, month)); start <= last; start = addDays(start, 7)) {
     weeks.push(Array.from({ length: 7 }, (_, i) => addDays(start, i)));
   }
   return (

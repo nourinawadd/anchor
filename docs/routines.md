@@ -13,11 +13,11 @@ This page covers the backend: `backend/models/Routine.js`, `backend/models/Routi
 | Adherence stats | **Backend** (`GET /api/routines/stats`) |
 | Reminders at the scheduled time (Start / Snooze 10 min / Skip today) | **App**: local notifications scheduled from `GET /api/routines/occurrences`. There is no server cron for routines. |
 | Snooze | **App only** (re-schedules a local notification) |
-| Streak | Unchanged: a completed routine session is a normal completed session |
+| Streak | Unchanged: a completed routine session is a normal completed session (it counts under the usual Focus Streak rules, `gamification.md` §1) |
 
 ## Decisions
 
-- **No Study/Other session type.** Sessions use the user's categories, and routines do the same.
+- **Session type:** sessions have a Study/Other type (`Session.sessionType`, `gamification.md` §3) alongside their category. Routines keep only a category and store no type: a session started from a routine is saved with the type the app sends, or none.
 - **Blocked apps:** `blockApps` is a boolean. When true, the app applies the device's single Screen Time selection, as for any session. Per-routine app lists are out of scope.
 - **Done** only counts a COMPLETED session that was **started from the routine** (`Session.routineId`). A manual session in the same category does not count.
 - **"Weekdays"** is an app-side preset that selects Sun–Thu. The server only knows `DAILY`, `DAYS` and `INTERVAL`.

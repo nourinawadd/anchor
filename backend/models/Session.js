@@ -3,6 +3,9 @@ import { formatLocalHHMM } from '../utils/datetime.js';
 import { openBreak, allowanceRemaining, breakMs } from '../utils/breaks.js';
 import { ACCEPTED_FOCUS_MODES, STRIKE_REASONS } from '../constants/focusModes.js';
 
+// Session type (docs/gamification.md §3). Only STUDY sessions get Recall Cards.
+export const SESSION_TYPES = ['STUDY', 'OTHER'];
+
 // ── Custom Breaks (COUNTDOWN)  — see utils/breaks.js ──
 const PlannedBreakSchema = new mongoose.Schema({
   startAfter: { type: Number, required: true },   // focus MINUTES into the session
@@ -121,6 +124,12 @@ const SessionSchema = new mongoose.Schema({
   // is kept (utils/nfc.js). null = started without a tag, or with one that
   // isn't theirs (that start is logged as NFC_REJECTED).
   nfcTagUid: { type: String, default: null },
+  // Set at /end once Milestones shipped (services/milestones). Finished
+  // sessions without it are the past history the first milestone check
+  // unlocks quietly.
+  afterMilestonesRelease: { type: Boolean, default: false },
+  // STUDY or OTHER. null = started by an older app build that sends no type.
+  sessionType: { type: String, enum: [...SESSION_TYPES, null], default: null },
 }, {
   timestamps: true,
 });
@@ -207,6 +216,12 @@ SessionSchema.statics.toFrontendRecord = function (doc, tz = 'UTC') {
     strike:       Boolean(doc.strike),
     strikeReason: doc.strikeReason ?? null,
     blockedAttempts: doc.blockedAttempts ?? null,
+
+    // Started by tapping an NFC tag registered to this user.
+    startedWithTag: Boolean(doc.nfcTagUid),
+
+    // STUDY, OTHER, or null for sessions from older app builds.
+    sessionType: doc.sessionType ?? null,
   };
 };
 

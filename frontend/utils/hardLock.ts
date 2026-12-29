@@ -1,4 +1,4 @@
-// Hard mode: when the apps are blocked, and which attempts are still to send
+// Hard mode: when the apps are blocked, and when attempts give a strike
 // (docs/focus-modes.md, "Hard"). Pure, so it runs under `node --test`.
 
 export const HARD_MAX_ATTEMPTS = 3;
@@ -65,33 +65,16 @@ export function hardLockPlan(i: {
   return { endsAtMs: t, breaks: i.running ? breaks : [] };
 }
 
-export type AttemptReply = { hardAttempts?: { attempts: number; limitReached: boolean } | null };
-
 /**
- * Send the attempts the server doesn't have yet, oldest first. Stops at the
- * first one that can't be delivered; one the server refuses (the session is
- * over) is not sent again. `limitReached` is the server's answer when it gave
- * one, else the count on the phone.
+ * Hard's attempts so far, and whether they give the strike. The phone decides
+ * this: the attempts are never sent. `openBreaks` are the breaks that unlocked
+ * the apps, [from, until]: a tap in one doesn't count.
  */
-export async function sendAttempts(
-  timesMs: number[],
-  alreadySent: number,
-  post: (timeMs: number) => Promise<AttemptReply>,
-  isRetryable: (e: unknown) => boolean,
-): Promise<{ sent: number; unsent: number[]; limitReached: boolean }> {
-  let sent = Math.min(alreadySent, timesMs.length);
-  let last: AttemptReply | null = null;
-  while (sent < timesMs.length) {
-    try {
-      last = await post(timesMs[sent]);
-    } catch (e) {
-      if (isRetryable(e)) break;
-    }
-    sent += 1;
-  }
-  const unsent = timesMs.slice(sent);
-  const answer = unsent.length === 0 ? last?.hardAttempts : null;
-  return { sent, unsent, limitReached: answer ? answer.limitReached : timesMs.length >= HARD_MAX_ATTEMPTS };
+export function hardAttempts(
+  timesMs: number[], openBreaks: [number, number][] = [],
+): { count: number; limitReached: boolean } {
+  const count = timesMs.filter(t => !openBreaks.some(([from, until]) => t >= from && t < until)).length;
+  return { count, limitReached: count >= HARD_MAX_ATTEMPTS };
 }
 
 /**

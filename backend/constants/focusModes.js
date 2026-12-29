@@ -22,7 +22,7 @@ export const FOCUS_MODE = Object.freeze({
 /** Modes POST /api/sessions accepts. */
 export const ACCEPTED_FOCUS_MODES = Object.freeze([FOCUS_MODE.EASY, FOCUS_MODE.MEDIUM, FOCUS_MODE.STRICT, FOCUS_MODE.HARD]);
 
-/** Why a session got a strike. The app may send one; the server decides. */
+/** Why a session got a strike. The server decides, except TOO_MANY_ATTEMPTS: the phone counts those. */
 export const STRIKE_REASON = Object.freeze({
   LEFT_APP:          'LEFT_APP',            // Strict
   ENDED_EARLY:       'ENDED_EARLY',         // Strict

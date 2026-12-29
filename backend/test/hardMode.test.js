@@ -1,6 +1,6 @@
 // Hard mode (docs/focus-modes.md): needs a registered NFC tag, blocks apps,
-// counts attempts (APP_BLOCKED) toward a limit of 3, ends early only with the
-// user's own tag, and gives a TOO_MANY_ATTEMPTS strike at the limit.
+// ends early only with the user's own tag, and gives a TOO_MANY_ATTEMPTS strike
+// when the phone reports it, or at 3 APP_BLOCKED logs from an older build.
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
@@ -23,8 +23,11 @@ async function makeUser({ tag = 'HARD01' } = {}) {
 }
 
 const HOURS_AGO = 3;
-function create(u, body = {}) {
-  return request(app).post('/api/sessions').set(bearer(u.token)).send({
+function create(u, body = {}, { realClock = false } = {}) {
+  const req = request(app).post('/api/sessions').set(bearer(u.token));
+  // realClock: the server's real clock, not the startedAt (test/setup.js).
+  if (realClock) req.set('x-test-real-clock', '1');
+  return req.send({
     categoryId: u.categoryId, timerMode: 'COUNTDOWN', plannedDurationSec: 1500, timezone: 'UTC',
     startedAt: new Date(Date.now() - HOURS_AGO * 3600_000).toISOString(), focusMode: 'HARD', ...body,
   });
@@ -48,7 +51,7 @@ const attempt = (u, id, body = {}) =>
 const ended = async (id) => FocusLog.exists({ sessionId: id, event: 'SESSION_ENDED' });
 
 describe('decideHardEnd', () => {
-  const base = { requestedStatus: 'COMPLETED', actualSec: 1500, plannedSec: 1500, attempts: 0, tagVerified: false };
+  const base = { requestedStatus: 'COMPLETED', endReason: null, actualSec: 1500, plannedSec: 1500, attempts: 0, tagVerified: false };
   it('completes at the planned end with no tag', () => {
     expect(decideHardEnd(base)).toEqual({ refused: false, strike: false, reason: null, status: 'COMPLETED' });
     expect(decideHardEnd({ ...base, actualSec: 1440 }).status).toBe('COMPLETED');   // 60 s tolerance
@@ -65,6 +68,15 @@ describe('decideHardEnd', () => {
       expect(decideHardEnd({ ...base, attempts: 3, ...extra }))
         .toEqual({ refused: false, strike: true, reason: 'TOO_MANY_ATTEMPTS', status: 'ABANDONED' });
     expect(decideHardEnd({ ...base, attempts: 2 }).strike).toBe(false);
+  });
+  it('a strike reported by the phone needs no attempts here; other reasons are ignored', () => {
+    for (const extra of [{}, { requestedStatus: 'ABANDONED' }, { tagVerified: true }])
+      expect(decideHardEnd({ ...base, endReason: 'TOO_MANY_ATTEMPTS', ...extra }))
+        .toEqual({ refused: false, strike: true, reason: 'TOO_MANY_ATTEMPTS', status: 'ABANDONED' });
+    for (const endReason of ['LEFT_APP', 'ENDED_EARLY']) {
+      expect(decideHardEnd({ ...base, endReason }).status).toBe('COMPLETED');
+      expect(decideHardEnd({ ...base, endReason, requestedStatus: 'ABANDONED' }).refused).toBe(true);
+    }
   });
 });
 
@@ -90,7 +102,7 @@ describe('POST /api/sessions — HARD', () => {
   });
 });
 
-describe('POST /api/sessions/:id/log — Hard attempts', () => {
+describe('POST /api/sessions/:id/log — Hard attempts (older builds)', () => {
   it('each APP_BLOCKED reports the attempt count ("Attempt 2 of 3")', async () => {
     const u = await makeUser();
     const { body: s } = await create(u);
@@ -124,7 +136,11 @@ describe('POST /api/sessions/:id/log — Hard attempts', () => {
     await end(u, s.id, { status: 'ABANDONED' });
     const { body: easy } = await create(u, { focusMode: 'EASY' });
     await end(u, easy.id, { status: 'ABANDONED' });
+    // Medium's attempts stay on the phone: none reported is null, not 0.
+    const { body: medium } = await create(u, { focusMode: 'MEDIUM' });
+    await end(u, medium.id, { status: 'ABANDONED' });
     const list = (await request(app).get('/api/sessions').set(bearer(u.token))).body;
+    expect(list.find(x => x.id === medium.id).blockedAttempts).toBe(null);
     expect(list.find(x => x.id === s.id).blockedAttempts).toBe(3);
     expect(list.find(x => x.id === easy.id).blockedAttempts).toBe(null);   // blocks nothing
   });
@@ -139,8 +155,22 @@ describe('POST /api/sessions/:id/log — Hard attempts', () => {
 
     const { body: medium } = await create(u, { focusMode: 'MEDIUM' });
     const m = await attempt(u, medium.id);
-    expect(m.status).toBe(201);
     expect(m.body.hardAttempts).toBeUndefined();
+  });
+
+  it("Medium's attempts are accepted but never stored", async () => {
+    const u = await makeUser();
+    const { body: s } = await create(u, { focusMode: 'MEDIUM' });
+    const res = await attempt(u, s.id);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ignored: true });
+    expect(await FocusLog.exists({ sessionId: s.id, event: 'APP_BLOCKED' })).toBeFalsy();
+    // Detected distractions are still kept.
+    const d = await request(app).post(`/api/sessions/${s.id}/log`).set(bearer(u.token)).send({ event: 'DISTRACTION' });
+    expect(d.status).toBe(201);
+    const done = await end(u, s.id, { status: 'ABANDONED' });
+    expect(done.body).toMatchObject({ blockedAppAttempts: 0, detectedDistractions: 1 });
+    expect(done.body.session.blockedAttempts).toBe(null);
   });
 });
 
@@ -217,17 +247,30 @@ describe('PATCH /api/sessions/:id/end — HARD', () => {
     expect(res.body.session).toMatchObject({ strike: true, strikeReason: 'TOO_MANY_ATTEMPTS' });
   });
 
-  it('endReason TOO_MANY_ATTEMPTS with fewer attempts is ignored (still needs the tag)', async () => {
+  it('the phone reports the strike and sends no attempts: strike, count unknown', async () => {
     const u = await makeUser();
     const { body: s } = await create(u);
-    await attempt(u, s.id);
     const res = await end(u, s.id, { status: 'ABANDONED', endReason: 'TOO_MANY_ATTEMPTS' });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
+    expect(res.body.session).toMatchObject({
+      status: 'ABANDONED', strike: true, strikeReason: 'TOO_MANY_ATTEMPTS', focusScore: 0, blockedAttempts: null,
+    });
+    expect(res.body.hardAttempts).toBe(null);
+    expect(res.body.streak).toBe(0);
+  });
+
+  it('completes with no attempts sent: count unknown, not 0', async () => {
+    const u = await makeUser();
+    const { body: s } = await create(u);
+    await ranSince(s.id);
+    const res = await end(u, s.id, { status: 'COMPLETED', actualDurationSec: 1500 });
+    expect(res.body.session).toMatchObject({ status: 'COMPLETED', strike: false, blockedAttempts: null });
+    expect(res.body.hardAttempts).toBe(null);
   });
 
   it('a backdated startedAt is not a completion (server clock bound applies to Hard)', async () => {
     const u = await makeUser();
-    const { body: s } = await create(u, { startedAt: new Date(Date.now() - 1500_000).toISOString() });
+    const { body: s } = await create(u, { startedAt: new Date(Date.now() - 1500_000).toISOString() }, { realClock: true });
     const res = await end(u, s.id, { status: 'COMPLETED', actualDurationSec: 1500 });
     expect(res.status).toBe(403);
   });

@@ -93,6 +93,62 @@ export function localDayOf(date, tz = 'UTC') {
   return toUserDate(date, tz).dateStr;
 }
 
+// ─── The user's day, guarded against time zone changes ──────────────────────
+// Moving to a zone further west makes "today" go back to yesterday, which
+// could rescue a missed streak day. So for TZ_CHANGE_GRACE_MS after a change
+// of settings.timezone, the user's day is never earlier than it is in the
+// zone they changed from (User.timezoneChange). Moving east is unaffected,
+// and after the window the new zone's day is used alone.
+export const TZ_CHANGE_GRACE_MS = 24 * 3600_000;
+
+/** "YYYY-MM-DDTHH:MM" local wall-clock time, for comparing zones. */
+function localStamp(date, tz) {
+  const u = toUserDate(date, tz);
+  return `${u.dateStr}T${String(u.hour).padStart(2, '0')}:${String(u.minute).padStart(2, '0')}`;
+}
+
+/** The zone the user changed from, while it still guards their day, else null. */
+function guardZone(user, now) {
+  const ch = user?.timezoneChange;
+  if (!ch?.from || !ch.at || !isValidTimezone(ch.from)) return null;
+  return now.getTime() - new Date(ch.at).getTime() < TZ_CHANGE_GRACE_MS ? ch.from : null;
+}
+
+/** The day at `date` in the zone the user changed from, while it guards (else null). */
+export function guardDayOf(user, date = new Date(), now = new Date()) {
+  const from = guardZone(user, now);
+  return from ? localDayOf(date, from) : null;
+}
+
+/**
+ * The user's local day at `date`: in their settings zone, but never earlier
+ * than in the zone they changed from in the last 24 hours (as of `now`).
+ */
+export function userDayOf(user, date = new Date(), now = new Date()) {
+  const day  = localDayOf(date, resolveTimezone(user));
+  const prev = guardDayOf(user, date, now);
+  return prev && prev > day ? prev : day;
+}
+
+/**
+ * What to store in User.timezoneChange when settings.timezone becomes
+ * `newTz`, or null when nothing needs guarding. Several changes inside the
+ * window keep the zone that is furthest ahead, so hopping west one zone at a
+ * time can't walk the day back.
+ * `inUse`: the old zone was really the user's (their last session ran in it).
+ * A zone that was never in use, such as the UTC default a new account has
+ * until the app first sends the phone's zone, guards nothing: guarding it
+ * would push an American user's evening sessions onto the next day.
+ */
+export function nextTimezoneChange(user, newTz, now = new Date(), { inUse = true } = {}) {
+  const cur = resolveTimezone(user);
+  if (newTz === cur) return null;
+  const prev = guardZone(user, now);
+  if (!prev && !inUse) return null;
+  const from = prev && (!inUse || localStamp(now, prev) > localStamp(now, cur)) ? prev : cur;
+  return { from, at: prev && from === prev ? user.timezoneChange.at : now };
+}
+
 /** Local hour-of-day (0-23) of an instant in `tz`. */
 export function localHourOf(date, tz = 'UTC') {
   return toUserDate(date, tz).hour;

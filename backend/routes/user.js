@@ -3,7 +3,7 @@ import { Expo } from 'expo-server-sdk';
 import User from '../models/User.js';
 import NFCTag from '../models/NFCTag.js';
 import UserTag from '../models/UserTag.js';
-import Session from '../models/Session.js';
+import Session, { actualSecOf } from '../models/Session.js';
 import FocusLog from '../models/FocusLog.js';
 import Statistics from '../models/Statistics.js';
 import AIInsight from '../models/AIInsight.js';
@@ -23,12 +23,17 @@ import Routine from '../models/Routine.js';
 import RoutineSkip from '../models/RoutineSkip.js';
 import { onCategoryDeleted as onRoutineCategoryDeleted } from '../services/routines/routineService.js';
 import RefreshToken from '../models/RefreshToken.js';
+import Milestone from '../models/Milestone.js';
+import RecallCard from '../models/RecallCard.js';
+import RecallReview from '../models/RecallReview.js';
 import auth from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import {
   requireObjectId, requireInt, requireEnum, requireBool, badRequest,
 } from '../middleware/validate.js';
-import { isValidTimezone } from '../utils/datetime.js';
+import { isValidTimezone, nextTimezoneChange } from '../utils/datetime.js';
+import { streakRuleUpdate, getStreakStatus } from '../services/streak/index.js';
+import { readStreakMode, readWeeklyTarget } from './streak.js';
 
 const router = express.Router();
 
@@ -37,7 +42,6 @@ router.use(auth);
 // Per-field validators for the settings sub-document. A field is only updated
 // if present in the body, and only after passing its bounds check.
 const SETTING_VALIDATORS = {
-  defaultSessionType:   v => requireEnum(v, ['STUDY', 'WORK', 'CUSTOM'], { field: 'defaultSessionType' }),
   defaultTimerMode:     v => requireEnum(v, ['COUNTDOWN', 'POMODORO'], { field: 'defaultTimerMode' }),
   defaultDuration:      v => requireInt(v, { min: 1, max: 480, field: 'defaultDuration' }),
   pomodoroWork:         v => requireInt(v, { min: 1, max: 60, field: 'pomodoroWork' }),
@@ -72,12 +76,51 @@ router.get('/me', asyncHandler(async (req, res) => {
   res.json({ ...req.user.toJSON(), hasPassword: !!withHash?.passwordHash });
 }));
 
+// ─── GET /api/user/stats ──────────────────────────────────────────────────────
+// Lifetime numbers for the Profile screen, from the whole history (the app
+// only loads the last 100 sessions, so it can't count them itself).
+// { sessions, totalFocusSec, focusStreak }: completed sessions only (as for
+// streaks and milestones), their real focus time, and the Focus Streak, whose
+// `longest` (in its `unit`) is the best streak.
+router.get('/stats', asyncHandler(async (req, res) => {
+  const [completed, focusStreak] = await Promise.all([
+    Session.find(
+      { userId: req.user._id, status: 'COMPLETED' },
+      { status: 1, actualDurationSec: 1, 'timerState.actualDuration': 1 },
+    ).lean(),
+    getStreakStatus(req.user),
+  ]);
+  res.json({
+    sessions:      completed.length,
+    totalFocusSec: completed.reduce((sum, s) => sum + (actualSecOf(s) ?? 0), 0),
+    focusStreak,
+  });
+}));
+
 // ─── PATCH /api/user/settings ─────────────────────────────────────────────────
 // Body: any subset of the settings sub-document fields.
+// streakMode (DAILY|WEEKLY) / weeklyTarget (1–7): the Focus Streak goal mode.
+// The change starts next Saturday and is kept in User.streakRuleHistory; a
+// second change before then replaces it, changing back cancels it (see
+// services/streak). GET /api/streak/preview shows the effect first.
 router.patch('/settings', asyncHandler(async (req, res) => {
   const updates = {};
+  const streakChoice = {};
+  if (req.body.streakMode !== undefined)   streakChoice.mode = readStreakMode(req.body.streakMode);
+  if (req.body.weeklyTarget !== undefined) streakChoice.weeklyTarget = readWeeklyTarget(req.body.weeklyTarget);
+  if (Object.keys(streakChoice).length) Object.assign(updates, streakRuleUpdate(req.user, streakChoice).set);
+
   for (const [key, validate] of Object.entries(SETTING_VALIDATORS)) {
     if (req.body[key] !== undefined) updates[`settings.${key}`] = validate(req.body[key]);
+  }
+  // A new zone: remember the old one, which guards the user's day for 24 h.
+  // Only a zone the user's last session ran in is guarded (see nextTimezoneChange).
+  if (updates['settings.timezone'] !== undefined) {
+    const last = await Session.findOne({ userId: req.user._id }, { timezone: 1 }).sort({ createdAt: -1 }).lean();
+    const change = nextTimezoneChange(req.user, updates['settings.timezone'], new Date(), {
+      inUse: Boolean(last?.timezone) && last.timezone === req.user.settings?.timezone,
+    });
+    if (change) updates.timezoneChange = change;
   }
   if (req.body.notify != null && typeof req.body.notify === 'object') {
     for (const [key, validate] of Object.entries(NOTIFY_VALIDATORS)) {
@@ -146,6 +189,9 @@ router.delete('/me', asyncHandler(async (req, res) => {
     Routine.deleteMany({ userId }),
     RoutineSkip.deleteMany({ userId }),
     RefreshToken.deleteMany({ userId }),
+    Milestone.deleteMany({ userId }),
+    RecallCard.deleteMany({ userId }),
+    RecallReview.deleteMany({ userId }),
   ]);
   await User.findByIdAndDelete(userId);
   res.json({ deleted: true });

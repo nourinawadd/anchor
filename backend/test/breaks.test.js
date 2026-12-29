@@ -3,10 +3,14 @@
 // how breaks affect focus time, score and stats.
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
+import { useFixedClock } from './helpers/clock.js';
 import { createApp } from '../app.js';
 import Session from '../models/Session.js';
 
 const app = createApp();
+
+// A fixed afternoon, so "today" has room for its sessions at any time of day.
+useFixedClock();
 let seq = 0;
 
 async function user() {
@@ -535,11 +539,13 @@ describe('breaks at session end', () => {
 
   it('a completed session with breaks counts for the streak and keeps its score', async () => {
     const { token, categoryId } = await user();
-    const { body: s } = await create(token, categoryId);
+    // 50 minutes of focus planned (the break comes after 45), started 70
+    // minutes ago: 15 of them a break.
+    const { body: s } = await create(token, categoryId, { startedAt: minsAgo(70), plannedDurationSec: 3000 });
     await startBreak(token, s.id, { type: 'PLANNED', plannedIndex: 0 });
     await backdateBreak(s.id, minsAgo(15));
     await endBreak(token, s.id);
-    const ended = await endSession(token, s.id, { status: 'COMPLETED', actualDurationSec: 2700 });
+    const ended = await endSession(token, s.id, { status: 'COMPLETED', actualDurationSec: 3000 });
     expect(ended.body.streak).toBeGreaterThanOrEqual(1);
     expect(ended.body.session.completed).toBe(true);
     expect(ended.body.session.focusScore).toBeGreaterThan(0);

@@ -24,7 +24,6 @@ import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import { addDays, shortDay } from '../utils/dates';
-import { blockedAttemptsSupported } from '../utils/blocked';
 import { GlassButton } from '../components/Glass';
 
 const RECENT_COUNT = 5;    // sessions listed in "Sessions this is based on"
@@ -200,13 +199,9 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
   const basis   = ended.filter(s => s.completed && s.focusScore !== null && s.dateStr >= since);
   const avgScore = basis.length
     ? Math.round(basis.reduce((a, s) => a + (s.focusScore ?? 0), 0) / basis.length) : null;
-  const withAttempts = basis.filter(s => typeof s.blockedAttempts === 'number');
-  const attemptsPer = blockedAttemptsSupported() && withAttempts.length
-    ? withAttempts.reduce((a, s) => a + (s.blockedAttempts ?? 0), 0) / withAttempts.length : null;
   const basisLine = basis.length === 0 ? null : [
     `Based on ${basis.length} session${basis.length === 1 ? '' : 's'} in the last ${BASIS_DAYS} days`,
     `average focus score ${avgScore}`,
-    ...(attemptsPer !== null ? [`${attemptsPer.toFixed(1)} blocked attempts per session`] : []),
   ].join(' · ');
   const dayOf = (d: string) => d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : shortDay(d);
 

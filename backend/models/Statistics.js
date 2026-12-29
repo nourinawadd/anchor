@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { localHourOf, userTodayStr, shiftDateStr } from '../utils/datetime.js';
+import { localHourOf } from '../utils/datetime.js';
 import { actualSecOf } from './Session.js';
 import { FOCUS_EVENT, eventAppKey } from '../constants/focusEvents.js';
 import { breakWindows, isDuringBreak } from '../utils/breaks.js';
@@ -31,8 +31,8 @@ StatisticsSchema.index({ userId: 1, dateStr: 1 }, { unique: true });
 StatisticsSchema.index({ userId: 1, date: -1 });
 
 // Rebuild the day's aggregate metrics from raw Session/FocusLog data.
-// Streak fields are owned by the caller (sessions.syncStats) and written
-// separately, so they are intentionally not touched here.
+// Streak fields are a copy of the Focus Streak (services/streak), written by
+// the caller (sessions.syncStats), so they are intentionally not touched here.
 StatisticsSchema.statics.rebuildForDay = async function (userId, dateStr, tz = 'UTC') {
   const Session  = mongoose.model('Session');
   const FocusLog = mongoose.model('FocusLog');
@@ -103,44 +103,14 @@ StatisticsSchema.statics.rebuildForDay = async function (userId, dateStr, tz = '
   );
 };
 
-// Persist the streak figures computed by sessions.syncStats onto a day's doc.
+// Copy the Focus Streak (current, and longest in the same unit) onto a day's
+// doc, for the raw /api/analytics/statistics export. Never read back: the
+// streak is always replayed from the session history.
 StatisticsSchema.statics.setStreak = function (userId, dateStr, currentStreak, longestStreak) {
   return this.updateOne(
     { userId, dateStr },
     { $set: { currentStreak, longestStreak } },
   );
-};
-
-/**
- * Current + longest streak, walking back day-by-day from "today" in the user's
- * timezone, hitting the unique {userId, dateStr} index. O(streak length).
- *
- * Grace period: a streak stays alive until the day actually ends. We begin the
- * walk at today only if today already has a completed session; otherwise we
- * begin at yesterday — so a day that's merely idle (or has only an abandoned
- * session) so far doesn't prematurely zero a streak that's still live. Longest
- * streak only grows, so it's max(current, the largest ever recorded).
- */
-StatisticsSchema.statics.computeStreak = async function (userId, tz = 'UTC') {
-  const todayStr  = userTodayStr(tz);
-  const todayStat = await this.findOne({ userId, dateStr: todayStr }, { sessionsCompleted: 1 });
-
-  let cursor  = todayStat?.sessionsCompleted > 0 ? todayStr : shiftDateStr(todayStr, -1);
-  let current = 0;
-  for (;;) {
-    const stat = await this.findOne({ userId, dateStr: cursor }, { sessionsCompleted: 1 });
-    if (stat?.sessionsCompleted > 0) {
-      current++;
-      cursor = shiftDateStr(cursor, -1);
-    } else break;
-  }
-
-  const longestDoc = await this
-    .findOne({ userId }, { longestStreak: 1 })
-    .sort({ longestStreak: -1 });
-  const longest = Math.max(current, longestDoc?.longestStreak ?? 0);
-
-  return { current, longest };
 };
 
 export default mongoose.model('Statistics', StatisticsSchema);
