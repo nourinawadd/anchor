@@ -351,7 +351,9 @@ describe('coach turn: answer validation', () => {
     expect(res.status).toBe(201);
     expect(res.body.reply).toMatchObject({ status: 'unavailable', unavailableReason: 'service_unavailable', sections: [], dataGaps: [] });
     expect(res.body.reply.notice).toMatch(/couldn't answer/);
-    expect(JSON.stringify(res.body)).not.toMatch(/503|500|gemini|openai|down/);
+    // Ids and timestamps are left out: a random id can contain "500".
+    const { id: _id, createdAt: _at, ...shown } = res.body.reply;
+    expect(JSON.stringify(shown)).not.toMatch(/503|500|gemini|openai|down/);
   });
 
   it('reports the per-user daily AI limit without calling the provider again', async () => {
