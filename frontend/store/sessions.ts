@@ -3,6 +3,7 @@
 // ActiveSessionScreen, and SessionCompleteScreen.
 
 import type { FocusMode, StrikeReason } from '../utils/focusMode';
+import type { SessionType } from '../utils/recall';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // Custom Breaks (Countdown sessions). `startAfter` / `duration` are minutes.
@@ -51,6 +52,9 @@ export type SessionRecord = {
   focusMode?: FocusMode | null;
   strike?: boolean;
   strikeReason?: StrikeReason | null;
+
+  /** Study or Other. null on sessions from before Recall Cards. */
+  sessionType?: SessionType | null;
 
   // Custom Breaks — always present after normalizeBreakFields().
   breakPlan: BreakPlan | null;
