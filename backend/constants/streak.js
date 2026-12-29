@@ -7,12 +7,11 @@
  * completed session counts, no freezes), so nobody's streak drops when this
  * ships. The 15-minute minimum and freezes apply from this day on.
  *
- * It must be on or after the day this backend is deployed: a date already
- * past would judge those days by the new rule after the fact, and a short
- * session on them would no longer keep a streak. Move it if the deploy slips.
- * A Saturday, so it is also the first day of a streak week.
+ * Set in the past on purpose: Anchor has no users yet, so the new rules apply to
+ * the test history at once. With real users it must be on or after the day the
+ * backend is deployed, or a short session on an earlier day would stop counting.
  */
-export const STREAK_RELEASE_DATE = '2027-01-02';
+export const STREAK_RELEASE_DATE = '2026-12-01';
 
 /** Weeks run Saturday to Friday (0 = Sunday … 6 = Saturday). */
 export const WEEK_START_WEEKDAY = 6;
