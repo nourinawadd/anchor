@@ -107,7 +107,7 @@ describe('GET /api/milestones', () => {
     expect(MILESTONE_KEYS).not.toContain('HOLDING_THE_LINE');
     expect(MILESTONE_KEYS).not.toContain('IRON_GRIP');
     expect(res.body.milestones[0]).toEqual({
-      key: 'FIRST_DROP', title: 'First Drop', requirement: 'Complete your first full session',
+      key: 'FIRST_DROP', title: 'First Drop', requirement: 'Complete your first full session of 15 minutes or more',
       earned: false, earnedAt: null, fromHistory: false,
       progress: { current: 0, target: 1, unit: 'sessions' },
     });
@@ -201,12 +201,16 @@ describe('Unbroken Chain', () => {
     const u = await makeUser();
     const base = at(daysAgo(2), 0);
     let i = 0;
-    const next = (status = 'COMPLETED') =>
-      session(u, { startedAt: new Date(base.getTime() + (i++) * 10 * 60_000), sec: 120, status });
+    const next = (status = 'COMPLETED', sec = 15 * 60) =>
+      session(u, { startedAt: new Date(base.getTime() + (i++) * 20 * 60_000), sec, status });
 
     for (let n = 0; n < 9; n++) await next();
     await next('ABANDONED');
     for (let n = 0; n < 9; n++) expect(earnedKeys(await next())).not.toContain('UNBROKEN_CHAIN');
+    expect((await milestones(u)).UNBROKEN_CHAIN.progress).toEqual({ current: 9, target: 10, unit: 'sessions' });
+
+    // A completed 2-minute session neither counts nor breaks the chain.
+    expect(earnedKeys(await next('COMPLETED', 120))).not.toContain('UNBROKEN_CHAIN');
     expect((await milestones(u)).UNBROKEN_CHAIN.progress).toEqual({ current: 9, target: 10, unit: 'sessions' });
 
     expect(earnedKeys(await next())).toContain('UNBROKEN_CHAIN');
@@ -372,6 +376,19 @@ describe('Weekly mode', () => {
     await seedWeek(u, 0, 4);
     const body = await session(u, { startedAt: at(today(), 0) });
     expect(earnedKeys(body)).toContain('BACK_IN_THE_WATER');
+  });
+});
+
+describe('full sessions only (15 minutes or more)', () => {
+  it('a completed 10-minute session, even with the tag, earns neither First Drop nor Hands-On', async () => {
+    const u = await makeUser();
+    await request(app).post('/api/user/nfc-tags').set(bearer(u.token)).send({ uid: 'AA:BB:CC:01', label: 'Desk' });
+    const short = await session(u, { startedAt: at(today(), 9), sec: 10 * 60, nfcTagUid: 'AA:BB:CC:01' });
+    expect(short.session.status).toBe('COMPLETED');
+    expect(earnedKeys(short)).toEqual([]);
+
+    const full = await session(u, { startedAt: at(today(), 10), sec: 15 * 60, nfcTagUid: 'AA:BB:CC:01' });
+    expect(earnedKeys(full)).toEqual(expect.arrayContaining(['FIRST_DROP', 'HANDS_ON']));
   });
 });
 

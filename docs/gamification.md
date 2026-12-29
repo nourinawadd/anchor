@@ -282,6 +282,7 @@ The schedule rules live in `backend/services/recall/schedule.js` and the card lo
 
 - **Past history** unlocks milestones quietly. Only ones earned after release appear on a session summary.
 - A milestone is never taken away, even if its sessions are deleted.
+- **Full session:** First Drop, Hands-On and Unbroken Chain count only completed sessions of 15 minutes or more of focus time (the streak's minimum, with its tolerance). A shorter completed session neither counts nor breaks the chain.
 - **Hands-On:** the tag must be registered to the user, and the session completed.
 - **Deep Dive:** 90 minutes or more of focus time.
 - **Unbroken Chain:** any session ended early breaks the run, in every mode.

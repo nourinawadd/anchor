@@ -11,7 +11,7 @@
 //
 // Holding the Line and Iron Grip are worked out on the phone (temptations
 // never reach the server), so they are not here.
-import { FOCUS_TOLERANCE_SEC, MILESTONE_MIN_WEEKLY_TARGET } from '../../constants/streak.js';
+import { FOCUS_TOLERANCE_SEC, MIN_FOCUS_SEC, MILESTONE_MIN_WEEKLY_TARGET } from '../../constants/streak.js';
 import { COMEBACK_THRESHOLD } from '../streak/engine.js';
 
 const HOUR = 3600;
@@ -24,6 +24,7 @@ function toward(value, need, { unit, shown = value, target = need }) {
 /** Hours, rounded down to 0.1, so 9.97 h never shows as "10 of 10". */
 const hoursOf = (sec) => Math.floor((sec / HOUR) * 10) / 10;
 
+const MIN_SESSION_MIN = MIN_FOCUS_SEC / 60;
 const WEEKLY_GOAL_NOTE = ` with a goal of ${MILESTONE_MIN_WEEKLY_TARGET}+ focus days a week`;
 
 /** The streak as Milestones count it: in Weekly mode, only weeks with a 5+ day goal. */
@@ -69,13 +70,13 @@ export const MILESTONES = Object.freeze([
   {
     key: 'FIRST_DROP',
     title: 'First Drop',
-    requirement: () => 'Complete your first full session',
+    requirement: () => `Complete your first full session of ${MIN_SESSION_MIN} minutes or more`,
     evaluate: (f) => toward(f.completedSessions, 1, { unit: 'sessions' }),
   },
   {
     key: 'HANDS_ON',
     title: 'Hands-On',
-    requirement: () => 'Start a session by tapping your Anchor NFC tag',
+    requirement: () => `Start a session by tapping your Anchor NFC tag, and complete ${MIN_SESSION_MIN} minutes or more`,
     evaluate: (f) => toward(f.tagSessions, 1, { unit: 'sessions' }),
   },
   {
@@ -90,7 +91,7 @@ export const MILESTONES = Object.freeze([
   {
     key: 'UNBROKEN_CHAIN',
     title: 'Unbroken Chain',
-    requirement: () => `Complete ${CHAIN_LENGTH} sessions in a row without ending any early`,
+    requirement: () => `Complete ${CHAIN_LENGTH} sessions of ${MIN_SESSION_MIN} minutes or more in a row without ending any early`,
     evaluate: (f) => ({
       earned: f.bestChain >= CHAIN_LENGTH,
       current: Math.min(f.currentChain, CHAIN_LENGTH),

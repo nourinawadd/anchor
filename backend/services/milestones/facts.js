@@ -32,13 +32,17 @@ export function factsFromSessions(sessions, { streakInput, recallCardsRemembered
   let bestChain = 0;
 
   // Any session ended early (strikes included) breaks the chain, in every mode.
+  // First Drop, Hands-On and Unbroken Chain need a full session of the
+  // streak's 15 minutes (qualifiesForStreak): a shorter completed one neither
+  // counts nor breaks the chain. Focus time counts every completed session.
   for (const s of inEndOrder(sessions)) {
     if (s.status === 'ABANDONED') { currentChain = 0; continue; }
     const sec = actualSecOf(s) ?? 0;
-    completedSessions++;
-    if (s.nfcTagUid) tagSessions++;
     longestSessionSec = Math.max(longestSessionSec, sec);
     totalFocusSec += sec;
+    if (!qualifiesForStreak(sec)) continue;
+    completedSessions++;
+    if (s.nfcTagUid) tagSessions++;
     currentChain++;
     bestChain = Math.max(bestChain, currentChain);
   }
