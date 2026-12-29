@@ -446,7 +446,7 @@ describe('strike scores are kept out of every focus-score average', () => {
 describe('scoring', () => {
   it('blocked-app attempts do not lower the score; detected distractions do; both are counted', async () => {
     const u = await makeUser();
-    const { body: s } = await create(u, { focusMode: 'MEDIUM' });
+    const { body: s } = await create(u);   // no mode: Medium's attempts are ignored (hardMode.test.js)
     for (let i = 0; i < 3; i++) await logEvent(u, s.id, 'APP_BLOCKED');
     await logEvent(u, s.id, 'DISTRACTION');
 

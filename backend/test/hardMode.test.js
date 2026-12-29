@@ -155,8 +155,22 @@ describe('POST /api/sessions/:id/log — Hard attempts (older builds)', () => {
 
     const { body: medium } = await create(u, { focusMode: 'MEDIUM' });
     const m = await attempt(u, medium.id);
-    expect(m.status).toBe(201);
     expect(m.body.hardAttempts).toBeUndefined();
+  });
+
+  it("Medium's attempts are accepted but never stored", async () => {
+    const u = await makeUser();
+    const { body: s } = await create(u, { focusMode: 'MEDIUM' });
+    const res = await attempt(u, s.id);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ignored: true });
+    expect(await FocusLog.exists({ sessionId: s.id, event: 'APP_BLOCKED' })).toBeFalsy();
+    // Detected distractions are still kept.
+    const d = await request(app).post(`/api/sessions/${s.id}/log`).set(bearer(u.token)).send({ event: 'DISTRACTION' });
+    expect(d.status).toBe(201);
+    const done = await end(u, s.id, { status: 'ABANDONED' });
+    expect(done.body).toMatchObject({ blockedAppAttempts: 0, detectedDistractions: 1 });
+    expect(done.body.session.blockedAttempts).toBe(null);
   });
 });
 

@@ -654,6 +654,11 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
   if (session.status !== 'ACTIVE')
     return res.status(409).json({ message: `Session is already ${session.status}` });
 
+  // Medium's blocked attempts stay on the phone (docs/gamification.md §2). Older
+  // builds still send them: never store them, but answer OK so they don't retry.
+  if (session.focusMode === FOCUS_MODE.MEDIUM && event === FOCUS_EVENT.APP_BLOCKED)
+    return res.json({ ignored: true });
+
   // Client-logged BREAK_* events are for Pomodoro only. Custom Breaks are
   // recorded by the server via /breaks/start and /breaks/end.
   if (session.timerMode !== 'POMODORO' &&
