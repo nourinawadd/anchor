@@ -12,6 +12,7 @@ vi.mock('../constants/streak.js', async (importOriginal) => ({
 }));
 
 import request from 'supertest';
+import { useFixedClock } from './helpers/clock.js';
 import { createApp } from '../app.js';
 import User from '../models/User.js';
 import Session from '../models/Session.js';
@@ -21,6 +22,9 @@ import { weekStartOf } from '../services/streak/engine.js';
 import { MILESTONE_KEYS } from '../services/milestones/definitions.js';
 
 const app = createApp();
+
+// A fixed afternoon, so "today" has room for its sessions at any time of day.
+useFixedClock();
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
 const HOUR = 3600;
 

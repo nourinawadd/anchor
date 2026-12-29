@@ -63,6 +63,13 @@ router.use(auth);
 const CLOCK_SKEW_TOLERANCE_SEC = FOCUS_TOLERANCE_SEC;
 const MAX_PLANNED_SEC = 480 * 60;
 
+// The app sends the start request the moment the user taps Start, so a
+// startedAt much earlier than the server received it is not a real start
+// time (a slow device clock, or a backdated request). Past this lag the
+// server's own time is used, so a session can't be dated on a past day.
+// Generous enough for a slow network and a device clock a few minutes off.
+export const MAX_START_LAG_SEC = 5 * 60;
+
 /**
  * Focus score. `distractionCount` is DETECTED distractions only (DISTRACTION
  * events during focus time): blocked-app attempts (APP_BLOCKED) no longer
@@ -137,6 +144,16 @@ function parseInstant(v, field) {
  */
 export function clampToNow(d, now = new Date()) {
   return d.getTime() > now.getTime() + CLOCK_SKEW_TOLERANCE_SEC * 1000 ? now : d;
+}
+
+/**
+ * A client start time can't be in the future (clampToNow) nor more than
+ * MAX_START_LAG_SEC before the server received the start: past either bound
+ * it becomes the server's now.
+ */
+export function clampStart(d, now = new Date()) {
+  const c = clampToNow(d, now);
+  return now.getTime() - c.getTime() > MAX_START_LAG_SEC * 1000 ? now : c;
 }
 
 /**
@@ -297,7 +314,7 @@ router.post('/', asyncHandler(async (req, res) => {
   const userTz   = resolveTimezone(req.user);
   const sessionTz = req.body.timezone ?? userTz;
   const createNow = new Date();
-  const startedAt = clampToNow(parseInstant(req.body.startedAt, 'startedAt') ?? createNow, createNow);
+  const startedAt = clampStart(parseInstant(req.body.startedAt, 'startedAt') ?? createNow, createNow);
   const sessionDay = resolveSessionDay({
     startedAt, clientTz: req.body.timezone, clientDateStr: dateStr, userTz,
   });
@@ -393,13 +410,11 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
   // actualDurationSec = focus time the client measured (excludes pauses and
   // Pomodoro breaks), bounded by real wall-clock time between the UTC start
   // and end instants. Without a client figure, wall-clock time is used.
-  // Modes with strikes are also bounded by the server's own clock (the session
-  // was created when the user tapped Start), so a backdated startedAt can't
-  // turn an early stop into a completed session.
+  // Every mode is also bounded by the server's own clock (the session was
+  // created when the user tapped Start), so a backdated startedAt or endedAt
+  // can't buy focus time, streak days or milestones that were never spent.
   const clientWallSec = Math.floor((endTime - startTime) / 1000);
-  const wallSec = modeAllowsStrikes(session.focusMode)
-    ? Math.max(0, Math.min(clientWallSec, Math.floor((serverNow - session.createdAt) / 1000)))
-    : clientWallSec;
+  const wallSec = Math.max(0, Math.min(clientWallSec, Math.floor((serverNow - session.createdAt) / 1000)));
   const reportedSec = readReportedActualSec(req.body);
 
   // Custom Breaks: close a break still open at session end (clamped to its
@@ -442,7 +457,15 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     ({ strike, reason: strikeReason } = decideStrike({
       focusMode: session.focusMode, requestedStatus, endReason, actualSec: actualDurationSec, plannedSec,
     }));
-    finalStatus = strike ? 'ABANDONED' : requestedStatus;
+    // Easy, Medium and no mode: COMPLETED only when the focus time reaches
+    // the plan. An earlier end is kept as ended early (ABANDONED, no strike),
+    // so it never counts toward the streak or milestones. The app only asks
+    // for COMPLETED once the timer has run out, so honest ends are unchanged.
+    finalStatus = strike
+      ? 'ABANDONED'
+      : requestedStatus === 'COMPLETED' && !reachedPlan(actualDurationSec, plannedSec)
+        ? 'ABANDONED'
+        : requestedStatus;
   }
 
   // Focus score is computed server-side from authoritative sources only.

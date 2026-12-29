@@ -23,8 +23,11 @@ async function makeUser({ tag = 'HARD01' } = {}) {
 }
 
 const HOURS_AGO = 3;
-function create(u, body = {}) {
-  return request(app).post('/api/sessions').set(bearer(u.token)).send({
+function create(u, body = {}, { realClock = false } = {}) {
+  const req = request(app).post('/api/sessions').set(bearer(u.token));
+  // realClock: the server's real clock, not the startedAt (test/setup.js).
+  if (realClock) req.set('x-test-real-clock', '1');
+  return req.send({
     categoryId: u.categoryId, timerMode: 'COUNTDOWN', plannedDurationSec: 1500, timezone: 'UTC',
     startedAt: new Date(Date.now() - HOURS_AGO * 3600_000).toISOString(), focusMode: 'HARD', ...body,
   });
@@ -227,7 +230,7 @@ describe('PATCH /api/sessions/:id/end — HARD', () => {
 
   it('a backdated startedAt is not a completion (server clock bound applies to Hard)', async () => {
     const u = await makeUser();
-    const { body: s } = await create(u, { startedAt: new Date(Date.now() - 1500_000).toISOString() });
+    const { body: s } = await create(u, { startedAt: new Date(Date.now() - 1500_000).toISOString() }, { realClock: true });
     const res = await end(u, s.id, { status: 'COMPLETED', actualDurationSec: 1500 });
     expect(res.status).toBe(403);
   });

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
 import Session from '../models/Session.js';
+import { computeFocusScore } from '../routes/sessions.js';
 
 const app = createApp();
 
@@ -175,8 +176,10 @@ describe('focus score formula', () => {
     expect(await scoreFor({ timerMode: 'COUNTDOWN' })).toBe(92);   // 80 + 12
   });
 
-  it('scales with the actual/planned ratio', async () => {
-    expect(await scoreFor({ planned: 50, actual: 25 })).toBe(52);  // ratio 0.5 → 40 + 12
+  // A completed session now always reaches its plan, so a partial ratio is
+  // only reachable through the formula itself.
+  it('scales with the actual/planned ratio', () => {
+    expect(computeFocusScore(25 * 60, 50 * 60, false, 0)).toBe(52);  // ratio 0.5 → 40 + 12
   });
 
   it('takes 4 points per detected distraction', async () => {
@@ -193,8 +196,8 @@ describe('focus score formula', () => {
     expect(await scoreFor({ blocked: 5, distractions: 1 })).toBe(88);   // only the DISTRACTION counts
   });
 
-  it('never drops below the floor of 20', async () => {
-    expect(await scoreFor({ actual: 0 })).toBe(20);                // 0 + 12 → clamped up to 20
+  it('never drops below the floor of 20', () => {
+    expect(computeFocusScore(0, 25 * 60, false, 0)).toBe(20);       // 0 + 12 → clamped up to 20
   });
 });
 

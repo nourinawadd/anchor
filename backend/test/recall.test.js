@@ -230,6 +230,7 @@ describe('session type', () => {
   });
 
   it('analytics returns study time and other focus time separately', async () => {
+    setNow('2027-01-13T15:00:00Z');   // an afternoon, so all four sessions fall today
     const u = await makeUser();
     await session(u, { sessionType: 'STUDY', sec: 1800 });
     await session(u, { sessionType: 'OTHER', sec: 1200 });

@@ -289,7 +289,8 @@ describe('focus sessions started from plan blocks', () => {
 
     const startedAt = new Date(Date.now() - 60 * 60_000);
     const s = await authed('post', '/api/sessions', u.token).send({
-      categoryId: u.categoryId, customName: block.taskTitle, plannedDurationSec: block.durationMinutes * 60,
+      // A 40-minute session for the block (the user may shorten it).
+      categoryId: u.categoryId, customName: block.taskTitle, plannedDurationSec: 40 * 60,
       startedAt: startedAt.toISOString(), planBlockId: block.id,
       sessionType: 'OTHER',   // ignored: Study Planner sessions are always Study
     });

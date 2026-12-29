@@ -11,12 +11,16 @@ vi.mock('../constants/streak.js', async (importOriginal) => ({
 }));
 
 import request from 'supertest';
+import { useFixedClock } from './helpers/clock.js';
 import { createApp } from '../app.js';
 import User from '../models/User.js';
 import { userTodayStr, shiftDateStr, localDayStartUtc } from '../utils/datetime.js';
 import { nextWeekStart } from '../services/streak/engine.js';
 
 const app = createApp();
+
+// A fixed afternoon, so "today" has room for its sessions at any time of day.
+useFixedClock();
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
 
 let seq = 0;
@@ -151,7 +155,7 @@ describe('days and time zones', () => {
     const running = await start(u, dayIn('UTC', 1), { hour: 23 + 50 / 60, minutes: 30 });
     expect((await getStreak(u)).current).toBe(2);
 
-    const done = await finish(u, running, { sec: 25 * 60 });
+    const done = await finish(u, running, { sec: 30 * 60 });
     expect(done.session.dateStr).toBe(dayIn('UTC', 1));
     expect(done).toMatchObject({ streak: 3, streakExtended: true });
   });

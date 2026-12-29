@@ -169,6 +169,10 @@ The spec above doesn't settle these points, and the code needs an answer for eac
 ### All features
 
 - **What counts:** only sessions the server stores as completed, in any focus mode. Abandoned and strike sessions never count.
+- **The server checks every session**, so a changed app or a direct API call can't earn progress:
+    - A session is completed only when its focus time reaches the plan (with the 60-second tolerance), in every mode. An earlier end the app reports as completed is stored as ended early (Easy, Medium, no mode) or as a strike (Strict, already the rule).
+    - Focus time can't exceed the time the server saw the session run (from the start request to the end), in every mode.
+    - A start time more than 5 minutes before the server received the start is replaced by the server's time, so a session can't be dated on a past day. This also means a session started with no internet is not saved yet (a known gap: saving offline sessions needs its own design).
 - **Focus time** means real focus time. Pauses and breaks are not included. The clock can report a few seconds less than planned, so use the server's existing 60-second tolerance: a completed 15- or 90-minute session always reaches its limit.
 - **The server decides** streaks, freezes, milestones and cards. The app only shows them. Temptations Resisted is the exception: it stays on the phone (see below). When offline, the app shows the last streak the server sent.
 - **Release day:** one constant holds the date these rules start. Earlier days keep the old rule (any completed session counts, no freezes), so nobody's streak drops when this ships. The 15-minute minimum and freezes apply from that day on.

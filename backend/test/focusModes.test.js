@@ -4,6 +4,7 @@
 // attempts counted but not penalised).
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
+import { useFixedClock } from './helpers/clock.js';
 import { createApp } from '../app.js';
 import Session from '../models/Session.js';
 import Statistics from '../models/Statistics.js';
@@ -15,6 +16,9 @@ import { decideStrike } from '../routes/sessions.js';
 import { userTodayStr, shiftDateStr, localDayStartUtc } from '../utils/datetime.js';
 
 const app = createApp();
+
+// A fixed afternoon, so "today" has room for its sessions at any time of day.
+useFixedClock();
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
 
 let seq = 0;
@@ -28,8 +32,11 @@ async function makeUser() {
 
 // Started well in the past so reported focus time isn't clamped by wall-clock.
 const HOURS_AGO = 3;
-function create(u, body = {}) {
-  return request(app).post('/api/sessions').set(bearer(u.token)).send({
+function create(u, body = {}, { realClock = false } = {}) {
+  const req = request(app).post('/api/sessions').set(bearer(u.token));
+  // realClock: the server's real clock, not the startedAt (test/setup.js).
+  if (realClock) req.set('x-test-real-clock', '1');
+  return req.send({
     categoryId:         u.categoryId,
     timerMode:          'COUNTDOWN',
     plannedDurationSec: 1500,
@@ -208,7 +215,7 @@ describe('PATCH /api/sessions/:id/end — Strict strikes', () => {
   it('a backdated startedAt is a strike: focus time is bounded by when the server created the session', async () => {
     const u = await makeUser();
     // Created just now, but claims to have started 25 minutes ago.
-    const { body: s } = await create(u, { focusMode: 'STRICT', startedAt: new Date(Date.now() - 1500_000).toISOString() });
+    const { body: s } = await create(u, { focusMode: 'STRICT', startedAt: new Date(Date.now() - 1500_000).toISOString() }, { realClock: true });
     const res = await end(u, s.id, { status: 'COMPLETED', actualDurationSec: 1500 });
     expect(res.body.session).toMatchObject({ status: 'ABANDONED', strike: true, strikeReason: 'ENDED_EARLY', focusScore: 0 });
     expect(res.body.streak).toBe(0);
@@ -245,16 +252,18 @@ describe('PATCH /api/sessions/:id/end — Strict strikes', () => {
 });
 
 describe('PATCH /api/sessions/:id/end — no strike outside Strict', () => {
-  it.each(['EASY', 'MEDIUM'])('%s: ending early is allowed, no strike, endReason ignored', async (focusMode) => {
+  it.each(['EASY', 'MEDIUM'])('%s: ending early is allowed, no strike, endReason ignored; COMPLETED before the plan is ended early', async (focusMode) => {
     const u = await makeUser();
     const { body: s } = await create(u, { focusMode });
     const res = await end(u, s.id, { status: 'ABANDONED', endReason: 'LEFT_APP' });
     expect(res.body.session).toMatchObject({ status: 'ABANDONED', focusScore: null, strike: false, strikeReason: null });
 
     const { body: t } = await create(u, { focusMode });
+    // The app asks for COMPLETED, but 10 of 25 minutes is an early end: kept
+    // as ended early (no strike), so it never counts toward streaks or milestones.
     const short = await end(u, t.id, { status: 'COMPLETED', actualDurationSec: 600 });
-    expect(short.body.session).toMatchObject({ status: 'COMPLETED', strike: false });
-    expect(short.body.session.focusScore).toBeGreaterThan(0);
+    expect(short.body.session).toMatchObject({ status: 'ABANDONED', strike: false, focusScore: null });
+    expect(short.body.streak).toBe(0);
   });
 
   it('no mode (older builds): exactly the old behaviour', async () => {
@@ -265,8 +274,12 @@ describe('PATCH /api/sessions/:id/end — no strike outside Strict', () => {
 
     const { body: b } = await create(u);
     const short = await end(u, b.id, { status: 'COMPLETED', actualDurationSec: 750 });
-    // ratio 0.5 → 40 + 12 = 52, completed as before.
-    expect(short.body.session).toMatchObject({ status: 'COMPLETED', focusScore: 52, strike: false, focusMode: null });
+    // Half the plan: an early end, whatever the app asked for (no strike).
+    expect(short.body.session).toMatchObject({ status: 'ABANDONED', focusScore: null, strike: false, focusMode: null });
+
+    const { body: c } = await create(u);
+    const full = await end(u, c.id, { status: 'COMPLETED', actualDurationSec: 1500 });
+    expect(full.body.session).toMatchObject({ status: 'COMPLETED', strike: false, focusMode: null });
   });
 });
 

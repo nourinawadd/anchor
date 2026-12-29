@@ -38,7 +38,10 @@ async function seedOwnedData(token) {
   // Session (+ its SESSION_STARTED FocusLog) via the API.
   const cats = await request(app).get('/api/user/categories').set(auth(token));
   const session = await request(app).post('/api/sessions').set(auth(token))
-    .send({ categoryId: cats.body[0].id, dateStr: today(), timerConfig: { plannedDuration: 25 } });
+    .send({
+      categoryId: cats.body[0].id, dateStr: today(), timerConfig: { plannedDuration: 25 },
+      startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),   // ran its 25 minutes
+    });
   expect(session.status).toBe(201);
 
   // End it so Statistics get built via syncStats.
