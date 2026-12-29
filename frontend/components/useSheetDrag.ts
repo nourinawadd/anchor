@@ -34,6 +34,7 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
   const atTop        = useRef(true);
   const touchInScroll = useRef(false);
   const closing      = useRef(false);
+  const locked       = useRef(false);   // swipe-to-close is off (see setLocked)
   const onCloseRef   = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -44,6 +45,7 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
     scrollY.setValue(0);
     atTop.current = true;
     closing.current = false;
+    locked.current = false;
   }, [visible, dragY, scrollY]);
 
   const slideAway = () => {
@@ -57,6 +59,7 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
 
   const make = (onSheet: boolean) => {
     const pullsDown = (g: PanResponderGestureState) => {
+      if (locked.current) return false;
       if (!(g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2)) return false;
       if (!onSheet || !touchInScroll.current) return true;   // header, input row, chips…
       return !IOS && atTop.current;                           // in the scroll view: Android only
@@ -94,7 +97,7 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
   );
 
   const onScrollEndDrag = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!IOS) return;
+    if (!IOS || locked.current) return;
     const y  = e.nativeEvent.contentOffset.y;
     const vy = e.nativeEvent.velocity?.y ?? 0;   // negative = finger moving down
     if (y < -CLOSE_PULL || (y < -10 && vy < -CLOSE_FLICK)) slideAway();
@@ -103,6 +106,8 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
   const clearTouch = () => { touchInScroll.current = false; };
 
   return {
+    /** Turns swipe-to-close off while true, e.g. while a wheel in the sheet is held. */
+    setLocked: (on: boolean) => { locked.current = on; },
     /** translateY for the card. */
     sheetY,
     backdropOpacity: sheetY.interpolate({ inputRange: [0, 400], outputRange: [1, 0], extrapolate: 'clamp' }),
