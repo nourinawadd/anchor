@@ -40,12 +40,43 @@ struct HardLock: Codable {
   }
 }
 
+/**
+ What a tap was on: one of these, or none if unknown. iOS gives only opaque
+ tokens, never a name. They stay on the phone (docs/gamification.md §2).
+ */
+@available(iOS 16.0, *)
+struct AttemptTarget: Codable {
+  var application: ApplicationToken?
+  var category: ActivityCategoryToken?
+  var webDomain: WebDomainToken?
+}
+
+@available(iOS 16.0, *)
+extension AttemptTarget {
+  /** The same target always gives the same text, so the app can group by it. "" = unknown. */
+  var encoded: String {
+    guard application != nil || category != nil || webDomain != nil else { return "" }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return (try? encoder.encode(self))?.base64EncodedString() ?? ""
+  }
+
+  init?(encoded: String) {
+    guard let data = Data(base64Encoded: encoded),
+          let target = try? JSONDecoder().decode(AttemptTarget.self, from: data) else { return nil }
+    self = target
+  }
+}
+
 /** Taps on the shield's button during one session. */
+@available(iOS 16.0, *)
 struct AttemptLog: Codable {
   var sessionKey: String
   /** Attempts that end the session with a strike (Hard); nil = only counted. */
   var maxAttempts: Int?
   var times: [Date]
+  /** What each tap was on, in the order of `times`. nil in a log from an older build. */
+  var targets: [AttemptTarget]? = nil
 
   var limitReached: Bool {
     guard let maxAttempts = maxAttempts else { return false }
@@ -97,11 +128,12 @@ enum AnchorShieldState {
   static func loadAttempts() -> AttemptLog? { load(AttemptLog.self, attemptsKey) }
   static func saveAttempts(_ log: AttemptLog?) { save(log, attemptsKey) }
 
-  static func recordAttempt(at now: Date = Date()) {
+  static func recordAttempt(on target: AttemptTarget = AttemptTarget(), at now: Date = Date()) {
     guard var log = loadAttempts(), !log.limitReached else { return }
     // A shield left on screen while a break has the apps unlocked, or after the end.
     if let lock = loadLock(), lock.isOpen(at: now) || lock.isOver(at: now) { return }
     if let last = log.times.last, abs(now.timeIntervalSince(last)) < doubleTap { return }
+    log.targets = (log.targets ?? log.times.map { _ in AttemptTarget() }) + [target]
     log.times.append(now)
     saveAttempts(log)
   }

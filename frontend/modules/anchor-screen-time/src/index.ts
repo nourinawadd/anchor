@@ -1,5 +1,6 @@
-import { requireNativeModule } from 'expo-modules-core';
-import { Platform } from 'react-native';
+import type { ComponentType } from 'react';
+import { requireNativeModule, requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
+import { Platform, type ViewProps } from 'react-native';
 
 export type ScreenTimeAuthStatus =
   | 'notDetermined'
@@ -24,6 +25,12 @@ export interface HardLock {
 export interface ShieldAttempts {
   sessionKey: string;
   attemptsMs: number[];
+  /**
+   * What each tap was on, in the same order: an opaque text for
+   * BlockedTargetLabel, '' when unknown. Missing in older builds. Never send it
+   * to a server (docs/gamification.md §2).
+   */
+  targets?: string[];
 }
 
 interface AnchorScreenTimeNativeModule {
@@ -118,6 +125,15 @@ export const beginAttempts = (sessionKey: string, maxAttempts: number | null) =>
 export const getAttempts   = () => native.getAttempts();
 /** Stop counting. After a Hard strike, skip it: the shield still shows "Strike". */
 export const endAttempts   = () => native.endAttempts();
+
+/**
+ * The icon and name of a blocked app, category or site, drawn by iOS: the app
+ * can't read them. null in a build without it.
+ */
+export const BlockedTargetLabel: ComponentType<ViewProps & { target: string }> | null =
+  Platform.OS === 'ios' && requireOptionalNativeModule('AnchorBlockedLabel')
+    ? requireNativeViewManager('AnchorBlockedLabel')
+    : null;
 
 export function summaryTotal(s: ScreenTimeSelectionSummary | null | undefined): number {
   if (!s) return 0;

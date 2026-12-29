@@ -15,6 +15,18 @@ test('every copy of AnchorShieldState.swift is identical', () => {
   }
 });
 
+test('every kind of shield tap is saved with what it was on', () => {
+  const action = read('targets/shield-action/ShieldActionExtension.swift');
+  for (const kind of ['application', 'webDomain', 'category']) {
+    assert.ok(action.includes(`respond(AttemptTarget(${kind}: ${kind}), completionHandler)`), kind);
+  }
+});
+
+// Apple's rules and our privacy policy: what was tapped never leaves the phone.
+test('the attempts sent to the server carry no app', () => {
+  assert.ok(!read('utils/attemptSync.ts').includes('targets'));
+});
+
 test('the app, its extensions and the Swift code use the same App Group', () => {
   const group = read(STATE).match(/appGroup = "([^"]+)"/)?.[1];
   const { ios, extra } = JSON.parse(read('app.json')).expo;

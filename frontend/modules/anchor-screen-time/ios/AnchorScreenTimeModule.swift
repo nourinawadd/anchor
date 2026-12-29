@@ -283,7 +283,9 @@ public class AnchorScreenTimeModule: Module {
 
     AsyncFunction("getAttempts") { () -> [String: Any]? in
       guard #available(iOS 16.0, *), let log = AnchorShieldState.loadAttempts() else { return nil }
-      return ["sessionKey": log.sessionKey, "attemptsMs": log.times.map(Self.ms)]
+      var result: [String: Any] = ["sessionKey": log.sessionKey, "attemptsMs": log.times.map(Self.ms)]
+      if let targets = log.targets { result["targets"] = targets.map { $0.encoded } }
+      return result
     }
 
     AsyncFunction("endAttempts") {
