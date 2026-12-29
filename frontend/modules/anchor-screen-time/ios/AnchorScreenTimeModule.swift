@@ -162,6 +162,7 @@ public class AnchorScreenTimeModule: Module {
           )
           let host = UIHostingController(rootView: view)
           host.modalPresentationStyle = .formSheet
+          host.isModalInPresentation = true   // a swipe would close it with no answer
           holder = host
           presenter.present(host, animated: true)
         }
