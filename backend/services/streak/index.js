@@ -5,7 +5,7 @@
 import mongoose from 'mongoose';
 import Session, { actualSecOf } from '../../models/Session.js';
 import User from '../../models/User.js';
-import { shiftDateStr, resolveTimezone, localDayOf } from '../../utils/datetime.js';
+import { shiftDateStr, userDayOf } from '../../utils/datetime.js';
 import { STREAK_RELEASE_DATE, QUALIFYING_FOCUS_SEC, DEFAULT_STREAK_RULE } from '../../constants/streak.js';
 import { computeStreak, applyRuleChange, previewRuleChange } from './engine.js';
 
@@ -23,10 +23,12 @@ const toObjectId = (id) => (id instanceof mongoose.Types.ObjectId ? id : new mon
  * The whole history the streak needs, in one query: per local day, how many
  * completed sessions, how many of those reach the 15-minute rule, and (for
  * yesterday only) whether a session that started then is still running.
+ * "Today" is the user's day in their settings zone, never earlier than in a
+ * zone they left in the last 24 hours (utils/datetime.js userDayOf).
  * Returns { days: Map<dateStr, {completed, qualifies, active}>, today, yesterday }.
  */
-export async function loadStreakDays(userId, tz, now = new Date()) {
-  const today     = localDayOf(now, tz);
+export async function loadStreakDays(userId, user, now = new Date()) {
+  const today     = userDayOf(user, now, now);
   const yesterday = shiftDateStr(today, -1);
   const rows = await Session.aggregate([
     { $match: {
@@ -66,7 +68,7 @@ function engineInput(user, { days, today, yesterday }) {
  * longest…), for callers that build the days themselves (services/milestones).
  */
 export function streakRulesInput(user, { now = new Date() } = {}) {
-  const today = localDayOf(now, resolveTimezone(user));
+  const today = userDayOf(user, now, now);
   const { days, openDays, ...rest } = engineInput(user, { days: new Map(), today, yesterday: shiftDateStr(today, -1) });
   return rest;
 }
@@ -92,8 +94,7 @@ async function persistLongest(user, status) {
  * streaks; read-only callers (the coach, the cron) pass false.
  */
 export async function getStreakStatus(user, { now = new Date(), persist = true } = {}) {
-  const tz = resolveTimezone(user);
-  const loaded = await loadStreakDays(user._id, tz, now);
+  const loaded = await loadStreakDays(user._id, user, now);
   const status = computeStreak(engineInput(user, loaded));
   if (persist) await persistLongest(user, status);
   return status;
@@ -104,7 +105,7 @@ export async function getStreakStatus(user, { now = new Date(), persist = true }
  * Read-only. Without a user doc, the default rules apply.
  */
 export async function getStreakStatusById(userId, { tz = 'UTC', now = new Date() } = {}) {
-  const user = await User.findById(userId).select('settings streakRuleHistory streakState').lean()
+  const user = await User.findById(userId).select('settings streakRuleHistory streakState timezoneChange').lean()
     ?? { _id: userId, settings: { timezone: tz } };
   return getStreakStatus(user, { now, persist: false });
 }
@@ -115,8 +116,7 @@ export async function getStreakStatusById(userId, { tz = 'UTC', now = new Date()
  * "without" replay takes the session back out of its day.
  */
 export async function streakAfterSessionEnd(user, session, { now = new Date() } = {}) {
-  const tz = resolveTimezone(user);
-  const loaded = await loadStreakDays(user._id, tz, now);
+  const loaded = await loadStreakDays(user._id, user, now);
   const after = computeStreak(engineInput(user, loaded));
   await persistLongest(user, after);
 
@@ -140,8 +140,7 @@ export async function streakAfterSessionEnd(user, session, { now = new Date() } 
 
 /** What the streak would become with this mode / target. */
 export async function previewStreakRule(user, requested, { now = new Date() } = {}) {
-  const tz = resolveTimezone(user);
-  const loaded = await loadStreakDays(user._id, tz, now);
+  const loaded = await loadStreakDays(user._id, user, now);
   return previewRuleChange({ ...engineInput(user, loaded), requested: fillRule(user, requested) });
 }
 
@@ -159,7 +158,7 @@ function fillRule(user, requested) {
  * Returns the update fragments to $set on the user, and the change made.
  */
 export function streakRuleUpdate(user, requested, { now = new Date() } = {}) {
-  const day  = localDayOf(now, resolveTimezone(user));
+  const day  = userDayOf(user, now, now);
   const want = fillRule(user, requested);
   const { rules, change, startsOn } = applyRuleChange(plainRules(user), want, day, now);
   return {

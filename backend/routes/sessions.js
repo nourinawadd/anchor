@@ -14,7 +14,7 @@ import { assertStartableBlock, linkSessionToBlock, onPlannedSessionEnded } from 
 import { resolveRoutineLink } from '../services/routines/routineService.js';
 import { linkPredictionToSession } from '../services/focusRisk/service.js';
 import { sendPush } from '../utils/push.js';
-import { resolveTimezone, isValidTimezone, localDayOf, diffDays, userTodayStr } from '../utils/datetime.js';
+import { resolveTimezone, isValidTimezone, localDayOf, diffDays, userTodayStr, userDayOf, guardDayOf } from '../utils/datetime.js';
 import { getStreakStatus, streakAfterSessionEnd } from '../services/streak/index.js';
 import { FOCUS_TOLERANCE_SEC } from '../constants/streak.js';
 import { checkMilestonesAfterSessionEnd } from '../services/milestones/index.js';
@@ -162,12 +162,19 @@ export function clampStart(d, now = new Date()) {
  * device-local `dateStr`: it is trusted when it's within a day of the derived
  * value (settings.timezone may lag a device that just changed zone), else the
  * derived value wins.
+ * `floorDay` is the earliest day allowed: the user's day in their settings
+ * zone, or in a zone they left in the last 24 hours (utils/datetime.js), so a
+ * device switched to a zone further west can't date a session on a day that
+ * has already ended for the user. A zone further east is still followed.
  */
-export function resolveSessionDay({ startedAt, clientTz, clientDateStr, userTz }) {
-  if (clientTz) return localDayOf(startedAt, clientTz);
-  const derived = localDayOf(startedAt, userTz);
-  if (clientDateStr && Math.abs(diffDays(derived, clientDateStr)) <= 1) return clientDateStr;
-  return derived;
+export function resolveSessionDay({ startedAt, clientTz, clientDateStr, userTz, floorDay = null }) {
+  let day;
+  if (clientTz) day = localDayOf(startedAt, clientTz);
+  else {
+    const derived = localDayOf(startedAt, userTz);
+    day = clientDateStr && Math.abs(diffDays(derived, clientDateStr)) <= 1 ? clientDateStr : derived;
+  }
+  return floorDay && floorDay > day ? floorDay : day;
 }
 
 /** Planned focus seconds from either the new or the legacy (minutes) field. */
@@ -317,6 +324,12 @@ router.post('/', asyncHandler(async (req, res) => {
   const startedAt = clampStart(parseInstant(req.body.startedAt, 'startedAt') ?? createNow, createNow);
   const sessionDay = resolveSessionDay({
     startedAt, clientTz: req.body.timezone, clientDateStr: dateStr, userTz,
+    // App builds that send their zone also sync it to settings on launch, so
+    // the settings zone's day is a safe floor. Older builds may never have
+    // synced it: they only get the zone-change guard.
+    floorDay: req.body.timezone
+      ? userDayOf(req.user, startedAt, createNow)
+      : guardDayOf(req.user, startedAt, createNow),
   });
 
   // Routines (optional): soft link, never a 400 (see resolveRoutineLink). A

@@ -124,6 +124,18 @@ const UserSchema = new mongoose.Schema({
   streakRuleHistory: { type: [StreakRuleSchema], default: () => ([]) },
   streakState:       { type: StreakStateSchema, default: () => ({}) },
 
+  // The last change of settings.timezone: the zone it changed from, and when.
+  // For 24 hours the user's day is never earlier than in `from`, so moving
+  // west can't turn today back into a missed yesterday (utils/datetime.js
+  // userDayOf). null = never changed.
+  timezoneChange: {
+    type: new mongoose.Schema({
+      from: { type: String, required: true },
+      at:   { type: Date, required: true },
+    }, { _id: false }),
+    default: null,
+  },
+
   // Milestones (services/milestones): when the first check ran and unlocked
   // what the past history had already earned. null = never checked.
   milestonesCheckedAt: { type: Date, default: null },

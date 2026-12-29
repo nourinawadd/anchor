@@ -3,6 +3,7 @@
 //   - A start time far before the server received the start isn't used.
 //   - Focus time can't exceed the time the server saw the session run.
 //   - COMPLETED before the plan is reached is stored as ended early.
+//   - A time zone change can't turn today back into a missed yesterday.
 import { vi, describe, it, expect } from 'vitest';
 
 vi.mock('../constants/streak.js', async (importOriginal) => ({
@@ -15,8 +16,10 @@ import request from 'supertest';
 import { createApp } from '../app.js';
 import User from '../models/User.js';
 import Session from '../models/Session.js';
-import { clampStart, MAX_START_LAG_SEC } from '../routes/sessions.js';
-import { localDayOf } from '../utils/datetime.js';
+import { clampStart, resolveSessionDay, MAX_START_LAG_SEC } from '../routes/sessions.js';
+import {
+  userDayOf, nextTimezoneChange, localDayOf, TZ_CHANGE_GRACE_MS,
+} from '../utils/datetime.js';
 
 const app = createApp();
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
@@ -90,5 +93,73 @@ describe('focus time and completion', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.session.status).toBe('COMPLETED');
+  });
+});
+
+describe('time zone changes', () => {
+  const now = new Date('2026-06-10T06:30:00Z');   // 06:30 Tue in London-ish UTC, 20:30 Mon in Honolulu
+  const tokyoToHonolulu = {
+    settings: { timezone: 'Pacific/Honolulu' },
+    timezoneChange: { from: 'Asia/Tokyo', at: new Date(now.getTime() - 3600_000) },
+  };
+
+  it('userDayOf: the settings zone alone, unless a zone further east was left in the last 24 hours', () => {
+    expect(userDayOf({ settings: { timezone: 'Pacific/Honolulu' } }, now, now)).toBe('2026-06-09');
+    expect(userDayOf(tokyoToHonolulu, now, now)).toBe('2026-06-10');
+    const later = new Date(tokyoToHonolulu.timezoneChange.at.getTime() + TZ_CHANGE_GRACE_MS + 1000);
+    expect(userDayOf(tokyoToHonolulu, later, later)).toBe(localDayOf(later, 'Pacific/Honolulu'));
+    // Moving east: the new zone's day is already the later one.
+    const eastward = { settings: { timezone: 'Asia/Tokyo' }, timezoneChange: { from: 'Pacific/Honolulu', at: now } };
+    expect(userDayOf(eastward, now, now)).toBe('2026-06-10');
+  });
+
+  it('nextTimezoneChange keeps the zone furthest ahead across several quick changes', () => {
+    const user = { settings: { timezone: 'America/Los_Angeles' }, timezoneChange: { from: 'Asia/Tokyo', at: now } };
+    expect(nextTimezoneChange(user, 'Pacific/Honolulu', now)).toEqual({ from: 'Asia/Tokyo', at: now });
+    expect(nextTimezoneChange({ settings: { timezone: 'Asia/Tokyo' } }, 'Pacific/Honolulu', now))
+      .toEqual({ from: 'Asia/Tokyo', at: now });
+    expect(nextTimezoneChange({ settings: { timezone: 'UTC' } }, 'UTC', now)).toBeNull();
+  });
+
+  it('resolveSessionDay never goes below the floor day', () => {
+    const startedAt = new Date('2026-06-10T06:30:00Z');
+    expect(resolveSessionDay({ startedAt, clientTz: 'Pacific/Honolulu', userTz: 'UTC', floorDay: '2026-06-10' }))
+      .toBe('2026-06-10');
+    expect(resolveSessionDay({ startedAt, clientTz: 'Asia/Tokyo', userTz: 'UTC', floorDay: '2026-06-10' }))
+      .toBe('2026-06-10');
+    expect(resolveSessionDay({ startedAt, clientDateStr: '2026-06-09', userTz: 'UTC', floorDay: '2026-06-10' }))
+      .toBe('2026-06-10');
+  });
+
+  it('a phone switched to a zone where it is still yesterday dates the session today', async () => {
+    const u = await makeUser('Asia/Tokyo');
+    const res = await request(app).post('/api/sessions').set(bearer(u.token))
+      .send(startBody(u, { timezone: 'Etc/GMT+12' }));
+    expect(res.status).toBe(201);
+    expect(res.body.dateStr).toBe(localDayOf(new Date(), 'Asia/Tokyo'));
+  });
+
+  it('a new account sending its phone zone for the first time is not guarded', async () => {
+    const u = await makeUser('UTC');
+    await request(app).patch('/api/user/settings').set(bearer(u.token)).send({ timezone: 'America/Los_Angeles' });
+    expect((await User.findById(u.id).lean()).timezoneChange).toBeNull();
+    const res = await request(app).post('/api/sessions').set(bearer(u.token))
+      .send({ ...startBody(u), timezone: 'America/Los_Angeles' });
+    expect(res.body.dateStr).toBe(localDayOf(new Date(), 'America/Los_Angeles'));
+  });
+
+  it('changing the settings zone west keeps today for 24 hours', async () => {
+    const u = await makeUser('Asia/Tokyo');
+    // A session run in Tokyo: that zone was really the user's.
+    await request(app).post('/api/sessions').set(bearer(u.token)).send(startBody(u));
+    const patched = await request(app).patch('/api/user/settings').set(bearer(u.token))
+      .send({ timezone: 'Etc/GMT+12' });
+    expect(patched.status).toBe(200);
+    const user = await User.findById(u.id).lean();
+    expect(user.timezoneChange.from).toBe('Asia/Tokyo');
+
+    const res = await request(app).post('/api/sessions').set(bearer(u.token))
+      .send({ ...startBody(u), timezone: 'Etc/GMT+12' });
+    expect(res.body.dateStr).toBe(localDayOf(new Date(), 'Asia/Tokyo'));
   });
 });

@@ -31,7 +31,7 @@ import asyncHandler from '../middleware/asyncHandler.js';
 import {
   requireObjectId, requireInt, requireEnum, requireBool, badRequest,
 } from '../middleware/validate.js';
-import { isValidTimezone } from '../utils/datetime.js';
+import { isValidTimezone, nextTimezoneChange } from '../utils/datetime.js';
 import { streakRuleUpdate, getStreakStatus } from '../services/streak/index.js';
 import { readStreakMode, readWeeklyTarget } from './streak.js';
 
@@ -112,6 +112,15 @@ router.patch('/settings', asyncHandler(async (req, res) => {
 
   for (const [key, validate] of Object.entries(SETTING_VALIDATORS)) {
     if (req.body[key] !== undefined) updates[`settings.${key}`] = validate(req.body[key]);
+  }
+  // A new zone: remember the old one, which guards the user's day for 24 h.
+  // Only a zone the user's last session ran in is guarded (see nextTimezoneChange).
+  if (updates['settings.timezone'] !== undefined) {
+    const last = await Session.findOne({ userId: req.user._id }, { timezone: 1 }).sort({ createdAt: -1 }).lean();
+    const change = nextTimezoneChange(req.user, updates['settings.timezone'], new Date(), {
+      inUse: Boolean(last?.timezone) && last.timezone === req.user.settings?.timezone,
+    });
+    if (change) updates.timezoneChange = change;
   }
   if (req.body.notify != null && typeof req.body.notify === 'object') {
     for (const [key, validate] of Object.entries(NOTIFY_VALIDATORS)) {
