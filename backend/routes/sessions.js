@@ -112,15 +112,17 @@ export function decideStrike({ focusMode, requestedStatus, endReason, actualSec,
 /**
  * How a HARD session ends (docs/focus-modes.md). Returns
  * { refused, strike, reason, status }:
- *   - HARD_MAX_ATTEMPTS or more blocked-app attempts → strike TOO_MANY_ATTEMPTS
- *     (ABANDONED, score 0), whatever the app asked for.
+ *   - The app says endReason TOO_MANY_ATTEMPTS → strike (ABANDONED, score 0),
+ *     whatever status it asked for. The phone counts the attempts and never
+ *     sends them (docs/gamification.md §2). Older builds log each attempt
+ *     instead: HARD_MAX_ATTEMPTS or more logs give the same strike.
  *   - Focus time reaches the plan and the app says COMPLETED → COMPLETED.
  *   - Anything earlier is an early end: allowed only with the user's own NFC
  *     tag (ABANDONED, no strike, like Medium); without it the end is refused
  *     and the session keeps running.
  */
-export function decideHardEnd({ requestedStatus, actualSec, plannedSec, attempts, tagVerified }) {
-  if (attempts >= HARD_MAX_ATTEMPTS)
+export function decideHardEnd({ requestedStatus, endReason, actualSec, plannedSec, attempts, tagVerified }) {
+  if (endReason === STRIKE_REASON.TOO_MANY_ATTEMPTS || attempts >= HARD_MAX_ATTEMPTS)
     return { refused: false, strike: true, reason: STRIKE_REASON.TOO_MANY_ATTEMPTS, status: 'ABANDONED' };
   if (requestedStatus === 'COMPLETED' && reachedPlan(actualSec, plannedSec))
     return { refused: false, strike: false, reason: null, status: 'COMPLETED' };
@@ -394,7 +396,7 @@ router.post('/', asyncHandler(async (req, res) => {
 // ─── PATCH /api/sessions/:id/end ─────────────────────────────────────────────
 // Body: { status: 'COMPLETED'|'ABANDONED', actualDurationSec?, endedAt?, nfcTagUid?,
 //         timerState? (pomodoroRoundsCompleted, breaks; legacy actualDuration minutes),
-//         endReason? (LEFT_APP|ENDED_EARLY — only used for STRICT sessions) }
+//         endReason? (LEFT_APP|ENDED_EARLY for STRICT, TOO_MANY_ATTEMPTS for HARD) }
 // The server decides strikes (decideStrike). A strike session is stored as
 // ABANDONED with focusScore 0, strike: true and strikeReason.
 // nfcTagUid is checked against the user's tags: NFC_VERIFIED when it is one of
@@ -447,16 +449,18 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     ? focusWallSec
     : Math.min(reportedSec, focusWallSec + CLOCK_SKEW_TOLERANCE_SEC);
 
-  // Focus Modes: the server, not the app, decides strikes. A strike is kept
+  // Focus Modes: the server decides strikes, except Hard's, which the phone
+  // reports (it never sends the attempts themselves). A strike is kept
   // as ABANDONED (no new status) with a score of 0.
   const plannedSec = plannedSecOf(session);
   const isHard = session.focusMode === FOCUS_MODE.HARD;
   let strike, strikeReason, finalStatus, hardAttempts = null;
   if (isHard) {
-    // Hard: attempts are counted from the logs, with this end's break times.
+    // Attempts logged by an older build (0 from a current one), counted with
+    // this end's break times.
     hardAttempts = await FocusLog.countHardAttempts({ _id: session._id, breaks, timerConfig: session.timerConfig });
     const d = decideHardEnd({
-      requestedStatus, actualSec: actualDurationSec, plannedSec, attempts: hardAttempts, tagVerified: endTagOk,
+      requestedStatus, endReason, actualSec: actualDurationSec, plannedSec, attempts: hardAttempts, tagVerified: endTagOk,
     });
     // Nothing has been written yet, so a refused end leaves the session as it was.
     if (d.refused) {
@@ -525,7 +529,9 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
         focusScore,
         strike,
         strikeReason,
-        blockedAttempts: session.blockApps === false ? null : (hardAttempts ?? counts.appBlocked),
+        // The app doesn't send attempts (docs/gamification.md §2), so none here
+        // means "not told", not 0. Older builds still send them.
+        blockedAttempts: session.blockApps === false ? null : ((hardAttempts ?? counts.appBlocked) || null),
         endedAt: endTime,
         afterMilestonesRelease: true,
       },
@@ -624,8 +630,8 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     blockedAppAttempts:   counts.appBlocked,
     detectedDistractions: counts.detected,
     nfcVerified: endTagUid === null ? null : endTagOk,
-    // Hard only: the attempt count the server used (null for other modes).
-    hardAttempts: isHard ? hardAttemptInfo(hardAttempts) : null,
+    // Hard, from an older build that logs its attempts: the count. Else null.
+    hardAttempts: hardAttempts ? hardAttemptInfo(hardAttempts) : null,
   });
 }));
 
@@ -673,7 +679,8 @@ router.post('/:id/log', asyncHandler(async (req, res) => {
     metadata,
   });
 
-  // Hard: each APP_BLOCKED is an attempt (one per tap on the shield's button).
+  // Hard, older builds only (current ones count on the phone): each
+  // APP_BLOCKED is an attempt (one per tap on the shield's button).
   // The reply carries the count so far; at the limit the app ends the session
   // and /end gives the strike (the apps stay blocked until the planned end).
   if (session.focusMode === FOCUS_MODE.HARD && event === FOCUS_EVENT.APP_BLOCKED) {
