@@ -181,7 +181,7 @@ The spec above doesn't settle these points, and the code needs an answer for eac
     - It shows the avatar, name, email and member since, then the stats it had before (sessions, total focus, best streak), then the current streak, freezes, milestones, Recall Cards stats and Temptations stats.
     - Change password, sign out and delete account stay in Settings, where they are now, so nothing appears twice.
     - Every number comes from the server (`GET /api/user/stats`, `GET /api/milestones`). The app loads only the last 100 sessions, so it never counts them itself. Sessions and total focus count completed sessions only; best streak is `focusStreak.longest` in the current unit.
-    - Recall Cards and Temptations stats are added when those features are built.
+    - Recall Cards stats are at the bottom, under the milestones. Temptations stats follow them, where shield taps can be counted.
 
 ### Focus Streak
 
@@ -243,14 +243,25 @@ The streak is worked out from session history (`backend/services/streak/`). Wher
 - **Everything stays on the phone:** counts, times and app names are never sent to our server. Section 3.3.3(P) of Apple's Developer Program License Agreement doesn't allow sharing data from the Family Controls framework beyond the user and their device, and our privacy policy makes the same promise.
     - The session breakdown, lifetime total, most-attempted apps of the past week, and the Holding the Line and Iron Grip milestones are all worked out on the phone.
     - They start again from 0 on a new phone or after reinstalling the app.
-- If iOS can't give the app's name, use "blocked apps": *"You reached for blocked apps 6 times and stayed anchored."*
+- **App names:** iOS never gives Anchor a blocked app's name, only an opaque token that a native label can draw. So the line always says "blocked apps" (*"You reached for blocked apps 6 times and stayed anchored."*), and the breakdown under it lists each app's icon and name with its count.
+    - An app blocked through its category may be reported by iOS as the category, and is then listed as the category (e.g. Social).
+    - The breakdown needs a build with the label (`AnchorBlockedLabel`). An older build shows only the total.
+- **An attempt** is one tap on the shield's button, as in Hard mode. Hard's own count (3 is a strike) keeps its own rules.
+- **5 seconds** runs from the last attempt on that app, so tapping again and again counts once.
+- Counts are kept per account on the phone. Deleting sessions doesn't lower them; deleting the account removes them.
+- **Most-attempted apps** covers the last 7 days, at most 3 apps, on Analytics.
+- Code: `frontend/utils/temptations.ts` (rules), `utils/temptationStore.ts` (storage), `components/TemptationsCard.tsx`, and `AttemptTarget` in `AnchorShieldState.swift`.
+- **No attempt is ever sent to the server**, in any mode, so History, AI Insights, the AI coach and Focus-Risk don't know about them. Hard's 3-attempt strike is worked out on the phone (`utils/shieldAttempts.ts`); the server is told only that the session ended with a strike, and why (`TOO_MANY_ATTEMPTS`).
+- **Older app versions** still send attempts until they are updated. The server ignores Medium's, and keeps Hard's because those versions need it to give the strike.
 
 ### Recall Cards
 
 - **Session type** is Study or Other. Sessions from older app versions have none. Sessions started from the Study Planner are Study and skip the question.
-- **Study / Other** are two buttons at the top of the category screen. The last choice is already selected (Study the first time), so most sessions need no extra tap. This replaces the separate step in the spec.
-- **Order when starting:** category screen, then the warm-up for Study sessions with cards due, then the session details.
-- **When the category screen is skipped:** Study Planner sessions go to the warm-up, then the details. For an AI suggestion from the Dashboard, the two buttons show at the top of the details, with no warm-up.
+- **Study / Other** are two buttons at the top of New Session, which opens straight on the session details. The last choice is already selected (Study the first time), so most sessions need no extra tap. This replaces the separate step in the spec. Study Planner sessions don't show them.
+- **Order when starting:** the session details, then Start, then the warm-up for Study sessions with cards due, then the NFC scan or the session. The warm-up comes after Start because the choice between Study and Other is only final then.
+- **An AI suggestion** from the Dashboard has no warm-up.
+- **Coming back within 10 minutes** of a finished or skipped warm-up (e.g. from a cancelled NFC scan) doesn't show it again.
+- **The note is offered** only when the server has answered that the session is a completed Study session. A session whose end is sent later from offline gets no note.
 - **One card per session**, with a note of up to 300 characters. The card stays if its session is deleted.
 - **Language:** the question is in the language of the note.
 - **Keeping the original note:** the front of the card is *"What did you learn in [session name] on [day]?"* and the answer is the note. Showing the note on the front would give the answer away. This is also the fallback when the AI isn't available.
@@ -289,7 +300,7 @@ The schedule rules live in `backend/services/recall/schedule.js` and the card lo
 - **Back in the Water:** the lost streak must have been at least 3 days (or 1 week).
 - **Weekly mode equivalents:** Steady Week is 1 week, Moored is 5 weeks, Back in the Water is 1 week. Only weeks whose goal is 5 or more focus days count (`MILESTONE_MIN_WEEKLY_TARGET`), for both the lost and the rebuilt streak; a week met with a lower goal restarts the count. The streak itself still counts every week that met its goal.
 - **Sharp Memory:** cards are reviewed before a session, so it appears on that session's summary.
-- **Holding the Line** and **Iron Grip** are worked out on the phone, and stay locked until temptations are counted.
+- **Holding the Line** and **Iron Grip** are worked out on the phone. Where shield taps can't be counted (not an iPhone, or an older build), they show locked, with no progress.
 - **Past history's date:** milestones unlocked from past history are dated the day of the user's first check.
 - **Losing a streak** for Back in the Water means a missed day or week reset it (freezes used up included). A Daily ↔ Weekly recount to 0 is not a loss.
 
@@ -302,6 +313,6 @@ The list lives in one place (`backend/services/milestones/definitions.js`). Each
 - `GET /api/milestones` returns `{ milestones: [{ key, title, requirement, earned, earnedAt, fromHistory, progress }] }`. `progress` is `{ current, target, unit }` while locked (e.g. `6.5` of `10` `hours`), `null` once earned.
 - The first check for a user (a session end or `GET /api/milestones`) unlocks what earlier sessions already earned, with `fromHistory: true`. These are never in `milestonesEarned`.
 - `GET /api/user/stats` returns `{ sessions, totalFocusSec, focusStreak }` for the Profile, from the whole history.
-- The app shows Holding the Line and Iron Grip (`frontend/utils/milestones.ts`) locked, with no progress, until temptations are counted.
+- The app adds Holding the Line and Iron Grip itself (`phoneMilestones` in `frontend/utils/milestones.ts`).
 - The session summary shows one line per entry of `milestonesEarned` ("Milestone: Deep Dive"), including a session that finished while Anchor was closed. When several sessions are ended at launch, the one summary shown lists the milestones of all of them, each once. An end sent later from offline shows its milestones on the Profile only.
 - Sharp Memory reads `countRememberedCards` in `backend/services/milestones/recallCards.js`, which counts the user's remembered Recall Cards.
