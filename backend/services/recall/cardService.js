@@ -6,6 +6,7 @@
 // is not touched):
 //   - RecallReview.answerId is unique per user: an answer that already ran is
 //     never applied again; the stored result is returned instead.
+//     The card's lastAnswer covers the moment before that entry is written.
 //   - The schedule update is conditional on the card's version and on it
 //     being due, and every answer moves the due day to tomorrow or later (or
 //     retires the card), so two different answers can't both count.
@@ -143,8 +144,10 @@ export async function answerCard({ userId, cardId, answerId, result, today, log 
       return { card, applied: false, review: done };
     }
 
-    const card = await RecallCard.findOne({ _id: cardId, userId }).lean();
+    const card = await RecallCard.findOne({ _id: cardId, userId });
     if (!card) throw httpError(404, 'Recall Card not found', 'NOT_FOUND');
+    if (card.lastAnswer?.id === answerId)
+      return { card, applied: false, review: { result: card.lastAnswer.result, day: card.lastAnswer.day } };
     if (card.retiredAt) throw httpError(409, 'This card is already done', 'RETIRED');
     if (card.dueDay > today) throw httpError(409, `This card isn't due until ${card.dueDay}`, 'NOT_DUE');
 
@@ -155,6 +158,7 @@ export async function answerCard({ userId, cardId, answerId, result, today, log 
       {
         $set: {
           step: after.step, dueDay: after.dueDay,
+          lastAnswer: { id: answerId, result, day: today },
           ...(after.retired ? { retiredAt: now } : {}),
           ...(after.remembered ? { rememberedAt: now } : {}),
         },
@@ -162,10 +166,9 @@ export async function answerCard({ userId, cardId, answerId, result, today, log 
       },
       { returnDocument: 'after' },
     );
-    // Answered at the same time: give the other request a moment to write its
-    // ledger entry, then re-check it (the same answer sent twice then comes
-    // back as a duplicate, not as "not due").
-    if (!updated) { await new Promise(r => setTimeout(r, 25)); continue; }
+    // Answered at the same time: look again. The same answer sent twice comes
+    // back as a duplicate, a different one as "not due".
+    if (!updated) continue;
 
     const review = {
       userId, cardId: card._id, answerId, result, day: today,

@@ -520,6 +520,19 @@ describe('reviewing Recall Cards', () => {
     expect(await RecallCard.findById(c.id)).toMatchObject({ step: 1, dueDay: day(2), version: 1 });
   });
 
+  it('recognises the same answer before its log entry is written', async () => {
+    const u = await makeUser();
+    await goTo(u, D0);
+    const c = await card(u);
+    await goTo(u, day(1));
+    expect((await answer(u, c.id, 'FORGOT', 'no-log-yet-001')).status).toBe(201);
+    await RecallReview.deleteMany({ userId: u.userId });   // as if still being written
+    const again = await answer(u, c.id, 'FORGOT', 'no-log-yet-001');
+    expect(again.status).toBe(200);
+    expect(again.body.answer).toEqual({ result: 'FORGOT', day: day(1), duplicate: true });
+    expect(await RecallCard.findById(c.id)).toMatchObject({ step: 1, dueDay: day(2), version: 1 });
+  });
+
   it('counts one of two different answers sent at once', async () => {
     const u = await makeUser();
     await goTo(u, D0);

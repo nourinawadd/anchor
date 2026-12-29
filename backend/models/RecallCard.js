@@ -33,6 +33,12 @@ const RecallCardSchema = new mongoose.Schema({
   rememberedAt: { type: Date, default: null },           // counts toward Sharp Memory
   // Bumped on every answer: schedule updates are conditional on it.
   version: { type: Number, default: 0 },
+  // The answer that last moved the schedule, saved in the same write, so the
+  // same answer sent twice at once is recognised before its log entry exists.
+  lastAnswer: {
+    type: new mongoose.Schema({ id: String, result: String, day: String }, { _id: false }),
+    default: null,
+  },
 }, { timestamps: true });
 
 // One card per session.
