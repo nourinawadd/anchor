@@ -23,6 +23,8 @@ Two commits: `79f312f` (steps 0–2) and `8ff834c` (step 3). Tests at `8ff834c`:
   - Each `APP_BLOCKED` log is one attempt. `POST /:id/log` returns `hardAttempts` (`attempts`, `maxAttempts`, `attemptsLeft`, `limitReached`).
   - `/end`: 3 attempts give a strike `TOO_MANY_ATTEMPTS` (score 0). The planned time reached gives `COMPLETED`. An early end with the user's own tag is `ABANDONED` with no strike. An early end without it is refused with 403 `HARD_NEEDS_TAG` and the session keeps running.
 
+**Changed later (Dec 2026):** the phone now counts Hard's attempts and decides the strike; it sends only `endReason: 'TOO_MANY_ATTEMPTS'`. The logging and counting above remain for older app versions (`focus-modes.md`).
+
 ## Decisions (made by the user)
 1. **An attempt** is one tap on the blocked-app shield's button. Counting each time the shield is drawn is unreliable.
 2. **Attempt counts come from the app.** It's accepted that a modified app could hide them, the same limit as Strict's "left the app".
