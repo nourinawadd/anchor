@@ -46,10 +46,11 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Pomodoro completion shows the higher score (the +8 bonus is visible vs an equivalent countdown).
 
 ## 3. Dashboard & streaks (`DashboardScreen`)
-- [ ] Completing a session today shows/increments the streak.
+- [ ] Completing a session of 15 minutes or more today shows/increments the streak.
 - [ ] **Grace period:** on a day where you haven't started a session yet, the streak from previous days
       still shows (it is NOT reset to 0 just because today is idle so far).
-- [ ] After a fully skipped day, the next completed session resets the current streak to 1.
+- [ ] After a fully skipped day with no freeze, the next qualifying session resets the current streak to 1.
+      (With a freeze, see section 13.)
 - [ ] Longest streak never decreases.
 
 ## 4. Analytics (`AnalyticsScreen`)
@@ -293,6 +294,87 @@ Read the result in the test screen after each case. Note anything that isn't the
 - [ ] Deploy the backend before the app build: the new app against the old backend still works, but Strict never strikes.
 - [ ] Medium: after any end (Stop, strike in another session, kill and relaunch), no app stays shielded.
 
+## 13. Gamification: Focus Streak, Milestones, Profile (`docs/gamification.md`)
+
+The server decides all of these; the app only shows them. Several checks need past days. The server
+uses its own clock and refuses backdated sessions, so neither changing the phone's date nor sending an
+old `startedAt` works. On a test backend, insert finished sessions for past days straight into the
+`sessions` collection (`status: 'COMPLETED'`, `dateStr`, `actualDurationSec`, `startedAt`, `endedAt`; see
+`seed` in `backend/test/milestones.test.js`). Check each number against `GET /api/streak`.
+Days before `STREAK_RELEASE_DATE` (`backend/constants/streak.js`) use the old rule: any completed
+session counts, and there are no freezes.
+
+**What counts as a focus day**
+- [ ] A completed 15-minute Countdown makes today a focus day. The summary says "Day N. Streak extended."
+- [ ] A completed 10-minute session counts in History, but the streak doesn't change and there is no "extended" line.
+- [ ] A second qualifying session on the same day: the streak doesn't change and there is no "extended" line.
+- [ ] Ending a 30-minute session early at 20 minutes: no streak change, no "extended" line.
+- [ ] Easy and Medium: Stop at 20 of 30 minutes. History shows it as ended early (no score), not completed.
+- [ ] Strict or Hard strike: "This session doesn't count toward your streak." The streak doesn't change.
+- [ ] Easy, Medium, Strict and Hard sessions that complete each count.
+- [ ] Pomodoro: 3 × 5 min focus (15 min focus in total) counts; 2 × 5 min doesn't. Breaks never count.
+- [ ] Custom Breaks: 15 min focus plus a 10 min break counts; 10 min focus plus a 10 min break doesn't.
+- [ ] A Study Planner session and a Routine session that complete both count.
+- [ ] **Past midnight:** start a 20-minute session at 23:50 and finish it after midnight. Before it ends, the streak
+      doesn't drop. After it ends, yesterday counts and today is still open.
+
+**Freezes (Daily)**
+- [ ] After 7 focus days in a row from the release day on, the Dashboard shows 1 freeze (snowflake), and the Profile shows "1 of 2 freezes".
+- [ ] After 14 days, 2 freezes. After 21, still 2.
+- [ ] Miss one day with a freeze: the next time the app opens, the Dashboard shows "A freeze kept your N-day streak alive."
+      The streak hasn't grown. Freezes went down by 1.
+- [ ] Leave the Dashboard and come back, then kill and relaunch the app: the note doesn't show again.
+- [ ] Miss more days than you have freezes: the streak is 0, freezes are 0, no freeze note, and the Profile's best streak is unchanged.
+- [ ] Streak-at-risk push (Notifications on, reminder hour + 1): sent with no focus day today and no freeze, not sent with a freeze.
+
+**Goal modes (Settings → Streak goal)**
+- [ ] The sheet shows what the streak will become and on which Saturday. Save is disabled for the current goal.
+- [ ] Choose Weekly · 3. The row reads "Weekly · 3 days from <Saturday>". The Dashboard still shows days until that Saturday.
+- [ ] Before Saturday, choose Weekly · 4: the waiting change is replaced. Choose Daily: "Keeps your current goal", and the change is cancelled.
+- [ ] After the Saturday: the streak is in weeks on the Dashboard, the summary ("Week N. Streak extended." when the target is reached), the Profile and Analytics.
+- [ ] In Weekly mode, the freezes still show on the Dashboard and the Profile ("Freezes are kept…"), and a missed day doesn't use one.
+- [ ] Weekly streak-at-risk push: sent only when every day left this week is needed to reach the target.
+- [ ] Calendars (History, Planner) start the week on Saturday.
+
+**Offline and deleting**
+- [ ] Airplane mode mid-session, finish it: the summary shows the last streak the server sent, with no "extended" line. Back online
+      and foregrounded: the streak updates, and the Profile shows any milestone the session earned.
+- [ ] Airplane mode **before** tapping Start (Countdown, no break plan): the session runs, but it is **not saved** and never counts.
+      This is a known gap (see the review notes); note the result.
+- [ ] Delete a completed session from the middle of the streak in History: the streak is recounted (it may drop, or use a freeze). Longest streak stays.
+- [ ] Kill the app mid-session and relaunch after the planned end: the "finished while closed" summary shows the streak line and milestones.
+
+**Time zones**
+- [ ] Change the phone's time zone east (e.g. London → Tokyo), relaunch: Settings' timezone follows, and today's boundary moves with it at once.
+- [ ] A session at 23:30 local counts for that day, not the next.
+- [ ] After midnight, with yesterday missed, set the phone to a zone where it is still yesterday (Settings → General →
+      Date & Time), with or without relaunching Anchor, and complete a session: it counts for **today**, not yesterday.
+- [ ] Move the phone's zone west after a session in the old zone: for 24 hours sessions are dated by the old zone's
+      day; after that, by the new zone's.
+- [ ] A new account in the Americas: the first evening session counts for that local day (not the next UTC day).
+
+**Milestones and Profile**
+- [ ] Drawer → tap the name: the Profile opens (avatar, name, email, member since). Change password, sign out and delete account are only in Settings.
+- [ ] Sessions and Total focus count completed sessions only; they match `GET /api/user/stats`, including accounts with more than 100 sessions.
+- [ ] Best streak and the streak card match `GET /api/streak` (`longest`, `current`, `freezes`).
+- [ ] An account with old history: the first Profile visit shows past milestones as earned, and no session summary announces them.
+- [ ] First completed session of 15 minutes or more: the summary shows "Milestone: First Drop". No popup or animation.
+      A completed 10-minute session earns nothing.
+- [ ] Start a session by tapping your registered NFC tag and complete 15 minutes or more: "Milestone: Hands-On". A session with no tag doesn't earn it.
+- [ ] Unbroken Chain: 10 completed sessions of 15+ minutes in a row. A completed shorter one doesn't count or break the chain; an early end restarts it.
+- [ ] Weekly with a goal of 5+ days: Steady Week after the first week met, Moored after 5. With a goal of 1–4 days, the
+      Profile shows them locked ("…with a goal of 5+ focus days a week"), however many weeks are met.
+- [ ] A 90-minute session completed: "Milestone: Deep Dive". Ended early at 89 minutes: no milestone.
+- [ ] Locked milestones are dimmed, with their requirement and progress ("6.5 of 10 hours"). Holding the Line and Iron Grip say "Not counted yet".
+- [ ] Delete the sessions that earned a milestone: it stays earned.
+- [ ] Two sessions finished while Anchor was closed, both earning milestones: the one summary lists both sets, each once.
+- [ ] VoiceOver reads each milestone row and the freeze count.
+
+**Compatibility** (before release)
+- [ ] An older App Store build against the new backend: sessions start and end, the Dashboard and summary show a streak, Settings saves, and nothing errors.
+- [ ] Each Focus Mode, Pomodoro, Custom Breaks, a Planner session and the Live Activity (Lock Screen, Dynamic Island, Watch) work as in sections 9, 11 and 12.
+- [ ] Sign out and in as another account: the Dashboard never shows the previous account's streak.
+
 ---
 
 ## Results
@@ -310,5 +392,7 @@ Read the result in the test screen after each case. Note anything that isn't the
 | 9. Custom Breaks        |          |        |       |              |       |
 | 10. Focus-Risk warning  |          |        |       |              |       |
 | 11. Live Activity/Watch |          |        |       |              |       |
+| 12. Focus Modes         |          |        |       |              |       |
+| 13. Gamification        |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________
