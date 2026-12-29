@@ -246,7 +246,8 @@ const getDistractionStats = {
       sessionsWithDistractions: perSession.size,
       avgDistractionsPerSession: sessions.length ? round1(total / sessions.length) : null,
       topApps: Object.entries(apps).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([app, count]) => ({ app, count })),
-      note: 'Counts only events the app detected; zero can mean none were detected.',
+      note: 'Counts only events the app reported. Current app versions never report blocked app attempts: they '
+          + 'stay on the user\'s phone. Zero can mean none were reported, not that there were none.',
     };
   },
 };
