@@ -5,7 +5,8 @@
 // sign out, delete account) stay in Settings, so nothing appears twice.
 //
 // Every number comes from the server (GET /user/stats, GET /milestones): the
-// app loads only the last 100 sessions, so it can't count them itself.
+// app loads only the last 100 sessions, so it can't count them itself. Only
+// Temptations Resisted, and its two milestones, are kept on the phone.
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl,
@@ -15,6 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import HeaderLeft from '../components/HeaderLeft';
+import TemptationsCard from '../components/TemptationsCard';
+import { useTemptations } from '../utils/temptationStore';
 import RecallStatsCard from '../components/recall/RecallStatsCard';
 import { getRecallStats, peekRecallStats } from '../api/recall';
 import { cachedFetch, peekCached } from '../api/client';
@@ -23,7 +26,7 @@ import { useResponsive } from '../utils/responsive';
 import { whenFlushed } from '../utils/pendingEnds';
 import { isFocusStreak, streakText } from '../utils/streak';
 import {
-  parseMilestones, allMilestones, progressText, progressRatio, focusTotalText, type Milestone,
+  parseMilestones, allMilestones, phoneMilestones, progressText, progressRatio, focusTotalText, type Milestone,
 } from '../utils/milestones';
 
 type Stats = { sessions: number; totalFocusSec: number; focusStreak?: unknown };
@@ -80,6 +83,8 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
   }, [token]);
 
   useEffect(() => { load(); }, [load]);
+
+  const temptations = useTemptations(token);
 
   const onRefresh = () => { setRefreshing(true); load(); };
 
@@ -144,9 +149,10 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
             <StreakCard streak={streak} />
 
             {/* ── Milestones ──────────────────────────────────────────────── */}
-            <MilestoneList milestones={allMilestones(serverMilestones)} />
+            <MilestoneList milestones={allMilestones(serverMilestones, phoneMilestones(temptations))} />
 
             {recall && <RecallStatsCard stats={recall} style={s.streakCard} />}
+            {temptations && <TemptationsCard state={temptations} style={s.streakCard} />}
           </>
         )}
       </ScrollView>

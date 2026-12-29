@@ -7,6 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import StrikeLockCard from '../components/StrikeLockCard';
+import BlockedAppRows from '../components/BlockedAppRows';
+import { readTemptationsParam, temptationLine } from '../utils/temptations';
 import RecallPrompt from '../components/recall/RecallPrompt';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -58,6 +60,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   // reply; none when it didn't answer). No popup.
   const milestones   = milestoneLines(nav.params.milestonesEarned);
 
+  // Temptations Resisted: completed sessions that blocked apps (null otherwise).
+  const resisted     = readTemptationsParam(nav.params.temptations);
+
   const stats: { value: string; label: string }[] = [
     ...(hadBreaks
       ? [
@@ -69,8 +74,8 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
     { value: focusScore, label: 'Focus Score' },
     ...(blockedLabel ? [{ value: blockedLabel, label: 'Blocked' }] : []),
     // Hidden (not 0) until blocked attempts can actually be counted, and in
-    // modes that block nothing (Easy, Strict).
-    ...(blockedAttemptsSupported() && shieldsApps(focusMode) ? [{ value: attempts, label: 'Blocked attempts' }] : []),
+    // modes that block nothing (Easy, Strict). The temptations line replaces it.
+    ...(!resisted && blockedAttemptsSupported() && shieldsApps(focusMode) ? [{ value: attempts, label: 'Blocked attempts' }] : []),
   ];
 
   // ── Entrance animations ──────────────────────────────────────────────────────
@@ -155,6 +160,13 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
               <Text key={line} style={styles.milestoneLine}>{line}</Text>
             ))}
           </View>
+        )}
+
+        {resisted && (
+          <Card style={styles.recall} padding={spacing.xl}>
+            <Text style={styles.resistedLine}>{temptationLine(resisted.total)}</Text>
+            <BlockedAppRows apps={resisted.apps} />
+          </Card>
         )}
 
         {/* Completed Study session: one optional note, made into a Recall Card. */}
@@ -266,6 +278,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg, paddingHorizontal: spacing.xl,
     marginBottom: spacing.xxl,
   },
+  resistedLine: { fontSize: fontSize.md, fontWeight: '600', color: colors.ink, textAlign: 'center' },
   recall:     { alignSelf: 'stretch', marginBottom: spacing.xxl },
   strikeLock: { alignSelf: 'stretch', marginBottom: spacing.xxl },
   // Pulled up under the streak box, which keeps its own bottom margin.

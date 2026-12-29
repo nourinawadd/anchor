@@ -7,6 +7,8 @@ import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { cachedFetch, peekCached } from '../api/client';
 import { GlassButton } from '../components/Glass';
+import TemptationsCard from '../components/TemptationsCard';
+import { useTemptations } from '../utils/temptationStore';
 import RecallStatsCard from '../components/recall/RecallStatsCard';
 import { getRecallStats, peekRecallStats } from '../api/recall';
 import { unitWord, type FocusStreak } from '../utils/streak';
@@ -122,6 +124,8 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
       .catch(console.error);
   }, [filter, nav.token]);
 
+  const temptations = useTemptations(nav.token);   // null where they can't be counted
+
   // Lifetime, so not tied to the period filter. Hidden until loaded.
   const [recall, setRecall] = useState(() => peekRecallStats(nav.token));
   useEffect(() => {
@@ -226,6 +230,7 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
           )}
         </Card>
 
+        {temptations && <TemptationsCard state={temptations} week style={s.card} />}
         {recall && <RecallStatsCard stats={recall} chart style={s.card} />}
 
         <View style={{ height: 44 }} />

@@ -17,6 +17,7 @@ import {
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { isPadDevice, useResponsive } from '../utils/responsive';
+import { clearTemptations } from '../utils/temptationStore';
 import { apiFetch } from '../api/client';
 import { updateAndSync } from '../utils/userSettings';
 import {
@@ -128,6 +129,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     setDeleting(true);
     try {
       await apiFetch('/user/me', token, { method: 'DELETE' });
+      await clearTemptations(token);
       setDeleteModal(false);
       nav.signOut();
     } catch (e: any) {
