@@ -144,8 +144,9 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   const focusStreak = nav.streak;
   const streak      = focusStreak?.current ?? null;
   const streakUnit  = focusStreak?.unit ?? 'days';
-  // Freezes only work in Daily mode, so they're shown only there.
-  const freezes     = focusStreak?.mode === 'DAILY' ? focusStreak.freezes : 0;
+  // Freezes are shown in both modes: in Weekly they're kept (not earned or
+  // used) and work again after switching back to Daily (docs/gamification.md).
+  const freezes     = focusStreak?.freezes ?? 0;
 
   // "A freeze kept your 12-day streak alive.": shown once, on this visit, then
   // the server is told it was seen so it isn't sent again. No popup.
