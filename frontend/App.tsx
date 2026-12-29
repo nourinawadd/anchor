@@ -57,6 +57,7 @@ import {
 import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
 import { syncAttempts } from './utils/attemptSync';
+import { recallParam } from './utils/recall';
 import { STRICT_AWAY_STORAGE_KEY, shieldsApps, type StrikeReason } from './utils/focusMode';
 import { getFacts as getPresenceFacts } from 'anchor-app-presence';
 import { decideStrictAbsence } from './utils/presence';
@@ -582,7 +583,7 @@ export default function App() {
     // The latest orphan finalised here, with its /end reply, for the summary.
     type EndReply = {
       session: {
-        dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number;
+        status?: string; dateStr?: string; focusScore: number | null; actualDurationSec?: number | null; breaksTaken?: number; breakMinutes?: number;
         strike?: boolean; strikeReason?: StrikeReason | null;
       };
       streak?: number;
@@ -731,6 +732,7 @@ export default function App() {
         customName:      live.title,
         // Always set: '' (no mode) must not inherit a mode from merged params.
         focusMode:       live.focusMode ?? '',
+        sessionType:     live.sessionType ?? '',
         blockedApps:     (live.blockedApps ?? []).join(','),
         nfcTag:          '',
       });
@@ -761,6 +763,7 @@ export default function App() {
           // Milestones newly earned by every session ended here, not only
           // this one.
           ...milestonesParam(earnedHere),
+          ...recallParam(res.session),
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',

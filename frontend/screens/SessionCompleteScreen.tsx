@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import StrikeLockCard from '../components/StrikeLockCard';
+import RecallPrompt from '../components/recall/RecallPrompt';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
@@ -96,6 +97,8 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
       style={styles.screen}
       contentContainerStyle={[styles.container, { paddingHorizontal: spacing.xl + sidePadding }]}
       showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       {/* ── Completion icon ─────────────────────────────────────────────────── */}
       <Animated.View style={[styles.iconCircle, isStrike && styles.iconCircleStrike, { transform: [{ scale: iconScale }] }]}>
@@ -152,6 +155,16 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
               <Text key={line} style={styles.milestoneLine}>{line}</Text>
             ))}
           </View>
+        )}
+
+        {/* Completed Study session: one optional note, made into a Recall Card. */}
+        {!!nav.params.recallSessionId && (
+          <RecallPrompt
+            key={nav.params.recallSessionId}
+            sessionId={nav.params.recallSessionId}
+            token={nav.token}
+            style={styles.recall}
+          />
         )}
 
         {/* A Hard strike keeps the apps blocked; the tag unblocks them. */}
@@ -253,6 +266,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg, paddingHorizontal: spacing.xl,
     marginBottom: spacing.xxl,
   },
+  recall:     { alignSelf: 'stretch', marginBottom: spacing.xxl },
   strikeLock: { alignSelf: 'stretch', marginBottom: spacing.xxl },
   // Pulled up under the streak box, which keeps its own bottom margin.
   milestones:    { alignSelf: 'stretch', marginTop: -spacing.md, marginBottom: spacing.xxl, gap: spacing.xs },

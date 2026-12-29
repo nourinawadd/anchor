@@ -15,6 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import HeaderLeft from '../components/HeaderLeft';
+import RecallStatsCard from '../components/recall/RecallStatsCard';
+import { getRecallStats, peekRecallStats } from '../api/recall';
 import { cachedFetch, peekCached } from '../api/client';
 import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
@@ -48,6 +50,7 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
     return cached === undefined ? undefined : parseMilestones(cached);
   });
   const [loading,    setLoading]    = useState(stats === undefined || serverMilestones === undefined);
+  const [recall,     setRecall]     = useState(() => peekRecallStats(token));
   const [refreshing, setRefreshing] = useState(false);
   const [error,      setError]      = useState<string | null>(null);
 
@@ -57,6 +60,8 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
     try {
       // Offline ends go first, so their sessions and milestones are counted.
       await whenFlushed();
+      // On its own: the Profile still loads if this fails.
+      getRecallStats(token).then(r => { if (r) setRecall(r); });
       const [s, m] = await Promise.all([
         cachedFetch<Stats>(STATS_PATH, token),
         cachedFetch<unknown>(MILESTONES_PATH, token),
@@ -140,6 +145,8 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
 
             {/* ── Milestones ──────────────────────────────────────────────── */}
             <MilestoneList milestones={allMilestones(serverMilestones)} />
+
+            {recall && <RecallStatsCard stats={recall} style={s.streakCard} />}
           </>
         )}
       </ScrollView>

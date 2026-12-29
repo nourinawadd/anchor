@@ -7,6 +7,8 @@ import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { cachedFetch, peekCached } from '../api/client';
 import { GlassButton } from '../components/Glass';
+import RecallStatsCard from '../components/recall/RecallStatsCard';
+import { getRecallStats, peekRecallStats } from '../api/recall';
 import { unitWord, type FocusStreak } from '../utils/streak';
 
 type FilterType = 'Day' | 'Week' | 'Month';
@@ -27,6 +29,9 @@ type SummaryResponse = {
   longestStreak:     number;
   /** The Focus Streak (absent from older servers). Gives the unit: days or weeks. */
   focusStreak?:      FocusStreak;
+  /** Completed focus by session type (absent from older servers). */
+  studyFocusMinutes?: number;
+  otherFocusMinutes?: number;
   barData:           BarItem[];
 };
 
@@ -117,6 +122,13 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
       .catch(console.error);
   }, [filter, nav.token]);
 
+  // Lifetime, so not tied to the period filter. Hidden until loaded.
+  const [recall, setRecall] = useState(() => peekRecallStats(nav.token));
+  useEffect(() => {
+    if (!nav.token) return;
+    getRecallStats(nav.token).then(r => { if (r) setRecall(r); });
+  }, [nav.token]);
+
   const barData    = summary?.barData ?? [];
   const maxMins    = Math.max(...barData.map(b => b.minutes), 1);
   const hasData    = (summary?.sessionsCount ?? 0) > 0;
@@ -163,6 +175,14 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
           <Tile label="Avg score"  value={hasData ? String(Math.round(summary!.averageFocusScore)) : '—'} sub="per session" />
         </View>
 
+        {/* Study and other focus time. Sessions from before the choice existed are in neither. */}
+        {summary?.studyFocusMinutes !== undefined && summary.otherFocusMinutes !== undefined && (
+          <View style={s.row}>
+            <Tile label="Study" value={fmtHours(summary.studyFocusMinutes)} sub={periodLabel} />
+            <Tile label="Other" value={fmtHours(summary.otherFocusMinutes)} sub={periodLabel} />
+          </View>
+        )}
+
         {/* Bar chart (its totals are the tiles above) */}
         <Card padding={spacing.xl} style={s.card}>
           <Text style={s.cardLabel}>{chartTitle} Focus</Text>
@@ -205,6 +225,8 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
             <Text style={s.emptyMsg}>Complete sessions to build your health score</Text>
           )}
         </Card>
+
+        {recall && <RecallStatsCard stats={recall} chart style={s.card} />}
 
         <View style={{ height: 44 }} />
       </ScrollView>

@@ -29,6 +29,7 @@ import { decideStrictAbsence, strictDeadline, LOCK_FROM_ANCHOR_MS } from '../uti
 import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import { streakFromEndReply, streakParams } from '../utils/streak';
 import { earnedFromEndReply, milestonesParam, type EarnedMilestone } from '../utils/milestones';
+import { recallParam } from '../utils/recall';
 import { hardLockPlan, HARD_MAX_ATTEMPTS } from '../utils/hardLock';
 import { rememberStrikeLock } from '../utils/strikeLock';
 import { syncAttempts } from '../utils/attemptSync';
@@ -365,6 +366,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         // older backend (no Focus Modes) reads.
         ...(focusMode ? { focusMode } : {}),
         blockApps:   shields,
+        // Study or Other (Recall Cards). '' when resumed from an older session.
+        ...(nav.params.sessionType ? { sessionType: nav.params.sessionType } : {}),
         // The server derives the session's day from startedAt in this zone;
         // dateStr is still sent for older backends.
         timezone:    Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -1040,6 +1043,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     // Milestones this session newly earned, as the server answered. An end
     // sent later (offline) shows them only on the Profile.
     let milestonesEarned: EarnedMilestone[] = [];
+    // Set when the server stored a completed Study session (Recall Cards).
+    let recall = recallParam(null);
     let strike: { reason: StrikeReason | null } | null = null;
     let serverAnswered = false;
 
@@ -1059,7 +1064,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       try {
         const res = await apiFetch<{
           session: {
-            id?: string; dateStr?: string; focusScore: number | null; breakMinutes?: number; breaksTaken?: number;
+            id?: string; status?: string; dateStr?: string; focusScore: number | null; breakMinutes?: number; breaksTaken?: number;
             strike?: boolean; strikeReason?: StrikeReason | null;
           };
           streak?: number;
@@ -1081,6 +1086,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         streakInfo         = streakFromEndReply(res);
         if (streakInfo?.focusStreak) nav.applyStreak(streakInfo.focusStreak);
         milestonesEarned   = earnedFromEndReply(res);
+        recall             = recallParam(res.session);
         blockedAttemptsVal = res.hardAttempts?.attempts ?? res.blockedAppAttempts ?? 0;
         // Server's break totals win; a server without break support omits them.
         if (typeof res.session.breaksTaken  === 'number') breaksTaken  = res.session.breaksTaken;
@@ -1146,6 +1152,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       blockedAttempts: String(blockedAttemptsVal),
       ...streakParams(streakInfo),
       ...milestonesParam(milestonesEarned),
+      ...recall,
       finishedWhileClosed: '',
       // Always set (0 when none) so a previous session's values can't carry over
       // through the merged nav params. Pomodoro breaks aren't Custom Breaks.
