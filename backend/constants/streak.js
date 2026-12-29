@@ -6,8 +6,13 @@
  * Release day of the Focus Streak rules. Days before it keep the old rule (any
  * completed session counts, no freezes), so nobody's streak drops when this
  * ships. The 15-minute minimum and freezes apply from this day on.
+ *
+ * It must be on or after the day this backend is deployed: a date already
+ * past would judge those days by the new rule after the fact, and a short
+ * session on them would no longer keep a streak. Move it if the deploy slips.
+ * A Saturday, so it is also the first day of a streak week.
  */
-export const STREAK_RELEASE_DATE = '2026-12-28';
+export const STREAK_RELEASE_DATE = '2027-01-02';
 
 /** Weeks run Saturday to Friday (0 = Sunday … 6 = Saturday). */
 export const WEEK_START_WEEKDAY = 6;

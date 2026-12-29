@@ -200,7 +200,7 @@ The spec above doesn't settle these points, and the code needs an answer for eac
 - **Streak-at-risk notification:** keep the existing one and add no new ones.
     - Daily: send it only when today isn't a focus day yet and the user has no freeze.
     - Weekly: send it only when every day left in the week is needed to reach the target.
-- **Release day** is 28 December 2026 (`STREAK_RELEASE_DATE`). Focus days before it don't count toward earning a freeze.
+- **Release day** is 2 January 2027 (`STREAK_RELEASE_DATE`). Focus days before it don't count toward earning a freeze. It must be on or after the day the backend is deployed (a past date would judge those days by the new rule after the fact), so move it if the deploy slips.
 - **The 15-minute minimum** with the 60-second tolerance: a completed session counts when its focus time is 14 minutes or more.
 - **Daily → Weekly recount** counts back only through weeks that overlap the current daily run, so weeks before a missed day that broke the daily streak aren't added back.
 - **Freezes in Weekly mode** are kept: shown, not earned or used, and they work again after switching back to Daily. Switching to Daily starts the count toward the next freeze from 0.
