@@ -1,21 +1,25 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import {
-  View, Text, ScrollView, TouchableOpacity,
-  Switch, StyleSheet, Platform, Alert, TextInput,
-} from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Platform, Alert, Keyboard } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps, NavParams } from '../App';
 import Card from '../components/Card';
-import SectionLabel from '../components/SectionLabel';
-import WheelPicker from '../components/WheelPicker';
+import SubjectPills from '../components/session/SubjectPills';
+import DurationDial from '../components/session/DurationDial';
+import SetupRows from '../components/session/SetupRows';
+import StartBar, { PrimaryButton } from '../components/session/StartBar';
+import TimeSheet from '../components/session/TimeSheet';
+import FocusModeSheet from '../components/session/FocusModeSheet';
+import BreaksSheet from '../components/session/BreaksSheet';
+import SessionTypeToggle from '../components/session/SessionTypeToggle';
+import RecallWarmup from '../components/recall/RecallWarmup';
+import CategoryStep from '../components/session/CategoryStep';
 import { colors, spacing, radii, fontSize, ui } from '../constants/theme';
 import { apiFetch } from '../api/client';
 import { hSelection, hLight, hMedium, hWarning } from '../utils/haptics';
 import { isPadDevice, useResponsive } from '../utils/responsive';
 import { isNFCSupported } from '../utils/nfc';
 import { SessionCategory } from '../store/user';
-import type { BreakPlan } from '../store/sessions';
 import FocusRiskNotice from '../components/FocusRiskNotice';
 import { fetchFocusRisk } from '../api/focusRisk';
 import {
@@ -36,13 +40,19 @@ import {
   type ScreenTimeSelectionSummary,
   type ScreenTimeAuthStatus,
 } from 'anchor-screen-time';
-import { GlassButton } from '../components/Glass';
+import { getDueCards } from '../api/recall';
+import { initialSessionType, SESSION_TYPE_STORAGE_KEY, type DueCards, type SessionType } from '../utils/recall';
 import { clockTime } from '../utils/hardLock';
 import { getStrikeLockEnd, unlockStrikeWithTag } from '../utils/strikeLock';
 import {
   pickableModes, hardAvailable, modeLabel, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps,
   initialFocusMode, mediumStartIssue, type FocusMode,
 } from '../utils/focusMode';
+import {
+  nextDuration, prevDuration, formatMinutes, plannedBreaksIssue, buildBreakPlan, breaksSummary, resolveCategory,
+  POMO_PRESETS, POMO_ROUNDS_MIN, POMO_ROUNDS_MAX,
+  type BreakKind, type OnDemand, type PlannedBreak, type PomoPreset,
+} from '../utils/sessionSetup';
 
 const DURATIONS = [15, 25, 30, 45, 60, 90];
 // Opened from a plan block (Planner, Course, Calendar, Dashboard) or an AI
@@ -66,132 +76,65 @@ function readPrefill(p: NavParams): Prefill | null {
   };
 }
 
-const HOURS   = Array.from({ length: 9 },  (_, i) => i);   // 0–8 hours
-const MINUTES = Array.from({ length: 60 }, (_, i) => i);   // 0–59 min
-
 // Focus-Risk: wait for the user to stop adjusting before asking the server.
 const RISK_DEBOUNCE_MS = 600;
 
-// Remember the last duration dialed on the wheels (like the iOS Clock timer).
+// Remember the last duration set (like the iOS Clock timer).
 const LAST_DURATION_KEY = '@anchor:lastDuration';
 
-const POMO_PRESETS = [
-  { label: '25 / 5',  work: 25, brk: 5  },
-  { label: '50 / 10', work: 50, brk: 10 },
-  { label: '30 / 10', work: 30, brk: 10 },
-  { label: '15 / 3',  work: 15, brk: 3  },
-] as const;
+// The category of the last session set up on this device.
+const LAST_CATEGORY_KEY = '@anchor:lastCategory';
+const saveLastCategory = (id: string) => { AsyncStorage.setItem(LAST_CATEGORY_KEY, id).catch(() => {}); };
 
-type PomoPreset = typeof POMO_PRESETS[number];
+// iOS won't present the Screen Time picker while a sheet is still closing. The
+// sheet says when it has closed; this is only in case it never does.
+const SHEET_CLOSE_MAX_MS = 1500;
+
+// The warm-up isn't shown again when the user comes straight back (e.g. from a
+// cancelled NFC scan) and taps Start again.
+const WARMUP_REPEAT_MS = 10 * 60_000;
+let warmupDoneAtMs = 0;
+
 type ScreenState = 'category-select' | 'session-create';
-
-// ─── Custom Breaks (Countdown only) ────────────────────────────────────────────
-type PlannedBreak = BreakPlan['planned'][number];
-
-const MAX_PLANNED_BREAKS   = 10;
-const BREAK_LEN_MIN        = 1;
-const BREAK_LEN_MAX        = 60;
-const OD_MAX_BREAKS_LIMIT  = 10;
-const OD_MAX_MINUTES_LIMIT = 180;
-
-/** First problem with the planned breaks for a session of `sessionMin`, or null. */
-function plannedBreaksIssue(list: PlannedBreak[], sessionMin: number): string | null {
-  if (list.length > MAX_PLANNED_BREAKS) return `You can plan at most ${MAX_PLANNED_BREAKS} breaks.`;
-  const seen = new Set<number>();
-  for (const b of list) {
-    if (b.startAfter < 1 || b.startAfter >= sessionMin) {
-      return `A break at ${b.startAfter} min starts after the session ends (${sessionMin} min). Remove it or make the session longer.`;
-    }
-    if (b.duration < BREAK_LEN_MIN || b.duration > BREAK_LEN_MAX) {
-      return `Breaks must be ${BREAK_LEN_MIN}–${BREAK_LEN_MAX} minutes long.`;
-    }
-    if (seen.has(b.startAfter)) return `Two breaks start at ${b.startAfter} min.`;
-    seen.add(b.startAfter);
-  }
-  return null;
-}
-
-/** −/+ stepper styled like the screen's chips. */
-function Stepper({ label, value, min, max, step = 1, unit, onChange }: {
-  label: string; value: number; min: number; max: number; step?: number; unit?: string;
-  onChange: (v: number) => void;
-}) {
-  const atMin = value <= min;
-  const atMax = value >= max;
-  return (
-    <View style={styles.stepperRow}>
-      <Text style={styles.stepperLabel}>{label}</Text>
-      <View style={styles.stepperControls}>
-        <GlassButton
-          style={[styles.stepperBtn, atMin && styles.stepperBtnDisabled]}
-          onPress={() => { hSelection(); onChange(Math.max(min, value - step)); }}
-          disabled={atMin}
-          hitSlop={6}
-          accessibilityLabel={`Decrease ${label}`}
-        >
-          <Ionicons name="remove" size={18} color={colors.ink} />
-        </GlassButton>
-        <Text style={styles.stepperValue}>{value}{unit ? ` ${unit}` : ''}</Text>
-        <GlassButton
-          style={[styles.stepperBtn, atMax && styles.stepperBtnDisabled]}
-          onPress={() => { hSelection(); onChange(Math.min(max, value + step)); }}
-          disabled={atMax}
-          hitSlop={6}
-          accessibilityLabel={`Increase ${label}`}
-        >
-          <Ionicons name="add" size={18} color={colors.ink} />
-        </GlassButton>
-      </View>
-    </View>
-  );
-}
+type OpenSheet = 'time' | 'mode' | 'breaks' | null;
 
 export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
-  // Pre-fill (read once, on mount): a known category skips the category step.
-  const [prefill]     = useState(() => readPrefill(nav.params));
-  const [prefillCat]  = useState(() =>
-    (nav.user.categories ?? []).find(c => c.id === prefill?.categoryId) ?? null);
-  const [screenState, setScreenState] = useState<ScreenState>(prefillCat ? 'session-create' : 'category-select');
+  const [prefill] = useState(() => readPrefill(nav.params));   // read once, on mount
+  const [screenState, setScreenState] = useState<ScreenState>('session-create');
+  const [sheet, setSheet] = useState<OpenSheet>(null);
+  const openSheet  = (s: OpenSheet) => { Keyboard.dismiss(); setSheet(s); };
+  const closeSheet = () => setSheet(null);
+
   const [categories, setCategories] = useState<SessionCategory[]>(nav.user.categories || []);
-  const [newCategoryName, setNewCategoryName] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<SessionCategory | null>(prefillCat);
+  const [selectedCategory, setSelectedCategory] = useState<SessionCategory | null>(
+    () => (nav.user.categories ?? []).find(c => c.id === prefill?.categoryId) ?? null);
+  // What the default category waits for (resolveCategory).
+  const [savedCategoryId, setSavedCategoryId] = useState<string | null | undefined>(undefined);
+  const [categoriesRefreshed, setCategoriesRefreshed] = useState(false);
+  const categoryEdits = useRef(0);   // categories added, renamed or deleted here
+  const [deletingCategoryId, setDeletingCategoryId] = useState<string | null>(null);
   const [sessionName, setSessionName] = useState(prefill?.name ?? '');
 
   const [duration, setDuration] = useState(() =>
     prefill?.minutes ?? (DURATIONS.includes(nav.user.preferredDuration) ? nav.user.preferredDuration : 25),
   );
-  // Disables the page scroll while a duration wheel is being dragged, so the
-  // gesture stays in the wheel instead of moving the whole screen.
-  // Freeze the page while a wheel is grabbed. Done imperatively via
-  // setNativeProps (no React re-render) so touching a wheel can't trigger a
-  // full-screen re-render mid-gesture — that re-render was the scroll hitch,
-  // and the async state update let the page start scrolling before the freeze
-  // landed. setNativeProps applies on the native thread, instantly.
-  const bodyScrollRef = useRef<ScrollView>(null);
-  const freezeBody = useCallback(
-    (frozen: boolean) => bodyScrollRef.current?.setNativeProps({ scrollEnabled: !frozen }),
-    [],
-  );
   const durationHydrated = useRef(false);
-  const [pomodoro,   setPomodoro]   = useState(() => (prefill?.minutes ? false : nav.user.pomodoroEnabled));
+  // One kind of breaks at a time. Each kind keeps its own settings, so
+  // switching between them never loses what was set up.
+  const [breakKind,  setBreakKind]  = useState<BreakKind>(() =>
+    !prefill?.minutes && nav.user.pomodoroEnabled ? 'pomodoro' : 'none');
+  const pomodoro = breakKind === 'pomodoro';
   const [pomoPreset, setPomoPreset] = useState<PomoPreset>(POMO_PRESETS[0]);
   const [pomoRounds, setPomoRounds] = useState(2);
   const [stSummary, setStSummary]   = useState<ScreenTimeSelectionSummary | null>(null);
   const [stStatus,  setStStatus]    = useState<ScreenTimeAuthStatus>('notDetermined');
-  const [stBusy,    setStBusy]      = useState(false);
-  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
-  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
-  const [editCategoryName, setEditCategoryName] = useState('');
-  const [isSavingCategory, setIsSavingCategory] = useState(false);
-  const [deletingCategoryId, setDeletingCategoryId] = useState<string | null>(null);
+  /** Set while the Blocked apps row waits for its sheet to finish closing. */
+  const modeSheetClosedRef = useRef<(() => void) | null>(null);
 
-  // Custom Breaks (Countdown only)
+  // "My own" breaks (Countdown only, docs/custom-breaks.md)
   const [plannedBreaks, setPlannedBreaks] = useState<PlannedBreak[]>([]);
-  const [draftAfter,    setDraftAfter]    = useState(25);
-  const [draftLength,   setDraftLength]   = useState(5);
-  const [odMaxBreaks,   setOdMaxBreaks]   = useState(0);
-  const [odMaxMinutes,  setOdMaxMinutes]  = useState(0);
+  const [onDemand,      setOnDemand]      = useState<OnDemand>({ on: false, maxBreaks: 2, maxMinutes: 10 });
   const [unlockApps,    setUnlockApps]    = useState(false);
 
   // Focus mode (docs/focus-modes.md): the last one picked on this device; the
@@ -209,26 +152,55 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   }, []);
   const hardOk = hardAvailable({ lockReady: isHardLockReady(), nfc: nfcReady, tags: nav.userTags.length });
   const modes  = pickableModes(hardOk);
+  // Study or Other (docs/gamification.md §3): the last choice, Study the first time.
+  const fromPlan = prefill?.source === 'plan';
+  const [sessionType, setSessionType] = useState<SessionType>('STUDY');
+  const typePickedRef = useRef(false);
+  useEffect(() => {
+    AsyncStorage.getItem(SESSION_TYPE_STORAGE_KEY)
+      .then(saved => { if (!typePickedRef.current) setSessionType(initialSessionType(saved, fromPlan)); })
+      .catch(() => {});
+  }, [fromPlan]);
+  const pickSessionType = (t: SessionType) => {
+    typePickedRef.current = true;
+    setSessionType(t);
+    AsyncStorage.setItem(SESSION_TYPE_STORAGE_KEY, t).catch(() => {});
+  };
+
+  // Recall Cards due now, shown when a Study session is started. Optional: while
+  // loading, or if it fails, the session simply starts without them.
+  const [due, setDue] = useState<DueCards | null>(null);
+  const [warmupTo, setWarmupTo] = useState<'ActiveSession' | 'NFCScan' | null>(null);
+  useEffect(() => {
+    if (!nav.token || nav.hasLiveSession || prefill?.source === 'suggestion') return;
+    let alive = true;
+    getDueCards(nav.token).then(d => { if (alive && Array.isArray(d?.cards)) setDue(d); }).catch(() => {});
+    return () => { alive = false; };
+  }, [nav.token, nav.hasLiveSession, prefill]);
+
   const startingRef = useRef(false);     // Start is checking Medium's setup (no double start)
 
   // Focus-Risk warning (optional; never blocks Start)
   const [riskFetch,     setRiskFetch]     = useState<RiskFetchState>({ status: 'idle' });
   const [riskDismissed, setRiskDismissed] = useState(false);
 
-  // Load categories on mount
+  // Load categories and the last one used, on mount
   useEffect(() => {
     refreshCategories();
+    AsyncStorage.getItem(LAST_CATEGORY_KEY).then(setSavedCategoryId, () => setSavedCategoryId(null));
   }, []);
 
-  // Pre-filled category that wasn't in the cached list yet: select it once loaded.
+  // Selects a category when none is, or when the selected one is gone. A value
+  // that loads late never replaces one the user already tapped.
   useEffect(() => {
-    if (!prefill?.categoryId || selectedCategory) return;
-    const cat = categories.find(c => c.id === prefill.categoryId);
-    if (cat) { setSelectedCategory(cat); setScreenState('session-create'); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [categories]);
+    setSelectedCategory(current => resolveCategory({
+      categories, current, prefillId: prefill?.categoryId ?? null,
+      savedId: savedCategoryId, refreshed: categoriesRefreshed,
+    }));
+    if (categoriesRefreshed && categories.length === 0) setScreenState('category-select');
+  }, [categories, savedCategoryId, categoriesRefreshed, prefill]);
 
-  // Restore the last duration dialed on the wheels, then persist any change.
+  // Restore the last duration set, then persist any change.
   useEffect(() => {
     (async () => {
       try {
@@ -290,88 +262,76 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     return () => { alive = false; };
   }, []);
 
+  const updateCategories = (cats: SessionCategory[]) => {
+    categoryEdits.current += 1;
+    setCategories(cats);
+    nav.updateUser({ categories: cats });
+  };
+
   const refreshCategories = useCallback(async () => {
     try {
-      const cats = await apiFetch<SessionCategory[]>('/user/categories', nav.token);
+      let edits: number;
+      let cats: SessionCategory[];
+      // A list requested before an edit made here is out of date: ask again.
+      do {
+        edits = categoryEdits.current;
+        cats = await apiFetch<SessionCategory[]>('/user/categories', nav.token);
+      } while (edits !== categoryEdits.current);
       setCategories(cats);
       nav.updateUser({ categories: cats });
     } catch (err) {
       console.error('Failed to load categories:', err);
+    } finally {
+      setCategoriesRefreshed(true);
     }
   }, [nav.token]);
 
-  const createNewCategory = async () => {
-    if (!newCategoryName.trim()) {
+  const selectCategory = (cat: SessionCategory) => {
+    setSelectedCategory(cat);
+    saveLastCategory(cat.id);
+    setScreenState('session-create');
+  };
+
+  const createCategory = async (name: string): Promise<boolean> => {
+    if (!name.trim()) {
       Alert.alert('Error', 'Please enter a category name');
-      return;
+      return false;
     }
     if (categories.length >= 3) {
       Alert.alert('Limit reached', 'You can only have up to 3 categories.');
-      return;
+      return false;
     }
-
-    setIsCreatingCategory(true);
     try {
       const newCat = await apiFetch<SessionCategory>('/user/categories', nav.token, {
         method: 'POST',
-        body: JSON.stringify({ name: newCategoryName.trim() }),
+        body: JSON.stringify({ name: name.trim() }),
       });
-      const updatedCategories = [...categories, newCat];
-      setCategories(updatedCategories);
-      nav.updateUser({ categories: updatedCategories });
-      setNewCategoryName('');
-      setSelectedCategory(newCat);
-      setScreenState('session-create');
+      updateCategories([...categories, newCat]);
+      selectCategory(newCat);
+      return true;
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to create category');
-    } finally {
-      setIsCreatingCategory(false);
+      return false;
     }
   };
 
-  const selectCategory = (cat: SessionCategory) => {
-    hSelection();
-    setSelectedCategory(cat);
-    setScreenState('session-create');
-    setSessionName('');
-  };
-
-  const startEditCategory = (cat: SessionCategory) => {
-    setEditingCategoryId(cat.id);
-    setEditCategoryName(cat.name);
-  };
-
-  const cancelEditCategory = () => {
-    setEditingCategoryId(null);
-    setEditCategoryName('');
-  };
-
-  const saveEditCategory = async (cat: SessionCategory) => {
-    const trimmed = editCategoryName.trim();
+  const renameCategory = async (cat: SessionCategory, name: string): Promise<boolean> => {
+    const trimmed = name.trim();
     if (!trimmed) {
       Alert.alert('Error', 'Please enter a category name');
-      return;
+      return false;
     }
-    if (trimmed === cat.name) {
-      cancelEditCategory();
-      return;
-    }
-
-    setIsSavingCategory(true);
+    if (trimmed === cat.name) return true;
     try {
       const updated = await apiFetch<SessionCategory>(`/user/categories/${cat.id}`, nav.token, {
         method: 'PATCH',
         body: JSON.stringify({ name: trimmed }),
       });
-      const updatedCategories = categories.map(c => c.id === cat.id ? updated : c);
-      setCategories(updatedCategories);
-      nav.updateUser({ categories: updatedCategories });
-      if (selectedCategory?.id === cat.id) setSelectedCategory(updated);
-      cancelEditCategory();
+      updateCategories(categories.map(c => c.id === cat.id ? updated : c));
+      return true;
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to rename category');
-    } finally {
-      setIsSavingCategory(false);
+      return false;
     }
   };
 
@@ -388,14 +348,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
             setDeletingCategoryId(cat.id);
             try {
               await apiFetch(`/user/categories/${cat.id}`, nav.token, { method: 'DELETE' });
-              const updatedCategories = categories.filter(c => c.id !== cat.id);
-              setCategories(updatedCategories);
-              nav.updateUser({ categories: updatedCategories });
-              if (selectedCategory?.id === cat.id) {
-                setSelectedCategory(null);
-                setScreenState('category-select');
-              }
-              if (editingCategoryId === cat.id) cancelEditCategory();
+              updateCategories(categories.filter(c => c.id !== cat.id));
             } catch (err: any) {
               Alert.alert('Error', err?.message || 'Failed to delete category');
             } finally {
@@ -416,7 +369,6 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       );
       return;
     }
-    setStBusy(true);
     try {
       let status = stStatus;
       if (status !== 'approved') {
@@ -434,48 +386,26 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       if (summary !== null) setStSummary(summary);
     } catch (err: any) {
       Alert.alert('Screen Time error', err?.message ?? 'Could not open the app picker.');
-    } finally {
-      setStBusy(false);
     }
+  };
+
+  const openBlockedApps = async () => {
+    // Only while closing: the picker may never answer (swiped away), so waiting
+    // for it here would leave the row dead.
+    if (modeSheetClosedRef.current) return;
+    await new Promise<void>(resolve => {
+      modeSheetClosedRef.current = resolve;
+      setTimeout(resolve, SHEET_CLOSE_MAX_MS);
+      closeSheet();
+    });
+    modeSheetClosedRef.current = null;
+    await configureScreenTime();
   };
 
   const pomoDuration = pomoPreset.work * pomoRounds;
 
-  // ── Custom Breaks ──
-  // A planned break must start before the session ends: startAfter ≤ duration − 1.
-  const maxBreakStart  = Math.max(1, duration - 1);
-  const draftAfterShown = Math.min(Math.max(1, draftAfter), maxBreakStart);
-  const draftTaken     = plannedBreaks.some(b => b.startAfter === draftAfterShown);
-  const canAddBreak    = duration >= 2 && plannedBreaks.length < MAX_PLANNED_BREAKS && !draftTaken;
-  const odEnabled      = odMaxBreaks > 0 && odMaxMinutes > 0;   // either at 0 → off
-
-  const addPlannedBreak = () => {
-    if (!canAddBreak) return;
-    hLight();
-    const next = [...plannedBreaks, { startAfter: draftAfterShown, duration: draftLength }]
-      .sort((a, b) => a.startAfter - b.startAfter);
-    setPlannedBreaks(next);
-    // Suggest the next slot 25 min later (the stepper clamps it to the session).
-    setDraftAfter(draftAfterShown + 25);
-  };
-
-  const removePlannedBreak = (startAfter: number) => {
-    hLight();
-    setPlannedBreaks(prev => prev.filter(b => b.startAfter !== startAfter));
-  };
-
-  // Only Countdown sessions with something set up get a plan; otherwise nothing
-  // is passed and the session behaves exactly as before.
-  const breakPlan: BreakPlan | null =
-    !pomodoro && (plannedBreaks.length > 0 || odEnabled)
-      ? {
-          planned:               plannedBreaks,
-          allowance:             odEnabled ? { maxBreaks: odMaxBreaks, maxMinutes: odMaxMinutes } : null,
-          // Only a Medium session blocks apps, so only it has anything to unlock.
-          unlockAppsDuringBreak: modeBlocks && unlockApps,
-        }
-      : null;
-  const breakIssue = !pomodoro ? plannedBreaksIssue(plannedBreaks, duration) : null;
+  const breakPlan = buildBreakPlan({ kind: breakKind, planned: plannedBreaks, onDemand, modeBlocks, unlockApps });
+  const breakIssue = breakKind === 'custom' ? plannedBreaksIssue(plannedBreaks, duration) : null;
 
   // ── Focus-Risk ──
   // One prediction per distinct setup (category · length · mode), debounced.
@@ -520,7 +450,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const applyRiskAction = (action: RiskAction) => {
     hLight();
     if (action.kind === 'use_minutes') setDuration(action.minutes);
-    else setPomodoro(true);
+    else setBreakKind('pomodoro');
     setRiskDismissed(true);
   };
 
@@ -534,6 +464,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     pomodoroBreak: String(pomoPreset.brk),
     blockedApps:   '',
     focusMode,
+    sessionType,
     ...(breakPlan ? { breakPlan: JSON.stringify(breakPlan) } : {}),
     ...(riskPredictionId ? { riskPredictionId } : {}),
     // Links the session to its block: the server marks it IN_PROGRESS, then
@@ -610,13 +541,22 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       if (modeBlocks && !(await blockingReady())) return;
       if (focusMode === 'HARD' && !(await hardLockFree())) return;
       hMedium();
-      nav.navigate(screen, startParams);
+      if (sessionType === 'STUDY' && due?.cards.length && Date.now() - warmupDoneAtMs > WARMUP_REPEAT_MS) {
+        setWarmupTo(screen);
+        return;
+      }
+      begin(screen);
     } finally {
       startingRef.current = false;
     }
   };
+  const begin = (screen: 'ActiveSession' | 'NFCScan') => {
+    if (!startParams) return;
+    saveLastCategory(startParams.categoryId);
+    nav.navigate(screen, startParams);
+  };
 
-  // ✕: back to where New Session was opened from (the Dashboard if nothing is below).
+  // Back to where New Session was opened from (the Dashboard if nothing is below).
   const close = () => { if (nav.canGoBack) nav.goBack(); else nav.reset('Dashboard'); };
 
   // Only one session at a time: while one runs in the background, offer the way back.
@@ -638,14 +578,41 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
             </View>
             <Ionicons name="timer-outline" size={26} color={colors.ink} />
           </Card>
-          <GlassButton
-            style={styles.nfcBtn}
+          <PrimaryButton
+            label="Return to session"
             onPress={() => { hMedium(); nav.navigate('ActiveSession'); }}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.nfcBtnText}>Return to session</Text>
-          </GlassButton>
+            style={styles.returnBtn}
+          />
         </View>
+      </View>
+    );
+  }
+
+  if (warmupTo && due) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.header}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            // Answered cards are no longer due: load the list again.
+            onPress={() => {
+              setWarmupTo(null);
+              setDue(null);
+              getDueCards(nav.token).then(setDue).catch(() => {});
+            }}
+            accessibilityLabel="Back to New Session"
+          >
+            <Ionicons name="arrow-back" size={24} color={colors.ink} />
+          </TouchableOpacity>
+          <Text style={styles.title}>Warm-up</Text>
+          <View style={styles.headerSpacer} />
+        </View>
+        <RecallWarmup
+          due={due}
+          token={nav.token}
+          sidePadding={sidePadding}
+          onDone={() => { warmupDoneAtMs = Date.now(); begin(warmupTo); }}
+        />
       </View>
     );
   }
@@ -654,124 +621,41 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     return (
       <View style={styles.screen}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Close">
-            <Ionicons name="close" size={24} color={colors.ink} />
-          </TouchableOpacity>
+          {selectedCategory ? (
+            <TouchableOpacity style={styles.backBtn} onPress={() => setScreenState('session-create')} accessibilityLabel="Back to New Session">
+              <Ionicons name="arrow-back" size={24} color={colors.ink} />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Close">
+              <Ionicons name="close" size={24} color={colors.ink} />
+            </TouchableOpacity>
+          )}
           <Text style={styles.title}>Session Categories</Text>
           <View style={styles.headerSpacer} />
         </View>
-
-        <ScrollView contentContainerStyle={[styles.body, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
-          <SectionLabel noTopMargin>Your Categories</SectionLabel>
-          
-          {categories.length === 0 ? (
-            <Text style={styles.emptyText}>No categories yet. Create one to get started!</Text>
-          ) : (
-            <View style={styles.categoryGrid}>
-              {categories.map(cat => (
-                <View key={cat.id} style={styles.categoryCard}>
-                  {editingCategoryId === cat.id ? (
-                    <View style={styles.categoryEditWrap}>
-                      <TextInput
-                        style={styles.categoryEditInput}
-                        value={editCategoryName}
-                        onChangeText={setEditCategoryName}
-                        autoFocus
-                        maxLength={100}
-                        editable={!isSavingCategory}
-                      />
-                      <View style={styles.categoryEditActions}>
-                        <TouchableOpacity
-                          style={styles.categoryEditBtn}
-                          onPress={() => saveEditCategory(cat)}
-                          disabled={isSavingCategory}
-                          hitSlop={8}
-                        >
-                          <Ionicons name="checkmark" size={20} color={colors.success} />
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.categoryEditBtn}
-                          onPress={cancelEditCategory}
-                          disabled={isSavingCategory}
-                          hitSlop={8}
-                        >
-                          <Ionicons name="close" size={20} color={colors.muted} />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ) : (
-                    <>
-                      <TouchableOpacity
-                        style={styles.categoryCardBody}
-                        onPress={() => selectCategory(cat)}
-                        activeOpacity={0.75}
-                      >
-                        <Ionicons name="folder" size={32} color={colors.ink} />
-                        <Text style={styles.categoryName}>{cat.name}</Text>
-                      </TouchableOpacity>
-                      <View style={styles.categoryCardActions}>
-                        <GlassButton
-                          style={styles.categoryActionBtn}
-                          onPress={() => startEditCategory(cat)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={styles.categoryActionBtnText}>Rename</Text>
-                        </GlassButton>
-                        <GlassButton
-                          style={styles.categoryActionBtn}
-                          onPress={() => deleteCategory(cat)}
-                          disabled={deletingCategoryId === cat.id}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.categoryActionBtnText, styles.categoryActionBtnTextDanger]}>Delete</Text>
-                        </GlassButton>
-                      </View>
-                    </>
-                  )}
-                </View>
-              ))}
-            </View>
-          )}
-
-          <SectionLabel>Create New Category</SectionLabel>
-          {categories.length >= 3 ? (
-            <Text style={styles.emptyText}>You've reached the maximum of 3 categories.</Text>
-          ) : (
-            <Card style={styles.createCard} padding={spacing.md}>
-              <TextInput
-                style={styles.input}
-                placeholder="Category name (e.g., Work, Fitness, Learning)"
-                placeholderTextColor={colors.muted}
-                value={newCategoryName}
-                onChangeText={setNewCategoryName}
-                editable={!isCreatingCategory}
-                maxLength={100}
-              />
-              <GlassButton
-                style={[styles.createBtn, isCreatingCategory && styles.createBtnDisabled]}
-                onPress={createNewCategory}
-                disabled={isCreatingCategory}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.createBtnText}>
-                  {isCreatingCategory ? 'Creating...' : 'Create Category'}
-                </Text>
-              </GlassButton>
-            </Card>
-          )}
-
-          <View style={{ height: 40 }} />
-        </ScrollView>
+        <CategoryStep
+          categories={categories}
+          sidePadding={sidePadding}
+          deletingId={deletingCategoryId}
+          onSelect={cat => { hSelection(); selectCategory(cat); }}
+          onCreate={createCategory}
+          onRename={renameCategory}
+          onDelete={deleteCategory}
+        />
       </View>
     );
   }
 
-  if (!selectedCategory) return null;
+  // With a registered tag, NFC is required to start; without one, the session
+  // starts with no taps. Only Hard needs the tag to end early
+  // (docs/focus-modes.md). iPads have no NFC hardware, so they always take the
+  // no-tap path.
+  const startWithNfc = nav.userTags.length > 0 && !isPadDevice;
 
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => setScreenState('category-select')}>
+        <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Back">
           <Ionicons name="arrow-back" size={24} color={colors.ink} />
         </TouchableOpacity>
         <Text style={styles.title}>New Session</Text>
@@ -779,11 +663,12 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       </View>
 
       <ScrollView
-        ref={bodyScrollRef}
-        contentContainerStyle={[styles.body, { paddingHorizontal: spacing.xl + sidePadding }]}
+        style={styles.scroll}
+        contentContainerStyle={[styles.body, styles.setup, { paddingHorizontal: spacing.xl + sidePadding }]}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
-
         {prefill?.source && (
           <View style={styles.planBanner}>
             <Ionicons name={prefill.source === 'plan' ? 'calendar-outline' : 'sparkles-outline'} size={14} color={ui.color.plan.text} />
@@ -793,274 +678,53 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
           </View>
         )}
 
-        {/* Category badge */}
-        <Card style={styles.categoryBadge} padding={spacing.md}>
-          <Ionicons name="folder" size={20} color={colors.ink} />
-          <Text style={styles.categoryBadgeText}>{selectedCategory.name}</Text>
-        </Card>
+        {/* A Study Planner session is always Study. */}
+        {!fromPlan && <SessionTypeToggle value={sessionType} onChange={pickSessionType} />}
 
-        {/* Session name input */}
-        <SectionLabel>Session Name</SectionLabel>
-        <TextInput
-          style={styles.sessionNameInput}
-          placeholder="e.g., Morning Work Session"
-          placeholderTextColor={colors.muted}
-          value={sessionName}
-          onChangeText={setSessionName}
-          maxLength={100}
+        <SubjectPills
+          categories={categories}
+          selectedId={selectedCategory?.id ?? null}
+          onSelect={selectCategory}
+          onEdit={() => setScreenState('category-select')}
         />
 
-        {/* Focus mode (docs/focus-modes.md). Hard is offered only where it can work. */}
-        <SectionLabel>Focus Mode</SectionLabel>
-        <View style={styles.durationRow}>
-          {modes.map(m => {
-            const active = m.key === focusMode;
-            return (
-              <GlassButton
-                key={m.key}
-                style={[styles.durationChip, active && styles.durationChipActive]}
-                onPress={() => {
-                  hSelection();
-                  pickMode(m.key);
-                }}
-                activeOpacity={0.75}
-                accessibilityLabel={`${m.label} mode`}
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.durationChipText, active && styles.durationChipTextActive]}>
-                  {m.label}
-                </Text>
-              </GlassButton>
-            );
-          })}
-        </View>
-        <Text style={styles.modeDescription}>
-          {modes.find(m => m.key === focusMode)?.description}
-        </Text>
-
-        {/* Duration (non-Pomodoro) OR Preset + Total Duration (Pomodoro) */}
-        {!pomodoro ? (
-          <>
-            <SectionLabel>Duration</SectionLabel>
-            <View style={styles.wheelRow}>
-              <WheelPicker
-                values={HOURS}
-                selectedValue={Math.floor(duration / 60)}
-                unit="hours"
-                width={150}
-                onChange={h => setDuration(h * 60 + (duration % 60))}
-                onInteractionStart={() => freezeBody(true)}
-                onInteractionEnd={() => freezeBody(false)}
-              />
-              <WheelPicker
-                values={MINUTES}
-                selectedValue={duration % 60}
-                unit="min"
-                width={150}
-                onChange={m => setDuration(Math.floor(duration / 60) * 60 + m)}
-                onInteractionStart={() => freezeBody(true)}
-                onInteractionEnd={() => freezeBody(false)}
-              />
-            </View>
-          </>
+        {pomodoro ? (
+          <DurationDial
+            minutes={pomoDuration}
+            caption={`${pomoRounds} × ${pomoPreset.work} min`}
+            stepName="rounds"
+            canDecrease={pomoRounds > POMO_ROUNDS_MIN}
+            canIncrease={pomoRounds < POMO_ROUNDS_MAX}
+            onDecrease={() => setPomoRounds(r => Math.max(POMO_ROUNDS_MIN, r - 1))}
+            onIncrease={() => setPomoRounds(r => Math.min(POMO_ROUNDS_MAX, r + 1))}
+            onPress={() => openSheet('breaks')}
+            ringLabel="Total focus time"
+          />
         ) : (
-          <>
-            <SectionLabel>Pomodoro Preset</SectionLabel>
-            <View style={styles.durationRow}>
-              {POMO_PRESETS.map(p => (
-                <GlassButton
-                  key={p.label}
-                  style={[styles.durationChip, pomoPreset.label === p.label && styles.durationChipActive]}
-                  onPress={() => { hSelection(); setPomoPreset(p); }}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[styles.durationChipText, pomoPreset.label === p.label && styles.durationChipTextActive]}>
-                    {p.label}
-                  </Text>
-                </GlassButton>
-              ))}
-            </View>
-
-            <SectionLabel>Total Duration</SectionLabel>
-            <Text style={styles.durationBig}>
-              {pomoDuration} <Text style={styles.durationUnit}>min</Text>
-            </Text>
-            <View style={styles.durationRow}>
-              {[1, 2, 3, 4].map(r => (
-                <GlassButton
-                  key={r}
-                  style={[styles.durationChip, pomoRounds === r && styles.durationChipActive]}
-                  onPress={() => { hSelection(); setPomoRounds(r); }}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[styles.durationChipText, pomoRounds === r && styles.durationChipTextActive]}>
-                    {pomoPreset.work * r}
-                  </Text>
-                </GlassButton>
-              ))}
-            </View>
-          </>
+          <DurationDial
+            minutes={duration}
+            caption={duration >= 60 ? formatMinutes(duration) : undefined}
+            stepName="duration"
+            canDecrease={prevDuration(duration) !== duration}
+            canIncrease={nextDuration(duration) !== duration}
+            onDecrease={() => setDuration(prevDuration)}
+            onIncrease={() => setDuration(nextDuration)}
+            onPress={() => openSheet('time')}
+            ringLabel="Duration"
+          />
         )}
 
-        {/* Pomodoro toggle */}
-        <Card style={styles.toggleCard} padding={spacing.lg}>
-          <View style={styles.toggleInfo}>
-            <Text style={styles.toggleTitle}>Pomodoro Mode</Text>
-            <Text style={styles.toggleSub}>
-              {pomodoro
-                ? `${pomoPreset.work} min focus · ${pomoPreset.brk} min break`
-                : '25 min focus · 5 min break'}
-            </Text>
-          </View>
-          <Switch value={pomodoro} onValueChange={v => { hLight(); setPomodoro(v); }} trackColor={{ true: colors.ink }} thumbColor={colors.white} />
-        </Card>
-
-        {/* Custom Breaks — Countdown sessions only */}
-        {!pomodoro && (
-          <>
-            <SectionLabel>Breaks</SectionLabel>
-
-            <Card style={styles.breakCard} padding={spacing.lg}>
-              <Text style={styles.toggleTitle}>Planned breaks</Text>
-              <Text style={styles.toggleSub}>Start times count minutes of focus.</Text>
-
-              {plannedBreaks.length === 0 ? (
-                <Text style={styles.breakEmpty}>No planned breaks</Text>
-              ) : (
-                <View style={styles.breakList}>
-                  {plannedBreaks.map((b, i) => {
-                    const pastEnd = b.startAfter >= duration;
-                    return (
-                      <View key={b.startAfter} style={styles.breakRow}>
-                        <View style={styles.breakIndex}>
-                          <Text style={styles.breakIndexText}>{i + 1}</Text>
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.breakRowText}>
-                            After {b.startAfter} min, {b.duration} min long
-                          </Text>
-                          {pastEnd && (
-                            <Text style={styles.breakRowError}>Starts after the session ends</Text>
-                          )}
-                        </View>
-                        <TouchableOpacity
-                          onPress={() => removePlannedBreak(b.startAfter)}
-                          hitSlop={8}
-                          accessibilityLabel={`Remove break after ${b.startAfter} minutes`}
-                        >
-                          <Ionicons name="close-circle" size={22} color={colors.muted} />
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-
-              {plannedBreaks.length < MAX_PLANNED_BREAKS ? (
-                <View style={styles.breakDraft}>
-                  <Stepper
-                    label="Start after"
-                    value={draftAfterShown}
-                    min={1}
-                    max={maxBreakStart}
-                    step={5}
-                    unit="min"
-                    onChange={setDraftAfter}
-                  />
-                  <Stepper
-                    label="Length"
-                    value={draftLength}
-                    min={BREAK_LEN_MIN}
-                    max={BREAK_LEN_MAX}
-                    unit="min"
-                    onChange={setDraftLength}
-                  />
-                  {draftTaken && (
-                    <Text style={styles.breakRowError}>A break already starts at {draftAfterShown} min.</Text>
-                  )}
-                  {duration < 2 && (
-                    <Text style={styles.breakRowError}>Make the session at least 2 min to add breaks.</Text>
-                  )}
-                  <GlassButton
-                    style={[styles.createBtn, styles.breakAddBtn, !canAddBreak && styles.createBtnDisabled]}
-                    onPress={addPlannedBreak}
-                    disabled={!canAddBreak}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.createBtnText}>Add break</Text>
-                  </GlassButton>
-                </View>
-              ) : (
-                <Text style={styles.breakEmpty}>Maximum of {MAX_PLANNED_BREAKS} planned breaks reached.</Text>
-              )}
-            </Card>
-
-            <Card style={styles.breakCard} padding={spacing.lg}>
-              <Text style={styles.toggleTitle}>On-demand breaks</Text>
-              <Text style={styles.toggleSub}>
-                {odEnabled
-                  ? `Up to ${odMaxBreaks} break${odMaxBreaks === 1 ? '' : 's'}, ${odMaxMinutes} min in total`
-                  : 'Off — set both to more than 0 to allow them'}
-              </Text>
-              <View style={styles.breakDraft}>
-                <Stepper
-                  label="Max breaks"
-                  value={odMaxBreaks}
-                  min={0}
-                  max={OD_MAX_BREAKS_LIMIT}
-                  onChange={setOdMaxBreaks}
-                />
-                <Stepper
-                  label="Max total"
-                  value={odMaxMinutes}
-                  min={0}
-                  max={OD_MAX_MINUTES_LIMIT}
-                  step={5}
-                  unit="min"
-                  onChange={setOdMaxMinutes}
-                />
-              </View>
-            </Card>
-
-            {modeBlocks && <Card style={styles.toggleCard} padding={spacing.lg}>
-              <View style={styles.toggleInfo}>
-                <Text style={styles.toggleTitle}>Unlock blocked apps during breaks</Text>
-                <Text style={styles.toggleSub}>
-                  {unlockApps ? 'Blocked apps open up while you’re on a break' : 'Apps stay blocked during breaks'}
-                </Text>
-              </View>
-              <Switch value={unlockApps} onValueChange={v => { hLight(); setUnlockApps(v); }} trackColor={{ true: colors.ink }} thumbColor={colors.white} />
-            </Card>}
-          </>
-        )}
-
-        {/* Screen Time real blocking (iOS only) — for the modes that block apps */}
-        {screenTimeSupported() && modeBlocks && (
-          <>
-            <SectionLabel>Screen Time Shield</SectionLabel>
-            <GlassButton
-              style={styles.stCard}
-              onPress={configureScreenTime}
-              activeOpacity={0.85}
-              disabled={stBusy}
-            >
-              <View style={styles.stIconWrap}>
-                <Ionicons name="shield-checkmark-outline" size={22} color={colors.ink} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.stTitle}>
-                  {summaryTotal(stSummary) > 0 ? 'Apps blocked by iOS' : 'Configure blocked apps'}
-                </Text>
-                <Text style={styles.stSub} numberOfLines={1}>
-                  {stStatus !== 'approved'
-                    ? 'Tap to grant Screen Time access'
-                    : formatSummary(stSummary)}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </GlassButton>
-          </>
-        )}
+        <SetupRows
+          name={sessionName}
+          onChangeName={setSessionName}
+          modeLabel={modeLabel(focusMode)}
+          onPressMode={() => openSheet('mode')}
+          breaksLabel={breaksSummary({
+            kind: breakKind, presetLabel: pomoPreset.label,
+            plannedCount: plannedBreaks.length, onDemandOn: onDemand.on, issue: breakIssue,
+          })}
+          onPressBreaks={() => openSheet('breaks')}
+        />
 
         {/* Focus-Risk warning — dismissible; Start below always stays available. */}
         {riskView.visible && (
@@ -1070,37 +734,51 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
             onAction={applyRiskAction}
           />
         )}
-
-        {/* Actions — with a registered tag, NFC is required to start; without
-            one, the session starts with no taps. Only Hard needs the tag to
-            end early (docs/focus-modes.md). iPads have no NFC hardware,
-            so they always take the no-tap path. */}
-        {nav.userTags.length > 0 && !isPadDevice ? (
-          <GlassButton
-            style={styles.nfcBtn}
-            onPress={() => startTo('NFCScan')}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.nfcBtnText}>Start with NFC</Text>
-          </GlassButton>
-        ) : (
-          <>
-            <GlassButton
-              style={styles.nfcBtn}
-              onPress={() => startTo('ActiveSession')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.nfcBtnText}>Start</Text>
-            </GlassButton>
-            {!isPadDevice && (
-              <TouchableOpacity style={styles.skipBtn} onPress={() => nav.navigate('NFCSetup', { from: 'CreateSession' })} activeOpacity={0.7}>
-                <Text style={styles.skipBtnText}>Add an NFC tag</Text>
-              </TouchableOpacity>
-            )}
-          </>
-        )}
-        <View style={{ height: 40 }} />
       </ScrollView>
+
+      <StartBar
+        label={startWithNfc ? 'Start with NFC' : 'Start'}
+        onStart={() => startTo(startWithNfc ? 'NFCScan' : 'ActiveSession')}
+        disabled={!startParams}
+        onAddTag={startWithNfc || isPadDevice ? undefined : () => nav.navigate('NFCSetup', { from: 'CreateSession' })}
+        sidePadding={sidePadding}
+      />
+
+      <TimeSheet
+        visible={sheet === 'time'}
+        minutes={duration}
+        onClose={closeSheet}
+        onDone={min => { setDuration(min); closeSheet(); }}
+      />
+      <FocusModeSheet
+        visible={sheet === 'mode'}
+        onClose={closeSheet}
+        onDismiss={() => modeSheetClosedRef.current?.()}
+        modes={modes}
+        selected={focusMode}
+        onSelect={pickMode}
+        blockedApps={screenTimeSupported() && modeBlocks ? {
+          value: stStatus !== 'approved' ? 'Allow access' : formatSummary(stSummary),
+          onPress: openBlockedApps,
+        } : null}
+      />
+      <BreaksSheet
+        visible={sheet === 'breaks'}
+        onClose={closeSheet}
+        kind={breakKind}
+        onKind={setBreakKind}
+        preset={pomoPreset}
+        onPreset={setPomoPreset}
+        rounds={pomoRounds}
+        onRounds={setPomoRounds}
+        sessionMinutes={duration}
+        planned={plannedBreaks}
+        onPlanned={setPlannedBreaks}
+        onDemand={onDemand}
+        onOnDemand={setOnDemand}
+        unlockApps={modeBlocks ? unlockApps : null}
+        onUnlockApps={setUnlockApps}
+      />
     </View>
   );
 }
@@ -1118,148 +796,19 @@ const styles = StyleSheet.create({
   headerSpacer: { width: 40 },
   body:         { paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
 
-  emptyText: { fontSize: fontSize.md, color: colors.muted, textAlign: 'center', marginTop: spacing.lg },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginBottom: spacing.lg },
-  categoryCard: {
-    flex: 0.45,
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.sm,
-    backgroundColor: colors.border,
-    borderRadius: radii.lg,
-  },
-  categoryCardActions: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: spacing.xs,
-    marginTop: spacing.sm,
-  },
-  categoryActionBtn: {
-    paddingVertical: spacing.xxs,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.full,
-    backgroundColor: colors.card,
-  },
-  categoryActionBtnText: { fontSize: fontSize.xs, fontWeight: '600', color: colors.inkSoft },
-  categoryActionBtnTextDanger: { color: colors.danger },
-  categoryCardBody: { alignItems: 'center', justifyContent: 'center' },
-  categoryName: { fontSize: fontSize.md, fontWeight: '600', color: colors.ink, marginTop: spacing.sm },
-
-  categoryEditWrap: { alignItems: 'center' },
-  categoryEditInput: {
-    width: '100%',
-    borderWidth: 1,
-    borderColor: colors.ink,
-    borderRadius: radii.md,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    fontSize: fontSize.md,
-    color: colors.ink,
-    backgroundColor: colors.card,
-    textAlign: 'center',
-  },
-  categoryEditActions: { flexDirection: 'row', gap: spacing.lg, marginTop: spacing.sm },
-  categoryEditBtn: { padding: spacing.xs },
-
-  createCard: { marginBottom: spacing.lg },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.md,
-    fontSize: fontSize.md,
-    color: colors.ink,
-    marginBottom: spacing.md,
-  },
-  createBtn: {
-    backgroundColor: colors.ink,
-    borderRadius: radii.md,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  createBtnDisabled: { opacity: 0.6 },
-  createBtnText: { color: colors.white, fontSize: fontSize.md, fontWeight: '600' },
+  scroll:       { flex: 1 },
+  setup:        { gap: spacing.xl, paddingBottom: spacing.md },
+  returnBtn:    { marginTop: 28 },
 
   planBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.md,
     backgroundColor: ui.color.plan.bg, borderWidth: 1, borderColor: ui.color.plan.border,
   },
   planBannerText: { flex: 1, fontSize: fontSize.sm, fontWeight: '600', color: ui.color.plan.text },
-  categoryBadge: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.lg },
-  categoryBadgeText: { fontSize: fontSize.lg - 1, fontWeight: '600', color: colors.ink },
-
-  sessionNameInput: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.md,
-    fontSize: fontSize.md,
-    color: colors.ink,
-    marginBottom: spacing.md,
-  },
-
-  durationBig:  { fontSize: 60, fontWeight: '700', color: colors.ink, textAlign: 'center', marginVertical: 6 },
-  durationUnit: { fontSize: 22, fontWeight: '400', color: colors.muted },
-  wheelRow:     { flexDirection: 'row', justifyContent: 'center', marginVertical: spacing.sm },
-  durationRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm + 2, justifyContent: 'center', marginBottom: spacing.xs },
-  durationChip:           { paddingVertical: spacing.sm, paddingHorizontal: 18, borderRadius: radii.full, backgroundColor: colors.border },
-  durationChipActive:     { backgroundColor: colors.ink },
-  durationChipText:       { fontSize: fontSize.sm + 1, fontWeight: '600', color: colors.inkSoft },
-  durationChipTextActive: { color: colors.white },
-  modeDescription:        { fontSize: fontSize.sm, color: colors.muted, textAlign: 'center', marginTop: spacing.xs },
 
   toggleCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
   toggleInfo: { flex: 1 },
   toggleTitle: { fontSize: fontSize.lg - 1, fontWeight: '600', color: colors.ink },
   toggleSub:   { fontSize: fontSize.sm, color: colors.muted, marginTop: 2 },
-
-  // Custom Breaks
-  breakCard:      { marginBottom: spacing.sm },
-  breakEmpty:     { fontSize: fontSize.sm, color: colors.muted, marginTop: spacing.md },
-  breakList:      { marginTop: spacing.md, gap: spacing.sm },
-  breakRow:       {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-    backgroundColor: colors.border, borderRadius: radii.md,
-    paddingVertical: spacing.sm, paddingHorizontal: spacing.md,
-  },
-  breakIndex:     {
-    width: 24, height: 24, borderRadius: 12, backgroundColor: colors.ink,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  breakIndexText: { fontSize: fontSize.xs, fontWeight: '700', color: colors.white },
-  breakRowText:   { fontSize: fontSize.md, fontWeight: '600', color: colors.ink },
-  breakRowError:  { fontSize: fontSize.sm, color: colors.danger, marginTop: 2 },
-  breakDraft:     { marginTop: spacing.md, gap: spacing.sm },
-  breakAddBtn:    { marginTop: spacing.xs },
-
-  stepperRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stepperLabel:    { fontSize: fontSize.md, color: colors.inkSoft },
-  stepperControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  stepperBtn:      {
-    width: 34, height: 34, borderRadius: radii.full, backgroundColor: colors.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  stepperBtnDisabled: { opacity: 0.4 },
-  stepperValue:    { minWidth: 64, textAlign: 'center', fontSize: fontSize.md, fontWeight: '700', color: colors.ink },
-
-  stCard:    {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: colors.border, borderRadius: radii.lg,
-    paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
-    gap: spacing.md,
-  },
-  stIconWrap: {
-    width: 38, height: 38, borderRadius: 19,
-    backgroundColor: colors.white,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  stTitle:   { fontSize: fontSize.md, fontWeight: '600', color: colors.ink },
-  stSub:     { fontSize: fontSize.sm, color: colors.muted, marginTop: 2 },
-
-  nfcBtn:      { backgroundColor: colors.ink, borderRadius: radii.lg, paddingVertical: 16, alignItems: 'center', marginTop: 28 },
-  nfcBtnText:  { color: colors.white, fontSize: fontSize.lg - 1, fontWeight: '700' },
-  skipBtn:     { alignItems: 'center', paddingVertical: 14, marginTop: spacing.sm + 2 },
-  skipBtnText: { fontSize: fontSize.md, color: colors.muted, fontWeight: '500' },
 });
