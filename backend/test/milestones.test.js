@@ -301,29 +301,38 @@ describe('Ten and Hundred Fathoms', () => {
 // ─── Weekly mode ─────────────────────────────────────────────────────────────
 
 describe('Weekly mode', () => {
-  /** A Weekly user (target 1) since 8 weeks ago; the first check already ran. */
-  async function weeklyUser() {
+  // The fixed clock's today (Wed 13 Jan 2027) is the 5th day of its week, so
+  // 4 seeded days plus a session today meet a 5-day goal.
+
+  /** A Weekly user (goal `target` days) since 8 weeks ago; the first check already ran. */
+  async function weeklyUser(target = 5) {
     const u = await makeUser();
     const since = shiftDateStr(weekStartOf(today()), -56);
     await User.updateOne({ _id: u.userId }, { $set: {
-      'settings.streakMode': 'WEEKLY', 'settings.weeklyTarget': 1,
-      streakRuleHistory: [{ mode: 'WEEKLY', weeklyTarget: 1, effectiveFrom: since }],
+      'settings.streakMode': 'WEEKLY', 'settings.weeklyTarget': target,
+      streakRuleHistory: [{ mode: 'WEEKLY', weeklyTarget: target, effectiveFrom: since }],
       milestonesCheckedAt: new Date(),
     } });
     return u;
   }
-  /** A day in the week `n` weeks before this one. */
-  const inWeek = (n) => shiftDateStr(weekStartOf(today()), -7 * n + 1);
+  /** The first `days` days of the week `n` weeks before this one (0 = this week). */
+  const weekDays = (n, days = 5) =>
+    Array.from({ length: days }, (_, i) => shiftDateStr(weekStartOf(today()), -7 * n + i));
+  const seedWeek = async (u, n, days = 5) => {
+    for (const d of weekDays(n, days)) await seed(u, d, { released: true });
+  };
 
-  it('Steady Week is 1 week and Moored is 5 weeks', async () => {
+  it('Steady Week is 1 week and Moored is 5 weeks, with a goal of 5+ days', async () => {
     const u = await weeklyUser();
-    for (const n of [4, 3, 2, 1]) await seed(u, inWeek(n), { released: true });
+    for (const n of [4, 3, 2, 1]) await seedWeek(u, n);
+    await seedWeek(u, 0, 4);
 
     const before = await milestones(u);
     // The seeded weeks were never checked, so nothing is saved yet.
     expect(before.STEADY_WEEK.earned).toBe(false);
     expect(before.MOORED).toMatchObject({
-      requirement: 'Reach a 5-week streak', progress: { current: 4, target: 5, unit: 'weeks' },
+      requirement: 'Reach a 5-week streak with a goal of 5+ focus days a week',
+      progress: { current: 4, target: 5, unit: 'weeks' },
     });
 
     const body = await session(u, { startedAt: at(today(), 0) });
@@ -334,19 +343,33 @@ describe('Weekly mode', () => {
     const u = await weeklyUser();
     const m = await milestones(u);
     expect(m.STEADY_WEEK).toMatchObject({
-      requirement: 'Reach a 1-week streak', progress: { current: 0, target: 1, unit: 'weeks' },
+      requirement: 'Reach a 1-week streak with a goal of 5+ focus days a week',
+      progress: { current: 0, target: 1, unit: 'weeks' },
     });
+    await seedWeek(u, 0, 4);
     const body = await session(u, { startedAt: at(today(), 0) });
     expect(earnedKeys(body)).toContain('STEADY_WEEK');
     expect(earnedKeys(body)).not.toContain('MOORED');
   });
 
+  it('a goal under 5 days earns no streak milestone, however many weeks', async () => {
+    const u = await weeklyUser(1);
+    for (const n of [5, 4, 3, 2, 1]) await seed(u, weekDays(n, 1)[0], { released: true });
+    const body = await session(u, { startedAt: at(today(), 0) });
+    expect(body.focusStreak).toMatchObject({ current: 6, unit: 'weeks' });
+    expect(earnedKeys(body)).not.toContain('STEADY_WEEK');
+    expect(earnedKeys(body)).not.toContain('MOORED');
+    expect((await milestones(u)).STEADY_WEEK.progress).toEqual({ current: 0, target: 1, unit: 'weeks' });
+  });
+
   it('Back in the Water: a week lost, then 1 week again', async () => {
     const u = await weeklyUser();
-    await seed(u, inWeek(3), { released: true });   // weeks 2 and 1 missed
+    await seedWeek(u, 3);   // weeks 2 and 1 missed
     expect((await milestones(u)).BACK_IN_THE_WATER).toMatchObject({
-      requirement: 'Rebuild a 1-week streak after losing one', progress: { current: 0, target: 1, unit: 'weeks' },
+      requirement: 'Rebuild a 1-week streak with a goal of 5+ focus days a week after losing one',
+      progress: { current: 0, target: 1, unit: 'weeks' },
     });
+    await seedWeek(u, 0, 4);
     const body = await session(u, { startedAt: at(today(), 0) });
     expect(earnedKeys(body)).toContain('BACK_IN_THE_WATER');
   });

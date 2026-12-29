@@ -42,6 +42,14 @@ export const WEEKLY_TARGET_MIN = 1;
 export const WEEKLY_TARGET_MAX = 7;
 export const WEEKLY_TARGET_DEFAULT = 5;
 
+/**
+ * Milestones in Weekly mode (Steady Week, Moored, Back in the Water) count
+ * only weeks whose goal is at least this many focus days, so a 1-day goal
+ * can't earn Steady Week from a single session. The streak itself still
+ * counts every week that met its goal.
+ */
+export const MILESTONE_MIN_WEEKLY_TARGET = 5;
+
 export const DEFAULT_STREAK_RULE = Object.freeze({
   mode: STREAK_MODE.DAILY, weeklyTarget: WEEKLY_TARGET_DEFAULT,
 });

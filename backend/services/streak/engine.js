@@ -9,6 +9,7 @@
 import { shiftDateStr, diffDays, weekdayOfDateStr } from '../../utils/datetime.js';
 import {
   STREAK_MODE, DEFAULT_STREAK_RULE, WEEK_START_WEEKDAY, FREEZE_EVERY, MAX_FREEZES,
+  MILESTONE_MIN_WEEKLY_TARGET,
 } from '../../constants/streak.js';
 
 // ─── Weeks ───────────────────────────────────────────────────────────────────
@@ -100,11 +101,15 @@ export const COMEBACK_THRESHOLD = Object.freeze({ days: 3, weeks: 1 });
  * was reset by a missed day or week (freezes used up included; a mode
  * recount is not a loss); `comeback.rebuilt`: after such a loss, a streak
  * reached the threshold again.
- * Returns { status, comeback: { lost, rebuilt } }.
+ * In Weekly mode both only count weeks whose goal is at least
+ * `milestoneMinWeeklyTarget` focus days (constants/streak.js).
+ * `milestoneWeeks`: { current, longest }, the weekly streak counting only those
+ * weeks (Steady Week and Moored in Weekly mode).
+ * Returns { status, comeback: { lost, rebuilt }, milestoneWeeks }.
  */
 export function replayStreak({
   days, openDays = [], rules = [], today, releaseDate, seenThrough = null, storedLongest = {},
-  comebackThreshold = COMEBACK_THRESHOLD,
+  comebackThreshold = COMEBACK_THRESHOLD, milestoneMinWeeklyTarget = MILESTONE_MIN_WEEKLY_TARGET,
 }) {
   const open = openDays instanceof Set ? openDays : new Set(openDays);
   const isFocus = (d) => {
@@ -136,11 +141,18 @@ export function replayStreak({
   let lost      = false;  // Back in the Water: a long enough streak was lost…
   let rebuilt   = false;  // …and a long enough one was built after it
   const threshold = () => (rule.mode === STREAK_MODE.WEEKLY ? comebackThreshold.weeks : comebackThreshold.days);
+  // Weeks in a row met with a goal of at least milestoneMinWeeklyTarget days:
+  // what Milestones count in Weekly mode (a lower goal's weeks restart it).
+  const bigGoal = (r) => r.weeklyTarget >= milestoneMinWeeklyTarget;
+  let mWeeks        = 0;
+  let longestMWeeks = 0;
+  // The streak as Milestones count it, in the current unit.
+  const counted = () => (rule.mode === STREAK_MODE.WEEKLY ? mWeeks : current);
 
   // Only a miss resets: mode recounts set `current` directly.
   const reset = () => {
-    if (current >= threshold()) lost = true;
-    current = 0; earn = 0; runStart = null; uses = [];
+    if (counted() >= threshold()) lost = true;
+    current = 0; earn = 0; runStart = null; uses = []; mWeeks = 0;
   };
 
   if (start) {
@@ -165,6 +177,8 @@ export function replayStreak({
           current = n;
           if (n === 0) uses = [];
           longestWeeks = Math.max(longestWeeks, current);
+          mWeeks = bigGoal(next) ? n : 0;
+          longestMWeeks = Math.max(longestMWeeks, mWeeks);
           weekMet = !isWeekStart && weekCount >= next.weeklyTarget;
         } else if (rule.mode === STREAK_MODE.WEEKLY && next.mode === STREAK_MODE.DAILY) {
           // Focus days in a row up to the end of the last Weekly week.
@@ -178,6 +192,7 @@ export function replayStreak({
           current  = n;
           runStart = first;
           earn     = 0;
+          mWeeks   = 0;
           if (n === 0) uses = [];
           longestDays = Math.max(longestDays, current);
         } else if (rule.mode === STREAK_MODE.WEEKLY) {
@@ -220,12 +235,14 @@ export function replayStreak({
           weekMet = true;
           current++;
           longestWeeks = Math.max(longestWeeks, current);
+          mWeeks = bigGoal(rule) ? mWeeks + 1 : 0;
+          longestMWeeks = Math.max(longestMWeeks, mWeeks);
         }
         const weekEnds = d === weekEndOf(d);
         if (weekEnds && !weekMet && !isOpen) reset();
       }
 
-      if (lost && current >= threshold()) rebuilt = true;
+      if (lost && counted() >= threshold()) rebuilt = true;
     }
   }
 
@@ -258,7 +275,11 @@ export function replayStreak({
     },
     pendingChange: pendingRule(rules, today),
   };
-  return { status, comeback: { lost, rebuilt } };
+  return {
+    status,
+    comeback: { lost, rebuilt },
+    milestoneWeeks: { current: mWeeks, longest: longestMWeeks },
+  };
 }
 
 // ─── Rule changes ────────────────────────────────────────────────────────────

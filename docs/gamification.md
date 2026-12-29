@@ -286,7 +286,7 @@ The schedule rules live in `backend/services/recall/schedule.js` and the card lo
 - **Deep Dive:** 90 minutes or more of focus time.
 - **Unbroken Chain:** any session ended early breaks the run, in every mode.
 - **Back in the Water:** the lost streak must have been at least 3 days (or 1 week).
-- **Weekly mode equivalents:** Steady Week is 1 week, Moored is 5 weeks, Back in the Water is 1 week.
+- **Weekly mode equivalents:** Steady Week is 1 week, Moored is 5 weeks, Back in the Water is 1 week. Only weeks whose goal is 5 or more focus days count (`MILESTONE_MIN_WEEKLY_TARGET`), for both the lost and the rebuilt streak; a week met with a lower goal restarts the count. The streak itself still counts every week that met its goal.
 - **Sharp Memory:** cards are reviewed before a session, so it appears on that session's summary.
 - **Holding the Line** and **Iron Grip** are worked out on the phone, and stay locked until temptations are counted.
 - **Past history's date:** milestones unlocked from past history are dated the day of the user's first check.

@@ -350,8 +350,49 @@ describe('comeback: a lost streak rebuilt (Milestones)', () => {
   });
 
   it('Weekly: a 1-week streak lost to a missed week, then 1 week again', () => {
+    const rules = [WEEKLY(5, '2026-12-26')];
+    const first = run(jan(2), 5);                 // week of jan 2 met; week of jan 9 missed
+    expect(comeback({ focus: first, today: jan(16), rules })).toEqual({ lost: true, rebuilt: false });
+    expect(comeback({ focus: [...first, ...run(jan(16), 5)], today: jan(20), rules }))
+      .toEqual({ lost: true, rebuilt: true });
+  });
+
+  it('Weekly with a goal under 5 days: neither the loss nor the rebuild counts', () => {
     const rules = [WEEKLY(1, '2026-12-26')];
-    expect(comeback({ focus: [jan(4)], today: jan(16), rules })).toEqual({ lost: true, rebuilt: false });
-    expect(comeback({ focus: [jan(4), jan(17)], today: jan(17), rules })).toEqual({ lost: true, rebuilt: true });
+    expect(comeback({ focus: [jan(4), jan(17)], today: jan(17), rules })).toEqual({ lost: false, rebuilt: false });
+  });
+});
+
+// ─── Weekly streak as Milestones count it ────────────────────────────────────
+
+describe('milestoneWeeks: only weeks with a goal of 5+ focus days', () => {
+  const mWeeks = ({ focus, today, rules }) => replayStreak({
+    days: daysOf(focus), today, rules, releaseDate: RELEASE, openDays: [today],
+  });
+
+  it('a 1-day goal makes a weekly streak, but no milestone weeks', () => {
+    const r = mWeeks({ focus: [jan(4), jan(11), jan(18)], today: jan(18), rules: [WEEKLY(1, '2026-12-26')] });
+    expect(r.status).toMatchObject({ current: 3, unit: 'weeks' });
+    expect(r.milestoneWeeks).toEqual({ current: 0, longest: 0 });
+  });
+
+  it('a 5-day goal counts every week met', () => {
+    const r = mWeeks({ focus: [...run(jan(2), 5), ...run(jan(9), 5)], today: jan(15), rules: [WEEKLY(5, '2026-12-26')] });
+    expect(r.status.current).toBe(2);
+    expect(r.milestoneWeeks).toEqual({ current: 2, longest: 2 });
+  });
+
+  it('lowering the goal restarts the count at the next week met; raising it starts counting', () => {
+    const rules = [WEEKLY(5, '2026-12-26'), WEEKLY(2, jan(9)), WEEKLY(5, jan(16))];
+    const focus = [...run(jan(2), 5), ...run(jan(9), 2), ...run(jan(16), 5)];
+    const r = mWeeks({ focus, today: jan(22), rules });
+    expect(r.status.current).toBe(3);
+    expect(r.milestoneWeeks).toEqual({ current: 1, longest: 1 });
+  });
+
+  it('Daily → Weekly recount with a 5-day goal counts the recounted weeks', () => {
+    const r = mWeeks({ focus: run(jan(2), 7), today: jan(9), rules: [WEEKLY(5, jan(9))] });
+    expect(r.status).toMatchObject({ current: 1, unit: 'weeks' });
+    expect(r.milestoneWeeks.current).toBe(1);
   });
 });

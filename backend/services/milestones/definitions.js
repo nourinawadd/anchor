@@ -11,7 +11,7 @@
 //
 // Holding the Line and Iron Grip are worked out on the phone (temptations
 // never reach the server), so they are not here.
-import { FOCUS_TOLERANCE_SEC } from '../../constants/streak.js';
+import { FOCUS_TOLERANCE_SEC, MILESTONE_MIN_WEEKLY_TARGET } from '../../constants/streak.js';
 import { COMEBACK_THRESHOLD } from '../streak/engine.js';
 
 const HOUR = 3600;
@@ -24,16 +24,26 @@ function toward(value, need, { unit, shown = value, target = need }) {
 /** Hours, rounded down to 0.1, so 9.97 h never shows as "10 of 10". */
 const hoursOf = (sec) => Math.floor((sec / HOUR) * 10) / 10;
 
-/** A streak milestone: `days` in Daily mode, `weeks` in Weekly mode. */
+const WEEKLY_GOAL_NOTE = ` with a goal of ${MILESTONE_MIN_WEEKLY_TARGET}+ focus days a week`;
+
+/** The streak as Milestones count it: in Weekly mode, only weeks with a 5+ day goal. */
+const countedStreak = (f) => (f.streak.unit === 'weeks' ? f.streak.milestoneWeeks : f.streak.current);
+
+/**
+ * A streak milestone: `days` in Daily mode, `weeks` in Weekly mode, where
+ * only weeks with a goal of MILESTONE_MIN_WEEKLY_TARGET+ focus days count.
+ */
 function streakMilestone({ key, title, days, weeks }) {
   const need = (f) => (f.streak.unit === 'weeks' ? weeks : days);
   return {
     key,
     title,
-    requirement: (f) => `Reach a ${need(f)}-${f.streak.unit === 'weeks' ? 'week' : 'day'} streak`,
+    requirement: (f) => (f.streak.unit === 'weeks'
+      ? `Reach a ${weeks}-week streak${WEEKLY_GOAL_NOTE}`
+      : `Reach a ${days}-day streak`),
     evaluate: (f) => ({
-      earned:  f.streak.longestDays >= days || f.streak.longestWeeks >= weeks,
-      current: Math.min(f.streak.current, need(f)),
+      earned:  f.streak.longestDays >= days || f.streak.longestMilestoneWeeks >= weeks,
+      current: Math.min(countedStreak(f), need(f)),
       target:  need(f),
       unit:    f.streak.unit,
     }),
@@ -94,14 +104,14 @@ export const MILESTONES = Object.freeze([
     key: 'BACK_IN_THE_WATER',
     title: 'Back in the Water',
     requirement: (f) => (f.streak.unit === 'weeks'
-      ? `Rebuild a ${COMEBACK_THRESHOLD.weeks}-week streak after losing one`
+      ? `Rebuild a ${COMEBACK_THRESHOLD.weeks}-week streak${WEEKLY_GOAL_NOTE} after losing one`
       : `Rebuild a ${COMEBACK_THRESHOLD.days}-day streak after losing one`),
     // Progress counts only once a streak has been lost.
     evaluate: (f) => {
       const target = f.streak.unit === 'weeks' ? COMEBACK_THRESHOLD.weeks : COMEBACK_THRESHOLD.days;
       return {
         earned: f.streak.rebuilt,
-        current: f.streak.lost ? Math.min(f.streak.current, target) : 0,
+        current: f.streak.lost ? Math.min(countedStreak(f), target) : 0,
         target,
         unit: f.streak.unit,
       };

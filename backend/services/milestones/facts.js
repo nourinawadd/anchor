@@ -57,7 +57,7 @@ export function factsFromSessions(sessions, { streakInput, recallCardsRemembered
     if (qualifiesForStreak(actualSecOf(s) ?? 0)) e.qualifies++;
     days.set(s.dateStr, e);
   }
-  const { status, comeback } = replayStreak({ ...streakInput, days, openDays });
+  const { status, comeback, milestoneWeeks } = replayStreak({ ...streakInput, days, openDays });
 
   return {
     completedSessions,
@@ -71,6 +71,10 @@ export function factsFromSessions(sessions, { streakInput, recallCardsRemembered
       unit:         status.unit,
       longestDays:  status.longestDays,
       longestWeeks: status.longestWeeks,
+      // Weekly mode, for Milestones: only weeks with a goal of 5+ focus days
+      // (MILESTONE_MIN_WEEKLY_TARGET).
+      milestoneWeeks:        milestoneWeeks.current,
+      longestMilestoneWeeks: milestoneWeeks.longest,
       lost:         comeback.lost,
       rebuilt:      comeback.rebuilt,
     },
