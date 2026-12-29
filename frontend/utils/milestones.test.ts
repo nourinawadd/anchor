@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   parseMilestones, allMilestones, progressText, progressRatio, earnedFromEndReply,
   milestonesParam, milestoneLines, focusTotalText, mergeEarned, PHONE_MILESTONES,
+  phoneMilestones, newPhoneMilestones,
 } from './milestones.ts';
 
 const SERVER_KEYS = [
@@ -80,6 +81,19 @@ test('milestones from several sessions ended at launch: in order, each once', ()
   assert.deepEqual(mergeEarned(a, b).map(m => m.key), ['FIRST_DROP', 'DEEP_DIVE']);
   assert.deepEqual(mergeEarned(), []);
   assert.deepEqual(mergeEarned([], []), []);
+});
+
+test('phone milestones: progress, earned once, and locked where temptations are not counted', () => {
+  assert.deepEqual(phoneMilestones(null), PHONE_MILESTONES);
+  const [line, grip] = phoneMilestones({ lifetime: 60, earned: { HOLDING_THE_LINE: '2027-01-03T10:00:00.000Z' } });
+  assert.deepEqual([line.earned, line.earnedAt, line.progress], [true, '2027-01-03T10:00:00.000Z', null]);
+  assert.deepEqual([grip.earned, grip.progress], [false, { current: 60, target: 250, unit: 'temptations' }]);
+  assert.deepEqual(allMilestones(parseMilestones(serverReply), [line, grip]).filter(m => m.earned).map(m => m.key), ['FIRST_DROP', 'HOLDING_THE_LINE']);
+
+  assert.deepEqual(newPhoneMilestones(49, {}), []);
+  assert.deepEqual(newPhoneMilestones(50, {}), [{ key: 'HOLDING_THE_LINE', title: 'Holding the Line' }]);
+  assert.deepEqual(newPhoneMilestones(250, { HOLDING_THE_LINE: 'x' }).map(m => m.key), ['IRON_GRIP']);
+  assert.deepEqual(newPhoneMilestones(999, { HOLDING_THE_LINE: 'x', IRON_GRIP: 'x' }), []);
 });
 
 test('lifetime focus text', () => {

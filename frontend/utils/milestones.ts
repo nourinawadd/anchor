@@ -1,8 +1,7 @@
 // Milestones display helpers (docs/gamification.md §4). The server decides
 // every milestone it can (GET /milestones, and milestonesEarned in the /end
 // reply); the app only shows them. Holding the Line and Iron Grip are worked
-// out on the phone from Temptations Resisted, which isn't counted yet, so they
-// are shown locked for now.
+// out on the phone from Temptations Resisted (utils/temptations.ts).
 // Pure (no React Native imports), so `npm test` covers it.
 
 export type MilestoneProgress = { current: number; target: number; unit: string };
@@ -22,14 +21,34 @@ export type Milestone = {
 /** One entry of milestonesEarned in the PATCH /sessions/:id/end reply. */
 export type EarnedMilestone = { key: string; title: string };
 
+const PHONE_TARGETS: Record<string, number> = { HOLDING_THE_LINE: 50, IRON_GRIP: 250 };
+
 /**
- * The phone's own milestones (Temptations Resisted stays on the device). Locked,
- * with no progress, until temptations are counted.
+ * The phone's own milestones (Temptations Resisted stays on the device), locked
+ * and with no progress: as shown where temptations can't be counted.
  */
 export const PHONE_MILESTONES: readonly Milestone[] = Object.freeze([
   { key: 'HOLDING_THE_LINE', title: 'Holding the Line', requirement: 'Resist 50 temptations' },
   { key: 'IRON_GRIP',        title: 'Iron Grip',        requirement: 'Resist 250 temptations' },
 ].map(m => ({ ...m, earned: false, earnedAt: null, fromHistory: false, progress: null })));
+
+/** The phone's milestones as they stand. null = temptations can't be counted here. */
+export function phoneMilestones(t: { lifetime: number; earned: Record<string, string> } | null): readonly Milestone[] {
+  if (!t) return PHONE_MILESTONES;
+  return PHONE_MILESTONES.map(m => {
+    const at = t.earned[m.key];
+    return at
+      ? { ...m, earned: true, earnedAt: at }
+      : { ...m, progress: { current: Math.min(t.lifetime, PHONE_TARGETS[m.key]), target: PHONE_TARGETS[m.key], unit: 'temptations' } };
+  });
+}
+
+/** The phone's milestones this lifetime total has just reached. */
+export function newPhoneMilestones(lifetime: number, earned: Record<string, string>): EarnedMilestone[] {
+  return PHONE_MILESTONES
+    .filter(m => lifetime >= PHONE_TARGETS[m.key] && !earned[m.key])
+    .map(({ key, title }) => ({ key, title }));
+}
 
 /** Where the phone's milestones go in the list: before this one (the spec's order). */
 const PHONE_BEFORE = 'SHARP_MEMORY';
@@ -60,11 +79,11 @@ export function parseMilestones(body: unknown): Milestone[] {
 }
 
 /** All 12: the server's list with the phone's two in their place. */
-export function allMilestones(server: Milestone[]): Milestone[] {
+export function allMilestones(server: Milestone[], phone: readonly Milestone[] = PHONE_MILESTONES): Milestone[] {
   const rest = server.filter(m => !PHONE_MILESTONES.some(p => p.key === m.key));
   const i = rest.findIndex(m => m.key === PHONE_BEFORE);
   const at = i < 0 ? rest.length : i;
-  return [...rest.slice(0, at), ...PHONE_MILESTONES, ...rest.slice(at)];
+  return [...rest.slice(0, at), ...phone, ...rest.slice(at)];
 }
 
 const SINGULAR: Record<string, string> = {
