@@ -65,7 +65,8 @@ export function MessageCard({ children, onPress }: { children: string; onPress?:
 const styles = StyleSheet.create({
   // 8 between the text and the water.
   inside:  { minHeight: 190, paddingTop: 14, paddingHorizontal: 16, paddingBottom: WATER + 8 },
-  water:   { position: 'absolute', left: 0, bottom: 0 },
+  // Pinned to both edges: the water's own 100% width leaves out this box's side padding.
+  water:   { position: 'absolute', left: 0, right: 0, bottom: 0, width: 'auto' },
   compass: { position: 'absolute', right: 14, top: 14 },
   text:    { gap: 6, maxWidth: 246, marginRight: 68 },
   label:   { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8 },
