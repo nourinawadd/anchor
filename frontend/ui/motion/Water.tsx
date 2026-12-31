@@ -1,6 +1,6 @@
 // The sea at the bottom of a card, with or without the paper boat.
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated as RNAnimated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useUI } from '../ThemeProvider';
@@ -21,12 +21,14 @@ type Props = {
   boat?: number;
   /** Boat size. */
   size?: number;
+  /** Fades the boat alone, for Welcome: the sea stays while the boat leaves with its page. */
+  boatOpacity?: RNAnimated.AnimatedInterpolation<number>;
   /** Set when the parent's width is known; otherwise it measures itself. */
   width?: number;
   style?: StyleProp<ViewStyle>;
 };
 
-export function Water({ tall, boat, size = 74, width, style }: Props) {
+export function Water({ tall, boat, size = 74, boatOpacity, width, style }: Props) {
   const [measured, setMeasured] = useState(0);
   const w = width ?? measured;
   return (
@@ -37,12 +39,12 @@ export function Water({ tall, boat, size = 74, width, style }: Props) {
       importantForAccessibility="no-hide-descendants"
       onLayout={width === undefined ? e => setMeasured(e.nativeEvent.layout.width) : undefined}
     >
-      {w > 0 && <Sea w={w} tall={tall} boat={boat !== undefined && boat <= 1 ? boat * w : boat} size={size} />}
+      {w > 0 && <Sea w={w} tall={tall} boat={boat !== undefined && boat <= 1 ? boat * w : boat} size={size} boatOpacity={boatOpacity} />}
     </View>
   );
 }
 
-function Sea({ w, tall, boat, size }: { w: number; tall: number; boat?: number; size: number }) {
+function Sea({ w, tall, boat, size, boatOpacity }: { w: number; tall: number; boat?: number; size: number; boatOpacity?: Props['boatOpacity'] }) {
   const c = useUI();
   const { clock, still } = useMotion();
   // Slide the water so a crest is under the boat when its sway starts:
@@ -70,9 +72,11 @@ function Sea({ w, tall, boat, size }: { w: number; tall: number; boat?: number; 
         </Layer>
       </View>
       {boat !== undefined && (
-        <Layer style={[{ position: 'absolute', left: boat - size / 2, top: 12 - size * 0.8077, width: size, height: size, transformOrigin: ['50%', '76%', 0] }, sway]}>
-          <Picture name="boat-dry" size={size} />
-        </Layer>
+        <RNAnimated.View style={[StyleSheet.absoluteFill, boatOpacity && { opacity: boatOpacity }]}>
+          <Layer style={[{ position: 'absolute', left: boat - size / 2, top: 12 - size * 0.8077, width: size, height: size, transformOrigin: ['50%', '76%', 0] }, sway]}>
+            <Picture name="boat-dry" size={size} />
+          </Layer>
+        </RNAnimated.View>
       )}
       <View style={[StyleSheet.absoluteFill, styles.clip]}>
         <Layer style={[sheet, a]}>

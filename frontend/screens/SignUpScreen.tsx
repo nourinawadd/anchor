@@ -1,21 +1,17 @@
 // frontend/screens/SignUpScreen.tsx
 // Registration screen. Calls POST /auth/register, sets the global token on success.
 import React, { useState } from 'react';
-import {
-  View, Text, TextInput, TouchableOpacity,
-  StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Image,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { NavProps } from '../App';
-import { useResponsive } from '../utils/responsive';
 import { apiFetch, setTokens } from '../api/client';
 import { hMedium, hLight } from '../utils/haptics';
-import { signInWithGoogle, signInWithApple, isAppleAuthSupported, CANCELLED } from '../auth/social';
+import { signInWithGoogle, signInWithApple, CANCELLED } from '../auth/social';
+import { AuthCard, AuthField, AuthFoot, AuthPage } from '../components/auth/AuthPage';
+import SocialRow from '../components/auth/SocialRow';
+import { Button, Note } from '../ui';
 
 type Errors = { name?: string; email?: string; password?: string; api?: string };
 
 export default function SignUpScreen({ nav }: { nav: NavProps }) {
-  const { sidePadding } = useResponsive();
   const [name,     setName]     = useState('');
   const [email,    setEmail]    = useState('');
   const [password, setPassword] = useState('');
@@ -89,124 +85,30 @@ export default function SignUpScreen({ nav }: { nav: NavProps }) {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: 28 + sidePadding }]} keyboardShouldPersistTaps="handled">
-
-        <View style={styles.logoRow}>
-          <View style={styles.logoBadge}>
-            <Image source={require('../assets/anchor-logo.png')} style={styles.logoImg} resizeMode="contain" />
-          </View>
-          <Image source={require('../assets/anchor-wordmark.png')} style={styles.wordmark} resizeMode="contain" />
-        </View>
-
-        <Text style={styles.title}>Create your account</Text>
-        <Text style={styles.subtitle}>Track your focus journey across devices</Text>
-
-        {errors.api && <Text style={styles.apiError}>{errors.api}</Text>}
-
-        <Text style={styles.label}>FULL NAME</Text>
-        <TextInput
-          style={[styles.input, errors.name && styles.inputError]}
-          placeholder="Alex Chen" placeholderTextColor="#C3CAD4"
+    <AuthPage title="Create your account" sub="Track your focus journey across devices">
+      <AuthCard>
+        {errors.api && <Note icon="alert" tone="coral">{errors.api}</Note>}
+        <AuthField
+          label="Full name" placeholder="Alex Chen" error={errors.name}
           value={name} onChangeText={setName}
           textContentType="name" autoComplete="name"
         />
-        {errors.name && <Text style={styles.error}>{errors.name}</Text>}
-
-        <Text style={styles.label}>EMAIL</Text>
-        <TextInput
-          style={[styles.input, errors.email && styles.inputError]}
-          placeholder="alex@university.edu" placeholderTextColor="#C3CAD4"
+        <AuthField
+          label="Email" placeholder="alex@university.edu" error={errors.email}
           value={email} onChangeText={setEmail}
           keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
           textContentType="emailAddress" autoComplete="email"
         />
-        {errors.email && <Text style={styles.error}>{errors.email}</Text>}
-
-        <Text style={styles.label}>PASSWORD</Text>
-        <TextInput
-          style={[styles.input, errors.password && styles.inputError]}
-          placeholder="••••••" placeholderTextColor="#C3CAD4"
+        <AuthField
+          label="Password" placeholder="At least 8 characters" error={errors.password}
           value={password} onChangeText={setPassword}
           secureTextEntry autoCapitalize="none" autoCorrect={false}
           textContentType="newPassword" autoComplete="new-password"
         />
-        {errors.password && <Text style={styles.error}>{errors.password}</Text>}
-
-        <TouchableOpacity
-          style={[styles.button, loading && styles.buttonDisabled]}
-          onPress={handleSignUp}
-          disabled={loading}
-        >
-          <Text style={styles.buttonText}>{loading ? 'Creating…' : 'Create Account'}</Text>
-        </TouchableOpacity>
-
-        <View style={styles.divider}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>OR CONTINUE WITH</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        <View style={styles.socialRow}>
-          <TouchableOpacity
-            style={[styles.socialBtn, loading && styles.buttonDisabled]}
-            onPress={() => handleSocial('google')}
-            disabled={loading}
-          >
-            <View style={styles.socialContent}>
-              <Ionicons name="logo-google" size={17} color="#313852" />
-              <Text style={styles.socialText}>Google</Text>
-            </View>
-          </TouchableOpacity>
-          {isAppleAuthSupported && (
-            <TouchableOpacity
-              style={[styles.socialBtn, loading && styles.buttonDisabled]}
-              onPress={() => handleSocial('apple')}
-              disabled={loading}
-            >
-              <View style={styles.socialContent}>
-                <Ionicons name="logo-apple" size={18} color="#313852" />
-                <Text style={styles.socialText}>Apple</Text>
-              </View>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        <TouchableOpacity onPress={() => nav.navigate('Login')}>
-          <Text style={styles.link}>
-            Already have an account? <Text style={styles.linkBold}>Sign in</Text>
-          </Text>
-        </TouchableOpacity>
-
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <Button label={loading ? 'Creating…' : 'Create account'} onPress={handleSignUp} disabled={loading} />
+      </AuthCard>
+      <SocialRow onPress={handleSocial} disabled={loading} above={22} below={14} />
+      <AuthFoot text="Already have an account?" link="Sign in" onPress={() => nav.navigate('Login')} />
+    </AuthPage>
   );
 }
-
-const styles = StyleSheet.create({
-  flex:           { flex: 1, backgroundColor: '#F6F7F1' },
-  container:      { padding: 28, paddingTop: Platform.OS === 'ios' ? 70 : 50, paddingBottom: 40 },
-  logoRow:        { flexDirection: 'row', alignItems: 'center', marginBottom: 36 },
-  logoBadge:      { width: 38, height: 38, borderRadius: 19, backgroundColor: '#313852', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  logoImg:        { width: 24, height: 24 },
-  wordmark:       { width: 104, height: 30 },
-  title:          { fontSize: 28, fontWeight: 'bold', color: '#313852', marginBottom: 6 },
-  subtitle:       { fontSize: 14, color: '#2F2F2F', marginBottom: 32 },
-  apiError:       { color: '#2F2F2F', fontSize: 13, marginBottom: 16, padding: 10, backgroundColor: '#C3CAD4', borderRadius: 8 },
-  label:          { fontSize: 11, fontWeight: '600', color: '#2F2F2F', letterSpacing: 1, marginBottom: 6, marginTop: 4 },
-  input:          { borderWidth: 1, borderColor: '#C3CAD4', borderRadius: 10, padding: 14, fontSize: 15, color: '#313852', marginBottom: 4 },
-  inputError:     { borderColor: '#2F2F2F' },
-  error:          { color: '#2F2F2F', fontSize: 12, marginBottom: 6 },
-  button:         { backgroundColor: '#313852', borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginTop: 16, marginBottom: 24 },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText:     { color: '#fff', fontSize: 16, fontWeight: '600' },
-  divider:        { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
-  dividerLine:    { flex: 1, height: 1, backgroundColor: '#C3CAD4' },
-  dividerText:    { fontSize: 11, color: '#2F2F2F', marginHorizontal: 10, letterSpacing: 0.5 },
-  socialRow:      { flexDirection: 'row', gap: 12, marginBottom: 32 },
-  socialBtn:      { flex: 1, borderWidth: 1, borderColor: '#C3CAD4', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  socialContent:  { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  socialText:     { fontSize: 14, fontWeight: '500', color: '#313852' },
-  link:           { textAlign: 'center', fontSize: 14, color: '#2F2F2F' },
-  linkBold:       { fontWeight: '600', color: '#313852' },
-});

@@ -5,26 +5,26 @@
 //      /auth/reset-password, which (on success) returns the same token pair as
 //      /login and flows straight into the Dashboard.
 import React, { useState, useEffect } from 'react';
-import {
-  View, Text, TextInput, TouchableOpacity,
-  StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Image,
-} from 'react-native';
 import { NavProps } from '../App';
-import { useResponsive } from '../utils/responsive';
 import { apiFetch, setTokens } from '../api/client';
+import { AuthCard, AuthField, AuthFoot, AuthPage } from '../components/auth/AuthPage';
+import { CODE_LENGTH, CodeInput, ResendCode } from '../components/auth/CodeInput';
+import { Button, Buoy, Note } from '../ui';
 
 const RESEND_SECONDS = 60;
 const MIN_PASSWORD   = 8;
 
+// Under which field the error goes; 'form' is a message from the server.
+type ErrorAt = 'email' | 'code' | 'password' | 'confirm' | 'form';
+
 export default function ForgotPasswordScreen({ nav }: { nav: NavProps }) {
-  const { sidePadding } = useResponsive();
   const [phase,    setPhase]    = useState<'email' | 'reset'>('email');
   const [email,    setEmail]    = useState(nav.params.email ?? '');
   const [code,     setCode]     = useState('');
   const [password, setPassword] = useState('');
   const [confirm,  setConfirm]  = useState('');
 
-  const [error,    setError]    = useState<string | null>(null);
+  const [error,    setError]    = useState<{ at: ErrorAt; text: string } | null>(null);
   const [info,     setInfo]     = useState<string | null>(null);
   const [loading,  setLoading]  = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -43,7 +43,7 @@ export default function ForgotPasswordScreen({ nav }: { nav: NavProps }) {
   // code was already sent recently, so we still advance to let them enter it.
   const requestCode = async (isResend = false) => {
     if (loading) return;
-    if (!validEmail) { setError('Enter a valid email address'); return; }
+    if (!validEmail) { setError({ at: 'email', text: 'Enter a valid email address' }); return; }
     setLoading(true);
     setError(null);
     setInfo(null);
@@ -64,7 +64,7 @@ export default function ForgotPasswordScreen({ nav }: { nav: NavProps }) {
         setInfo('A code was already sent recently — check your inbox (and spam).');
       } else {
         // NO_ACCOUNT (404) and other errors: surface and stay on the email step.
-        setError(e.message ?? 'Could not send the code. Try again.');
+        setError({ at: 'form', text: e.message ?? 'Could not send the code. Try again.' });
       }
     } finally {
       setLoading(false);
@@ -74,9 +74,9 @@ export default function ForgotPasswordScreen({ nav }: { nav: NavProps }) {
   // Phase 2: verify the code + set the new password, then auto-login.
   const submitReset = async () => {
     if (loading) return;
-    if (code.trim().length !== 6)        { setError('Enter the 6-digit code'); return; }
-    if (password.length < MIN_PASSWORD)  { setError(`Password must be at least ${MIN_PASSWORD} characters`); return; }
-    if (password !== confirm)            { setError('Passwords do not match'); return; }
+    if (code.trim().length !== CODE_LENGTH) { setError({ at: 'code', text: 'Enter the 6-digit code' }); return; }
+    if (password.length < MIN_PASSWORD)      { setError({ at: 'password', text: `Password must be at least ${MIN_PASSWORD} characters` }); return; }
+    if (password !== confirm)                { setError({ at: 'confirm', text: 'Passwords do not match' }); return; }
     setLoading(true);
     setError(null);
     try {
@@ -93,132 +93,74 @@ export default function ForgotPasswordScreen({ nav }: { nav: NavProps }) {
     } catch (e: any) {
       if (e.code === 'CODE_EXPIRED' || e.code === 'CODE_LOCKED') {
         setCode('');
-        setError(`${e.message} — tap "Resend code".`);
+        setError({ at: 'form', text: `${e.message} — tap "Resend code".` });
       } else {
-        setError(e.message ?? 'Reset failed. Try again.');
+        setError({ at: 'form', text: e.message ?? 'Reset failed. Try again.' });
       }
     } finally {
       setLoading(false);
     }
   };
 
+  const at = (field: ErrorAt) => (error?.at === field ? error.text : undefined);
+  const messages = (
+    <>
+      {error?.at === 'form' && <Note icon="alert" tone="coral">{error.text}</Note>}
+      {info && <Note icon="check" tone="sea">{info}</Note>}
+    </>
+  );
+  const foot = <AuthFoot text="Remembered it?" link="Back to sign in" onPress={() => nav.navigate('Login')} />;
+
+  if (phase === 'email') {
+    return (
+      <AuthPage
+        key="email"
+        title="Reset password"
+        sub="Enter your email and we’ll send you a 6-digit reset code."
+        sticker={size => <Buoy size={size} />}
+      >
+        <AuthCard>
+          {messages}
+          <AuthField
+            label="Email" placeholder="alex@university.edu" error={at('email')}
+            value={email} onChangeText={setEmail}
+            keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
+            textContentType="emailAddress" autoComplete="email" autoFocus
+          />
+          <Button
+            label={loading ? 'Sending…' : 'Send reset code'}
+            onPress={() => requestCode(false)}
+            disabled={loading || !validEmail}
+          />
+        </AuthCard>
+        {foot}
+      </AuthPage>
+    );
+  }
+
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: 28 + sidePadding }]} keyboardShouldPersistTaps="handled">
-
-        <View style={styles.logoRow}>
-          <View style={styles.logoBadge}>
-            <Image source={require('../assets/anchor-logo.png')} style={styles.logoImg} resizeMode="contain" />
-          </View>
-          <Image source={require('../assets/anchor-wordmark.png')} style={styles.wordmark} resizeMode="contain" />
-        </View>
-
-        <Text style={styles.title}>Reset password</Text>
-        <Text style={styles.subtitle}>
-          {phase === 'email'
-            ? 'Enter your email and we’ll send you a 6-digit reset code.'
-            : <>Enter the code we sent to{'\n'}<Text style={styles.emailText}>{email.trim().toLowerCase()}</Text> and choose a new password.</>}
-        </Text>
-
-        {error && <Text style={styles.apiError}>{error}</Text>}
-        {info  && <Text style={styles.infoBox}>{info}</Text>}
-
-        {phase === 'email' ? (
-          <>
-            <Text style={styles.label}>EMAIL</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="alex@university.edu" placeholderTextColor="#C3CAD4"
-              value={email} onChangeText={setEmail}
-              keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
-              textContentType="emailAddress" autoComplete="email" autoFocus
-            />
-
-            <TouchableOpacity
-              style={[styles.button, (loading || !validEmail) && styles.buttonDisabled]}
-              onPress={() => requestCode(false)}
-              disabled={loading || !validEmail}
-            >
-              <Text style={styles.buttonText}>{loading ? 'Sending…' : 'Send reset code'}</Text>
-            </TouchableOpacity>
-          </>
-        ) : (
-          <>
-            <Text style={styles.label}>VERIFICATION CODE</Text>
-            <TextInput
-              style={styles.codeInput}
-              placeholder="••••••" placeholderTextColor="#C3CAD4"
-              value={code}
-              onChangeText={t => setCode(t.replace(/[^0-9]/g, '').slice(0, 6))}
-              keyboardType="number-pad" textContentType="oneTimeCode" autoFocus
-            />
-
-            <Text style={styles.label}>NEW PASSWORD</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="At least 8 characters" placeholderTextColor="#C3CAD4"
-              value={password} onChangeText={setPassword} secureTextEntry
-              textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
-            />
-
-            <Text style={styles.label}>CONFIRM PASSWORD</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Re-enter new password" placeholderTextColor="#C3CAD4"
-              value={confirm} onChangeText={setConfirm} secureTextEntry
-              textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
-            />
-
-            <TouchableOpacity
-              style={[styles.button, loading && styles.buttonDisabled]}
-              onPress={submitReset}
-              disabled={loading}
-            >
-              <Text style={styles.buttonText}>{loading ? 'Resetting…' : 'Reset password'}</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity onPress={() => requestCode(true)} disabled={cooldown > 0 || loading}>
-              <Text style={[styles.link, (cooldown > 0 || loading) && styles.linkDisabled]}>
-                {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
-              </Text>
-            </TouchableOpacity>
-          </>
-        )}
-
-        <TouchableOpacity onPress={() => nav.navigate('Login')}>
-          <Text style={styles.link}>
-            Remembered it? <Text style={styles.linkBold}>Back to sign in</Text>
-          </Text>
-        </TouchableOpacity>
-
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <AuthPage
+      key="reset"
+      title="Choose a new password"
+      sub={`Enter the code we sent to ${email.trim().toLowerCase()}.`}
+    >
+      <AuthCard>
+        {messages}
+        <CodeInput value={code} onChange={setCode} error={at('code')} />
+        <AuthField
+          label="New password" placeholder="At least 8 characters" error={at('password')}
+          value={password} onChangeText={setPassword} secureTextEntry
+          textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
+        />
+        <AuthField
+          label="Confirm password" placeholder="Type it again" error={at('confirm')}
+          value={confirm} onChangeText={setConfirm} secureTextEntry
+          textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
+        />
+        <Button label={loading ? 'Resetting…' : 'Reset password'} onPress={submitReset} disabled={loading} />
+        <ResendCode cooldown={cooldown} onPress={() => requestCode(true)} disabled={loading} />
+      </AuthCard>
+      {foot}
+    </AuthPage>
   );
 }
-
-const styles = StyleSheet.create({
-  flex:           { flex: 1, backgroundColor: '#F6F7F1' },
-  container:      { padding: 28, paddingTop: Platform.OS === 'ios' ? 70 : 50, paddingBottom: 40 },
-  logoRow:        { flexDirection: 'row', alignItems: 'center', marginBottom: 36 },
-  logoBadge:      { width: 38, height: 38, borderRadius: 19, backgroundColor: '#313852', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  logoImg:        { width: 24, height: 24 },
-  wordmark:       { width: 104, height: 30 },
-  title:          { fontSize: 28, fontWeight: 'bold', color: '#313852', marginBottom: 6 },
-  subtitle:       { fontSize: 14, color: '#2F2F2F', marginBottom: 28, lineHeight: 21 },
-  emailText:      { color: '#313852', fontWeight: '600' },
-  apiError:       { color: '#2F2F2F', fontSize: 13, marginBottom: 16, padding: 10, backgroundColor: '#C3CAD4', borderRadius: 8 },
-  infoBox:        { color: '#313852', fontSize: 13, marginBottom: 16, padding: 10, backgroundColor: '#C3CAD4', borderRadius: 8 },
-  label:          { fontSize: 11, fontWeight: '600', color: '#2F2F2F', letterSpacing: 1, marginBottom: 6, marginTop: 4 },
-  input:          { borderWidth: 1, borderColor: '#C3CAD4', borderRadius: 10, padding: 14, fontSize: 15, color: '#313852', marginBottom: 12 },
-  codeInput:      {
-    borderWidth: 1, borderColor: '#C3CAD4', borderRadius: 10, padding: 14,
-    fontSize: 26, fontWeight: '700', color: '#313852', letterSpacing: 12,
-    textAlign: 'center', marginBottom: 16,
-  },
-  button:         { backgroundColor: '#313852', borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginTop: 8, marginBottom: 24 },
-  buttonDisabled: { opacity: 0.5 },
-  buttonText:     { color: '#fff', fontSize: 16, fontWeight: '600' },
-  link:           { textAlign: 'center', fontSize: 14, color: '#2F2F2F', marginBottom: 14 },
-  linkDisabled:   { color: '#C3CAD4' },
-  linkBold:       { fontWeight: '600', color: '#313852' },
-});
