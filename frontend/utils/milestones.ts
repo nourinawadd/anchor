@@ -124,17 +124,16 @@ export function mergeEarned(...lists: EarnedMilestone[][]): EarnedMilestone[] {
  * milestones can't carry over to the next summary through the merged params.
  */
 export function milestonesParam(earned: EarnedMilestone[]): { milestonesEarned: string } {
-  return { milestonesEarned: earned.length ? JSON.stringify(earned.map(m => m.title)) : '' };
+  return { milestonesEarned: earned.length ? JSON.stringify(earned.map(({ key, title }) => ({ key, title }))) : '' };
 }
 
-/** The summary's quiet lines: "Milestone: Deep Dive". */
-export function milestoneLines(param: string | undefined): string[] {
+/** The summary's quiet lines: "Milestone: Deep Dive", each with its key (for its badge). */
+export function milestoneLines(param: string | undefined): { key: string; text: string }[] {
   if (!param) return [];
   try {
-    const titles: unknown = JSON.parse(param);
-    return Array.isArray(titles)
-      ? titles.filter((t): t is string => typeof t === 'string' && t.length > 0).map(t => `Milestone: ${t}`)
-      : [];
+    return earnedFromEndReply({ milestonesEarned: JSON.parse(param) })
+      .filter(m => m.title)
+      .map(m => ({ key: m.key, text: `Milestone: ${m.title}` }));
   } catch {
     return [];
   }

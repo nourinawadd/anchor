@@ -23,7 +23,7 @@ export default function TemptationsCard({ state, week = false, style }: {
       {canListApps(top) && (
         <>
           <Text style={[s.caps, s.week]}>REACHED FOR MOST THIS WEEK</Text>
-          <BlockedAppRows apps={top} />
+          <BlockedAppRows apps={top} style={{ marginTop: ui.space.md }} />
         </>
       )}
       <Text style={s.private}>Kept only on this phone.</Text>

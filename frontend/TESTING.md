@@ -119,14 +119,14 @@ On **New Session**, open **Breaks** and choose **My own**.
 - [ ] Pausing during focus delays the break by the paused time (only focus time counts toward it).
 - [ ] When the break runs out, focus resumes on its own with exactly that saved time.
 - [ ] The planned break does not fire a second time.
-- [ ] End the session: the summary shows **six** cards — **Focus Time**, **Break Time**, **Breaks Taken**
-      (= 1), Focus Score, Apps Blocked, Distractions. Focus Time excludes the break.
+- [ ] End the session: the summary shows two lines of numbers: **Focus time** and **Focus score**, then **Breaks taken** (= 1) and **Break time**.
+      Focus time excludes the break.
 - [ ] History shows the session with "· 1 break" on its row.
 
 **On-demand breaks**
-- [ ] Turn **On-demand breaks** on and set *Max breaks* = 3 and *Max total* = 10 min. During focus, **Take a break** appears next to Pause.
-- [ ] Tap it: the sheet offers 5 / 10 / 15 min + Custom, with 15 disabled (longer than the 10 min left).
-      Take 5 min → the break starts only after the server confirms.
+- [ ] Turn **On-demand breaks** on and set *Max breaks* = 3 and *Max total* = 10 min. During focus, **Take a break** appears above Pause.
+- [ ] Tap it: the sheet offers 5 / 10 min + Custom, and no 15 (longer than the 10 min left).
+      Choose 5 min and tap "Start 5 min break" → the break starts only after the server confirms.
 - [ ] Tap **End break** after about 1 min, open the sheet again: it says 9 min left (only the minute
       actually used counts), so 5 is still available. Take 5 min and let it run out.
 - [ ] Open it once more: 4 min left, only Custom (1–4 min) works. Take 4 min and let it run out.
@@ -240,20 +240,24 @@ or run locally): an older backend ignores the mode, so Strict never gets a strik
 - [ ] Tap "Blocked apps": the sheet closes, then the Screen Time picker opens. The row shows the new selection afterwards.
 
 **Shield** (Screen Time access and at least one app selected)
-- [ ] Medium, Countdown and Pomodoro: selected apps are shielded during focus. Top label "MEDIUM MODE", status "Locked".
+- [ ] Medium, Countdown and Pomodoro: selected apps are shielded during focus. Top label "Medium mode", status "Locked".
 - [ ] Easy and Strict: nothing is shielded. Status reads "Focusing".
 - [ ] Easy and Medium: Stop early → the session is abandoned as before, with no strike in History.
 - [ ] Easy and Strict: no blocked-apps card and no blocked-attempts row on the session screen or the summary.
 
 **Stopping** (register an NFC tag first)
 - [ ] Easy and Medium, with a tag: Stop early → "End Session?" → "End Session". No tag scan.
-- [ ] Easy, Medium and Strict: let the timer finish, tap Stop → "View Summary" opens the summary. No tag scan.
+- [ ] Every mode: let the timer finish. The anchor drops, the wave crosses the screen and the summary opens by itself. No tag scan.
+- [ ] Airplane mode on just before the end: the wave waits, then the summary opens.
+- [ ] Pomodoro with two rounds: it finishes after the last focus round, without a last break. Also with the phone locked through the end: the scene plays after unlocking.
+- [ ] Minimise and let it end: the pill says "Complete", and tapping it plays the scene.
+- [ ] Reduce Motion on: 00:00 for a moment, then the summary.
 - [ ] The session screen never says "NFC tag required to stop" for Easy, Medium or Strict.
 - [ ] A session with no mode (started on an older build, then resumed): Stop still asks for the tag.
 - [ ] Start with NFC still works in every mode.
 
 **Summary**
-- [ ] The summary shows "EASY MODE" / "MEDIUM MODE" / "STRICT MODE" above the title.
+- [ ] The summary shows the session name and the mode under the title ("IELTS writing, Hard mode").
 - [ ] Strict, airplane mode on, Stop early → "End anyway": the summary still shows the strike, score 0 and "This session doesn't count toward your streak."
 
 **Strict: leaving and locking**
@@ -416,7 +420,7 @@ session counts, and there are no freezes.
 **Recall Cards** (needs a backend with `/api/recall`)
 - [ ] New Session shows Study / Other at the top, Study the first time and then the last choice. Not shown for a Study Planner block.
 - [ ] Complete a Study session: the summary asks "What's one thing you learned?". Other, ended early, a strike or an offline end: it doesn't.
-- [ ] The keyboard doesn't cover the input or Save. Return closes the keyboard. Skip hides the card.
+- [ ] The keyboard doesn't cover the input or Save. Return closes the keyboard. Done leaves without a card.
 - [ ] Save a note: an AI question appears. Try "Use this question", "Edit question" and "Keep my note" on three sessions.
 - [ ] An Arabic note gets an Arabic question, shown right to left.
 - [ ] With no `GEMINI_API_KEY`: the question is "What did you learn in … on …?" and can still be edited.

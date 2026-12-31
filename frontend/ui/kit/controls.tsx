@@ -78,10 +78,10 @@ export function SmallRound({ icon, label, onPress, disabled }: { icon: IconName;
 }
 
 /** One choice of a group, 44 pt high. On = dark. */
-export function Pick({ label, on, onPress, style }: { label: string; on: boolean; onPress: () => void; style?: StyleProp<ViewStyle> }) {
+export function Pick({ label, on, onPress, disabled, style }: { label: string; on: boolean; onPress: () => void; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
   const c = useUI();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={({ pressed }) => [s.pick, { borderColor: c.line, backgroundColor: on ? c.dark : c.solid }, press(pressed), style]}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ selected: on, disabled: !!disabled }} style={({ pressed }) => [s.pick, { borderColor: c.line, backgroundColor: on ? c.dark : c.solid }, press(pressed, disabled), style]}>
       <Txt t={on ? 'strong14' : 'body14'} tone={on ? 'onDark' : 'ink'} numberOfLines={1}>{label}</Txt>
     </Pressable>
   );

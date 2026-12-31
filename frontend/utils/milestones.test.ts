@@ -65,7 +65,9 @@ test('summary lines: one per newly earned milestone, never carried over', () => 
     { key: 'DEEP_DIVE', title: 'Deep Dive', earnedAt: 'x' }, { key: 1 }, { key: 'FIRST_DROP', title: 'First Drop' },
   ] });
   assert.deepEqual(earned, [{ key: 'DEEP_DIVE', title: 'Deep Dive' }, { key: 'FIRST_DROP', title: 'First Drop' }]);
-  assert.deepEqual(milestoneLines(milestonesParam(earned).milestonesEarned), ['Milestone: Deep Dive', 'Milestone: First Drop']);
+  assert.deepEqual(milestoneLines(milestonesParam(earned).milestonesEarned), [
+    { key: 'DEEP_DIVE', text: 'Milestone: Deep Dive' }, { key: 'FIRST_DROP', text: 'Milestone: First Drop' },
+  ]);
   // An older server, or nothing earned: the param is still set, to ''.
   assert.deepEqual(earnedFromEndReply({}), []);
   assert.deepEqual(earnedFromEndReply(null), []);

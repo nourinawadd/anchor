@@ -114,19 +114,21 @@ export function ProgressBar({ value, height = 14, label }: { value: number; heig
   );
 }
 
-/** Two or three numbers side by side in one card. */
-export function Stats({ items }: { items: { value: string; label: string }[] }) {
+type Stat = { value: string; label: string };
+/** Two or three numbers side by side in one card. `more` is a second line of them. */
+export function Stats({ items, more }: { items: Stat[]; more?: Stat[] }) {
   const c = useUI();
-  return (
-    <Card style={{ flexDirection: 'row' }}>
-      {items.map((i, n) => (
+  const line = (list: Stat[], under?: boolean) => (
+    <View style={[{ flexDirection: 'row' }, under && { borderTopWidth: 1, borderTopColor: c.hair }]}>
+      {list.map((i, n) => (
         <View key={i.label} style={[s.stat, n > 0 && { borderLeftWidth: 1, borderLeftColor: c.hair }]} accessible accessibilityLabel={`${i.label}: ${i.value}`}>
           <Txt t="number24" numberOfLines={1} adjustsFontSizeToFit>{i.value}</Txt>
           <Txt t="tiny12" tone="muted" center>{i.label}</Txt>
         </View>
       ))}
-    </Card>
+    </View>
   );
+  return <Card>{line(items)}{!!more?.length && line(more, true)}</Card>;
 }
 
 /** Chat bubbles. Yours: water, right. Theirs: glass, left. */

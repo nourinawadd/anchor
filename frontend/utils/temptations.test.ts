@@ -58,8 +58,8 @@ test('damaged saved data starts from empty', () => {
 
 test('the line is never judgmental, and zero has its own', () => {
   assert.equal(temptationLine(0), 'Not a single reach. Fully anchored.');
-  assert.equal(temptationLine(1), 'You reached for a blocked app once and stayed anchored.');
-  assert.equal(temptationLine(6), 'You reached for blocked apps 6 times and stayed anchored.');
+  assert.equal(temptationLine(1), 'Reached for a blocked app once, stayed anchored.');
+  assert.equal(temptationLine(6), 'Reached for blocked apps 6 times, stayed anchored.');
 });
 
 test('the user id in an access token', () => {

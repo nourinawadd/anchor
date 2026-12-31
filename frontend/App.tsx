@@ -161,7 +161,6 @@ const TAB_SCREEN: Record<Exclude<TabId, 'start'>, ScreenName> = {
 };
 // The assistant button sits at the right of these.
 const ASSISTANT_BUTTON: ScreenName[] = ['Study', 'AIInsights'];
-const DARK_STATUS: ScreenName[] = ['ActiveSession'];
 // Entering or leaving these resets the history.
 const AUTH: ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'ForgotPassword', 'OnboardingScreenTime', 'OnboardingCalendar'];
 // Dropped from the history when a session starts.
@@ -1012,10 +1011,9 @@ function Root() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg.top }}>
-      <StatusBar style={c.night || (scene === 'done' && DARK_STATUS.includes(current)) ? 'light' : 'dark'} />
+      <StatusBar style={c.night ? 'light' : 'dark'} />
 
-      {/* Shared background behind every screen, in day or night colours.
-          Screens with a backdrop of their own (the running session) cover it. */}
+      {/* Shared background behind every screen, in day or night colours. */}
       <Backdrop />
 
       {hydrated && <>

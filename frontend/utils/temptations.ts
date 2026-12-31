@@ -114,8 +114,8 @@ export function readTemptationsParam(param: string | undefined): TemptationSumma
 export function temptationLine(total: number): string {
   if (total <= 0) return 'Not a single reach. Fully anchored.';
   return total === 1
-    ? 'You reached for a blocked app once and stayed anchored.'
-    : `You reached for blocked apps ${total} times and stayed anchored.`;
+    ? 'Reached for a blocked app once, stayed anchored.'
+    : `Reached for blocked apps ${total} times, stayed anchored.`;
 }
 
 /** The user id in an access token: each account on this phone keeps its own counts. */
