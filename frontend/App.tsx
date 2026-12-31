@@ -10,6 +10,9 @@ import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/use
 import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking, AppState } from 'react-native';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { hLight } from './utils/haptics';
 import SignUpScreen from './screens/SignUpScreen';
 import LoginScreen from './screens/LoginScreen';
@@ -46,7 +49,8 @@ import { initPresenceRecorder } from './utils/presenceRecorder';
 import ComingSoonScreen from './screens/ComingSoonScreen';
 import NFCSetupScreen from './screens/NFCSetupScreen';
 import Drawer from './components/Drawer';
-import GlassBackdrop from './components/GlassBackdrop';
+import { Backdrop, MotionProvider, ThemeProvider, useUI } from './ui';
+import Gallery from './ui/Gallery';
 import { apiFetch, loadTokens, logout as clearAuth, setOnAuthExpired, clearApiCache } from './api/client';
 import { registerForPush, unregisterPush, cancelLegacyDailyNudge, cancelSessionAlert } from './notifications';
 import {
@@ -68,6 +72,9 @@ import { endActivity as endLiveActivity } from 'anchor-live-activity';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
+// The launch screen stays up until the fonts and the saved sign-in are loaded.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
 export type ScreenName =
   | 'Onboarding' | 'SignUp' | 'Login' | 'VerifyEmail' | 'ForgotPassword'
   | 'OnboardingScreenTime' | 'OnboardingCalendar'
@@ -76,7 +83,7 @@ export type ScreenName =
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
   | 'Subjects' | 'Course' | 'CourseChat' | 'Quiz' | 'Memory' | 'Assistant'
   | 'Planner' | 'PlanInput' | 'PlanReview' | 'PlanPreview' | 'StudyHours'
-  | 'PresenceTest';   // development builds only (Settings → Developer)
+  | 'PresenceTest' | 'UiParts';   // development builds only (Settings → Developer)
 
 export type NavParams = Record<string, string>;
 type NavEntry = { screen: ScreenName; params: NavParams };
@@ -153,6 +160,24 @@ const SLIDE_MS = 220;
 const FORCE_ONBOARDING = false;
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <MotionProvider>
+          <Root />
+        </MotionProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+function Root() {
+  const c = useUI();
+  const [fontsLoaded, fontError] = useFonts({
+    'Rubik-Light':   require('./assets/fonts/Rubik-Light.ttf'),
+    'Rubik-Regular': require('./assets/fonts/Rubik-Regular.ttf'),
+    'Rubik-Medium':  require('./assets/fonts/Rubik-Medium.ttf'),
+  });
   const [current,    setCurrent]    = useState<ScreenName>('SignUp');
   const [params,     setParams]     = useState<NavParams>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -912,16 +937,19 @@ export default function App() {
     reportSession:    setLiveInfo,
   };
 
-  if (!hydrated) return <View style={{ flex: 1, backgroundColor: '#F6F7F1' }} />;
+  // If the fonts fail to load, the app goes on with the system font.
+  const ready = hydrated && (fontsLoaded || !!fontError);
+  useEffect(() => { if (ready) SplashScreen.hideAsync().catch(() => {}); }, [ready]);
+  if (!ready) return null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#F6F7F1' }}>
-      <StatusBar style={DARK_STATUS.includes(current) ? 'light' : 'dark'} />
+    <View style={{ flex: 1, backgroundColor: c.bg.top }}>
+      <StatusBar style={c.night || DARK_STATUS.includes(current) ? 'light' : 'dark'} />
 
-      {/* Shared background behind every screen: the Liquid Glass cards tint
-          and refract it. Screens with a backdrop of their own (sign-in,
-          onboarding, the running session) cover it. */}
-      <GlassBackdrop />
+      {/* Shared background behind every screen, in day or night colours.
+          Screens with a backdrop of their own (sign-in, onboarding, the running
+          session) cover it. */}
+      <Backdrop />
 
       <Animated.View style={{ flex: 1, transform: [{ translateX: slideX }] }}>
         {current === 'Onboarding'      && <OnboardingScreen nav={nav} />}
@@ -964,6 +992,7 @@ export default function App() {
         {current === 'PlanPreview'     && <PlanPreviewScreen nav={nav} />}
         {current === 'StudyHours'      && <StudyHoursScreen nav={nav} />}
         {__DEV__ && current === 'PresenceTest' && <PresenceTestScreen nav={nav} />}
+        {__DEV__ && current === 'UiParts' && <Gallery onClose={goBack} />}
         {current === 'NFCSetup'        && <NFCSetupScreen nav={nav} />}
         {COMING_SOON.includes(current) && <ComingSoonScreen nav={nav} screen={current} />}
       </Animated.View>

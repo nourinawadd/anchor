@@ -295,6 +295,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
         {__DEV__ && (
           <SettingsSection label="DEVELOPER">
             <SettingsRow label="Lock detection test" onPress={() => nav.navigate('PresenceTest')} />
+            <SettingsRow label="New UI parts" onPress={() => nav.navigate('UiParts')} />
           </SettingsSection>
         )}
 
