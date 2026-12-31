@@ -2,10 +2,40 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-// Brand palette (mirrors frontend/constants/theme.ts — Dust Grey retired)
-private let anchorIndigo    = Color(red: 0x31 / 255, green: 0x38 / 255, blue: 0x52 / 255) // Twilight Indigo
-private let anchorSlate     = Color(red: 0xC3 / 255, green: 0xCA / 255, blue: 0xD4 / 255) // Pale Slate
-private let anchorPorcelain = Color(red: 0xF6 / 255, green: 0xF7 / 255, blue: 0xF1 / 255) // Porcelain
+// The Live Activity in the "Inked glass" look. Boards: LockScreen, LockBreak, IslandOpen, HomeScreen, LiveStates.
+// iOS moves only two things here by itself: Text(timerInterval:) and a linear ProgressView(timerInterval:).
+// The water is that progress bar, made tall and cut to the shape of the waves. Everything else stands still.
+
+private func rgb(_ hex: UInt32, _ alpha: Double = 1) -> Color {
+  Color(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: alpha)
+}
+
+private struct Look {
+  let night: Bool
+  let ink, muted, line, pale, deep, solid: Color
+  let top, bottom, glowA, glowB: Color
+
+  static let day = Look(
+    night: false, ink: rgb(0x1C2030), muted: rgb(0x434A5E), line: rgb(0x1C2030),
+    pale: rgb(0x5A92F5, 0.2), deep: rgb(0x5A92F5, 0.55), solid: rgb(0xFFFFFF, 0.72),
+    top: rgb(0xE2EBFE), bottom: rgb(0xE8E6FC), glowA: rgb(0xCBBDF7), glowB: rgb(0xA9C7FC)
+  )
+  static let night = Look(
+    night: true, ink: rgb(0xEDF0F7), muted: rgb(0xC6CDDC), line: rgb(0xBCC7DC),
+    pale: rgb(0x6E8ECC, 0.24), deep: rgb(0x5678B8, 0.9), solid: rgb(0xD6E0F2, 0.12),
+    top: rgb(0x263049), bottom: rgb(0x1E2639), glowA: rgb(0x415176), glowB: rgb(0x3A3B5E)
+  )
+
+  /// Pictures come in two versions: "EmblemDay", "EmblemNight"…
+  func picture(_ name: String) -> Image { Image(name + (night ? "Night" : "Day")) }
+}
+
+/// Rubik, added to this target (Info.plist → UIAppFonts). Tabular digits, so the time doesn't jump.
+private enum Rubik {
+  static func light(_ size: CGFloat) -> Font { .custom("Rubik-Light", fixedSize: size).monospacedDigit() }
+  static func regular(_ size: CGFloat) -> Font { .custom("Rubik-Regular", fixedSize: size).monospacedDigit() }
+  static func medium(_ size: CGFloat) -> Font { .custom("Rubik-Medium", fixedSize: size).monospacedDigit() }
+}
 
 /// Tapping any surface (Lock Screen, Dynamic Island, Watch) opens this. It
 /// carries no data — the app only navigates to the session already running.
@@ -19,10 +49,12 @@ private let openSessionURL = URL(string: "anchor://session")
 @dynamicMemberLookup
 private struct Shown {
   let raw: AnchorSessionAttributes.ContentState
+  let attributes: AnchorSessionAttributes
   let isStale: Bool
 
   init(_ context: ActivityViewContext<AnchorSessionAttributes>) {
     raw = context.state
+    attributes = context.attributes
     isStale = context.isStale
   }
 
@@ -46,28 +78,60 @@ private struct Shown {
 
   /// Show a fixed time instead of a ticking one.
   var isFrozen: Bool { raw.paused || ranOut }
-
+  var isPaused: Bool { raw.paused && !isComplete }
   var isBreak: Bool { raw.phase == "break" }
+  /// Complete or needs the app: there is no time to show, the octopus is there instead.
+  var isOver: Bool { isComplete || needsApp }
 
-  var label: String {
-    if isComplete { return "Complete" }
-    if needsApp { return "Open Anchor" }
+  // ── Words ──
+  var title: String {
+    if isComplete { return "Session complete" }
+    if needsApp { return isBreak ? "Your break is over" : "Time for a break" }
+    return attributes.sessionName
+  }
+
+  var line: String {
+    if isComplete { return "Open Anchor to see your results." }
+    if needsApp { return "Open Anchor to keep going." }
     if raw.paused { return "Paused" }
-    return isBreak ? "Break" : "Focus"
+    if isBreak { return "Break" }
+    return attributes.isPomo ? "Focus, round \(raw.round) of \(attributes.maxRounds)" : "Focus"
   }
 
-  var symbolName: String {
-    if isComplete { return "checkmark.circle.fill" }
-    if needsApp { return "arrow.up.forward.app.fill" }
-    if raw.paused { return "pause.circle.fill" }
-    return isBreak ? "cup.and.saucer.fill" : "timer"
+  var short: String {
+    if isComplete { return "Session complete" }
+    if needsApp { return isBreak ? "Break is over" : "Time for a break" }
+    if raw.paused { return "Paused" }
+    if isBreak { return "Break" }
+    return attributes.isPomo ? "Focus, \(raw.round) of \(attributes.maxRounds)" : "Focus"
   }
 
-  /// Range for Text(timerInterval:)/ProgressView(timerInterval:) — must be
-  /// valid even if the deadline already passed when the update lands.
+  /// The words in the water.
+  var foot: String {
+    if isOver { return attributes.sessionName }
+    if raw.paused { return "Tap to go back to your session" }
+    let at = raw.endDate.formatted(date: .omitted, time: .shortened)
+    if raw.endsSession { return "Ends at \(at)" }
+    return isBreak ? "Back to focus at \(at)" : "Break at \(at)"
+  }
+
+  // ── Time ──
+  /// The whole phase. It starts where the phase started, so the water carries on after a pause.
+  var phaseRange: ClosedRange<Date> {
+    let start = raw.endDate.addingTimeInterval(-Double(max(1, raw.totalSecs)))
+    return start...max(raw.endDate, start.addingTimeInterval(1))
+  }
+
+  /// For the ticking time: must be valid even if the deadline passed when the update lands.
   var timerRange: ClosedRange<Date> {
     let now = Date()
     return min(now, raw.endDate)...max(raw.endDate, now)
+  }
+
+  /// How much of the phase is behind us while the time stands still.
+  var frozenPart: Double {
+    if isOver { return 1 }
+    return min(1, max(0, 1 - Double(raw.remainingSecs) / Double(max(1, raw.totalSecs))))
   }
 
   var frozenText: String {
@@ -90,170 +154,222 @@ private struct CountdownText: View {
   }
 }
 
-/// Phase pill. `tint` is passed per-surface so it stays legible on both the
-/// light Lock Screen card and the black Dynamic Island.
-private struct PhaseBadge: View {
-  let state: Shown
-  var tint: Color
+// ─── The water ────────────────────────────────────────────────────────────────
 
-  var body: some View {
-    HStack(spacing: 5) {
-      Circle()
-        .fill(tint)
-        .frame(width: 7, height: 7)
-      Text(state.label)
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(tint)
+/// Waves 44 pt long (up 3.5, down 3.5) along the top; closed at the bottom when `closed`.
+private struct Waves: Shape {
+  var closed = true
+  func path(in rect: CGRect) -> Path {
+    var p = Path()
+    let y: CGFloat = 7
+    var x: CGFloat = -10
+    var up = true
+    p.move(to: CGPoint(x: x, y: y))
+    while x < rect.maxX + 22 {
+      p.addQuadCurve(to: CGPoint(x: x + 22, y: y), control: CGPoint(x: x + 11, y: up ? y - 7 : y + 7))
+      x += 22
+      up.toggle()
     }
+    if closed {
+      p.addLine(to: CGPoint(x: x, y: rect.maxY + 4))
+      p.addLine(to: CGPoint(x: -10, y: rect.maxY + 4))
+      p.closeSubpath()
+    }
+    return p
   }
 }
 
-/// Pomodoro round dots. `tint` marks done/active rounds, `dim` is for upcoming
-/// rounds and the caption — both supplied per-surface for contrast.
-private struct RoundDots: View {
-  let attributes: AnchorSessionAttributes
+/// iOS's own progress bar, stretched to `height`. It is the only bar that moves without the app.
+private struct RunningBar: View {
   let state: Shown
-  var tint: Color
-  var dim: Color
+  let color: Color
+  let height: CGFloat
 
   var body: some View {
-    HStack(spacing: 5) {
-      ForEach(0..<attributes.maxRounds, id: \.self) { i in
-        let isActive = i == state.round - 1 && !state.isComplete
-        Circle()
-          .fill(
-            i < state.round - 1 || state.isComplete
-              ? tint
-              : isActive ? tint : dim.opacity(0.4)
-          )
-          .frame(width: isActive ? 8 : 6, height: isActive ? 8 : 6)
+    GeometryReader { box in
+      if state.isFrozen {
+        color.frame(width: box.size.width * state.frozenPart)
+      } else {
+        ProgressView(timerInterval: state.phaseRange, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+          .progressViewStyle(.linear)
+          .labelsHidden()
+          .tint(color)
+          // The system bar is about 4 pt high with round ends: stretch it well past the water, and let the
+          // mask cut it. The ends stay outside the card.
+          .scaleEffect(x: 1, y: height / 2, anchor: .center)
+          .frame(width: box.size.width + 8, height: height)
+          .offset(x: -4)
       }
-      Text("Round \(state.round)/\(attributes.maxRounds)")
-        .font(.caption2)
-        .foregroundStyle(dim)
-        .padding(.leading, 2)
     }
+    .frame(height: height)
   }
 }
 
-// ─── Lock Screen / banner card (indigo background, light time + anchor mark) ──
+private struct Sea: View {
+  let state: Shown
+  let look: Look
+  var line: Color
+
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      Waves().fill(look.pale)
+      RunningBar(state: state, color: look.deep, height: 44).mask(Waves())
+      Waves(closed: false).stroke(line, lineWidth: 1.1)
+    }
+    .frame(height: 44)
+    .clipped()
+  }
+}
+
+/// One circle for each Pomodoro round: full, half full now, dashed later.
+private struct RoundDrops: View {
+  let state: Shown
+  let look: Look
+
+  var body: some View {
+    HStack(spacing: 5) {
+      ForEach(1...max(1, state.attributes.maxRounds), id: \.self) { i in
+        let now = state.round
+        ZStack {
+          if i < now {
+            Circle().fill(look.deep)
+          } else if i == now {
+            Circle().fill(look.solid)
+            Circle().fill(look.night ? rgb(0x789BDC, 0.95) : rgb(0x5A92F5, 0.7)).mask(alignment: .bottom) { Rectangle().frame(height: 6.5) }
+          }
+          Circle().strokeBorder(look.line, style: StrokeStyle(lineWidth: 1, dash: i <= now ? [] : [2.5, 2.5]))
+        }
+        .frame(width: 13, height: 13)
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Round \(state.round) of \(state.attributes.maxRounds)")
+  }
+}
+
+/// The picture at the left: the timer mark, the boat in a break, the octopus when it's over.
+private struct Mark: View {
+  let state: Shown
+  let look: Look
+  let size: CGFloat
+
+  var body: some View {
+    let name = state.isComplete ? "OctoHappy" : state.needsApp ? "OctoReady" : state.isBreak ? "Boat" : "Emblem"
+    look.picture(name)
+      .resizable()
+      .scaledToFit()
+      .frame(width: size, height: size)
+      .opacity(state.isPaused && !state.isBreak ? 0.55 : 1)
+      .accessibilityHidden(true)
+  }
+}
+
+// ─── Lock Screen card ─────────────────────────────────────────────────────────
 
 private struct LockScreenCard: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.isLuminanceReduced) private var dimmed
   let context: ActivityViewContext<AnchorSessionAttributes>
 
   var body: some View {
     let state = Shown(context)
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .top) {
-        VStack(alignment: .leading, spacing: 4) {
-          HStack(spacing: 6) {
-            Image("AnchorLogo")
-              .renderingMode(.template)
-              .resizable()
-              .scaledToFit()
-              .frame(width: 16, height: 16)
-              .foregroundStyle(anchorPorcelain)
-            Text(context.attributes.sessionName)
-              .font(.headline)
-              .foregroundStyle(anchorPorcelain)
-              .lineLimit(1)
-          }
-          PhaseBadge(state: state, tint: anchorSlate)
-        }
-        Spacer()
-        CountdownText(state: state)
-          .font(.system(size: 34, weight: .bold, design: .rounded))
-          .monospacedDigit()
-          .foregroundStyle(anchorPorcelain)
-          .multilineTextAlignment(.trailing)
-          .frame(maxWidth: 124)
+    let look = scheme == .dark || dimmed ? Look.night : Look.day
+    ZStack(alignment: .top) {
+      if dimmed { Color.black } else { background(look) }
+      if look.night && !dimmed {
+        Image("StarsNight").resizable().scaledToFill().frame(height: 93).frame(maxWidth: .infinity).clipped().accessibilityHidden(true)
       }
 
-      if state.isComplete {
-        Text("Great work — open Anchor to see your results.")
-          .font(.caption)
-          .foregroundStyle(anchorSlate)
-      } else if state.needsApp {
-        Text("Open Anchor to continue your session.")
-          .font(.caption)
-          .foregroundStyle(anchorSlate)
-      } else if context.attributes.isPomo {
-        RoundDots(attributes: context.attributes, state: state, tint: anchorPorcelain, dim: anchorSlate)
-      } else if !state.isFrozen {
-        ProgressView(timerInterval: state.timerRange, countsDown: false)
-          .progressViewStyle(.linear)
-          .tint(anchorSlate)
-          .labelsHidden()
+      Sea(state: state, look: look, line: dimmed ? rgb(0xBCC7DC, 0.4) : look.line)
+        .frame(maxHeight: .infinity, alignment: .bottom)
+
+      HStack(spacing: 12) {
+        Group {
+          if state.isBreak && !state.isOver {
+            // The boat sits on the wave line, not on the row.
+            Mark(state: state, look: look, size: 74).offset(y: 33)
+          } else {
+            Mark(state: state, look: look, size: state.isOver ? 66 : 62)
+          }
+        }
+        .frame(width: 60, height: 66)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(state.title).font(Rubik.medium(17)).foregroundStyle(look.ink).lineLimit(1).minimumScaleFactor(0.8)
+          HStack(spacing: 5) {
+            if state.isPaused { Image(systemName: "pause.fill").font(.system(size: 9)) }
+            Text(state.line).font(Rubik.regular(13)).lineLimit(1).minimumScaleFactor(0.8)
+          }
+          .foregroundStyle(look.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if !state.isOver {
+          CountdownText(state: state)
+            .font(Rubik.light(44))
+            .kerning(-1.3)
+            .foregroundStyle(state.isPaused ? look.muted : look.ink)
+            .multilineTextAlignment(.trailing)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: 128, alignment: .trailing)
+        }
       }
+      .frame(height: 66)
+      .padding(.leading, 14)
+      .padding(.trailing, 16)
+      .padding(.top, 13)
+
+      HStack {
+        Text(state.foot).font(Rubik.regular(13)).foregroundStyle(look.ink).lineLimit(1)
+        Spacer(minLength: 8)
+        if state.attributes.isPomo && !state.isOver && !state.isPaused { RoundDrops(state: state, look: look) }
+      }
+      .padding(.horizontal, 16)
+      .padding(.bottom, 9)
+      .frame(maxHeight: .infinity, alignment: .bottom)
     }
-    .padding(16)
-    .activityBackgroundTint(anchorIndigo)
-    .activitySystemActionForegroundColor(anchorPorcelain)
+    .frame(height: 138)
+    .activityBackgroundTint(dimmed ? .black : look.top)
+    .activitySystemActionForegroundColor(look.ink)
     .widgetURL(openSessionURL)
+  }
+
+  /// The app's own background: violet light top right, blue light left.
+  private func background(_ look: Look) -> some View {
+    ZStack {
+      LinearGradient(colors: [look.top, look.bottom], startPoint: .top, endPoint: .bottom)
+      RadialGradient(colors: [look.glowB, look.glowB.opacity(0)], center: UnitPoint(x: -0.06, y: look.night ? 0.88 : 0.46), startRadius: 0, endRadius: 418)
+      RadialGradient(colors: [look.glowA, look.glowA.opacity(0)], center: UnitPoint(x: 1.04, y: -0.02), startRadius: 0, endRadius: 372)
+    }
   }
 }
 
 // ─── Apple Watch Smart Stack (iOS 18 / watchOS 11, `.small` family) ───────────
 // Mirrored from the iPhone — there is no watch app. Read-only on purpose: no
-// buttons or App Intents, so a session can't be ended without the app's NFC
-// gate. Black watch background → Pale Slate / white text, as in the Island.
+// buttons or App Intents, so a session can't be ended without the app's NFC gate.
 
 private struct WatchSmallView: View {
   let context: ActivityViewContext<AnchorSessionAttributes>
 
   var body: some View {
     let state = Shown(context)
-    VStack(alignment: .leading, spacing: 2) {
-      HStack(spacing: 4) {
-        Image("AnchorLogo")
-          .renderingMode(.template)
-          .resizable()
-          .scaledToFit()
-          .frame(width: 12, height: 12)
-          .foregroundStyle(anchorSlate)
-        Image(systemName: state.symbolName)
-          .font(.caption2)
-          .foregroundStyle(anchorSlate)
-        Text(state.label)
-          .font(.caption2.weight(.semibold))
-          .foregroundStyle(anchorSlate)
-          .lineLimit(1)
-        Spacer(minLength: 0)
-        if context.attributes.isPomo && !state.isComplete {
-          Text("\(state.round)/\(context.attributes.maxRounds)")
-            .font(.caption2)
-            .monospacedDigit()
-            .foregroundStyle(.white.opacity(0.6))
+    let look = Look.night
+    HStack(spacing: 9) {
+      Mark(state: state, look: look, size: state.isOver ? 46 : 42).frame(width: 44)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(state.short)
+          .font(state.isOver ? Rubik.medium(13) : Rubik.regular(13))
+          .foregroundStyle(state.isOver ? look.ink : look.muted)
+          .lineLimit(state.isOver ? 2 : 1)
+          .minimumScaleFactor(0.8)
+        if !state.isOver {
+          CountdownText(state: state).font(Rubik.regular(27)).foregroundStyle(look.ink).lineLimit(1).minimumScaleFactor(0.6)
         }
       }
-
-      if state.isComplete {
-        Text("Session complete")
-          .font(.system(size: 17, weight: .bold, design: .rounded))
-          .foregroundStyle(.white)
-          .lineLimit(1)
-          .minimumScaleFactor(0.7)
-      } else if state.needsApp {
-        Text("Open Anchor")
-          .font(.system(size: 17, weight: .bold, design: .rounded))
-          .foregroundStyle(.white)
-          .lineLimit(1)
-          .minimumScaleFactor(0.7)
-      } else {
-        CountdownText(state: state)
-          .font(.system(size: 28, weight: .bold, design: .rounded))
-          .monospacedDigit()
-          .foregroundStyle(.white)
-          .lineLimit(1)
-          .minimumScaleFactor(0.6)
-      }
-
-      Text(context.attributes.sessionName)
-        .font(.caption2)
-        .foregroundStyle(anchorSlate)
-        .lineLimit(1)
+      Spacer(minLength: 0)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 10)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .activityBackgroundTint(rgb(0x1E2639))
     .widgetURL(openSessionURL)
   }
 }
@@ -302,11 +418,32 @@ private extension WidgetConfiguration {
   }
 }
 
-// ─── Widget configuration ─────────────────────────────────────────────────────
-// Note: the Dynamic Island is rendered on the device's black hardware pill and
-// its background can't be themed (an iOS limitation — unlike the Lock Screen
-// card, there is no indigo fill) — so its text uses Pale Slate (the light brand
-// tint) for legibility, with a lighter Pale Slate keyline for the brand glow.
+// ─── Dynamic Island ───────────────────────────────────────────────────────────
+// Always black, so always the night colours and pictures.
+
+/// The small mark: the timer, the boat, a pause sign, or a blue circle when the app is wanted.
+private struct SmallMark: View {
+  let state: Shown
+  let size: CGFloat
+
+  var body: some View {
+    if state.isOver {
+      ZStack {
+        Circle().fill(rgb(0x6E8ECC))
+        Image(systemName: state.isComplete ? "checkmark" : "arrow.up").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(rgb(0x0B0F1A))
+      }
+      .frame(width: size, height: size)
+    } else if state.isPaused {
+      ZStack {
+        Circle().strokeBorder(Look.night.line, lineWidth: 1.5)
+        Image(systemName: "pause.fill").font(.system(size: size * 0.42)).foregroundStyle(Look.night.ink)
+      }
+      .frame(width: size, height: size)
+    } else {
+      Mark(state: state, look: .night, size: state.isBreak ? size + 4 : size)
+    }
+  }
+}
 
 struct AnchorSessionLiveActivity: Widget {
   var body: some WidgetConfiguration {
@@ -314,66 +451,55 @@ struct AnchorSessionLiveActivity: Widget {
       ActivityContentView(context: context)
     } dynamicIsland: { context in
       let state = Shown(context)
+      let look = Look.night
       return DynamicIsland {
-        DynamicIslandExpandedRegion(.leading) {
-          VStack(alignment: .leading, spacing: 4) {
-            PhaseBadge(state: state, tint: anchorSlate)
-            HStack(spacing: 5) {
-              Image("AnchorLogo")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 13, height: 13)
-                .foregroundStyle(anchorSlate)
-              Text(context.attributes.sessionName)
-                .font(.caption)
-                .foregroundStyle(anchorSlate)
-                .lineLimit(1)
+        DynamicIslandExpandedRegion(.leading, priority: 1) {
+          HStack(spacing: 12) {
+            Mark(state: state, look: look, size: state.isOver ? 62 : state.isBreak ? 54 : 52).frame(width: 56)
+            VStack(alignment: .leading, spacing: 0) {
+              Text(state.title).font(Rubik.medium(16)).foregroundStyle(look.ink).lineLimit(1).minimumScaleFactor(0.8)
+              Text(state.line).font(Rubik.regular(13)).foregroundStyle(look.muted).lineLimit(1).minimumScaleFactor(0.8)
             }
           }
-          .padding(.leading, 4)
+          .frame(height: 60)
+          .dynamicIsland(verticalPlacement: .belowIfTooWide)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          CountdownText(state: state)
-            .font(.system(size: 28, weight: .bold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.trailing)
-            .frame(maxWidth: 96)
-            .padding(.trailing, 4)
+          if !state.isOver {
+            CountdownText(state: state)
+              .font(Rubik.light(38))
+              .kerning(-1.1)
+              .foregroundStyle(look.ink)
+              .multilineTextAlignment(.trailing)
+              .lineLimit(1)
+              .minimumScaleFactor(0.7)
+              .frame(width: 112, height: 60, alignment: .trailing)
+          }
         }
         DynamicIslandExpandedRegion(.bottom) {
-          if state.isComplete {
-            Text("Session complete 🎯")
-              .font(.caption)
-              .foregroundStyle(anchorSlate)
-          } else if state.needsApp {
-            Text("Open Anchor to continue")
-              .font(.caption)
-              .foregroundStyle(anchorSlate)
-          } else if context.attributes.isPomo {
-            RoundDots(attributes: context.attributes, state: state, tint: anchorSlate, dim: .white.opacity(0.6))
-          } else if !state.isFrozen {
-            ProgressView(timerInterval: state.timerRange, countsDown: false)
-              .progressViewStyle(.linear)
-              .tint(anchorSlate)
-              .labelsHidden()
+          if !state.isOver {
+            RunningBar(state: state, color: rgb(0x6E8ECC), height: 14)
+              .background(rgb(0x6E8ECC, 0.2))
+              .clipShape(Capsule())
+              .overlay(Capsule().strokeBorder(look.line, lineWidth: 1))
+              .padding(.horizontal, 4)
+              .padding(.bottom, 4)
           }
         }
       } compactLeading: {
-        Image(systemName: state.symbolName)
-          .foregroundStyle(anchorSlate)
+        SmallMark(state: state, size: 24)
       } compactTrailing: {
-        CountdownText(state: state)
-          .monospacedDigit()
-          .foregroundStyle(anchorSlate)
-          .frame(maxWidth: 46)
-          .multilineTextAlignment(.trailing)
+        Group {
+          if state.isComplete { Text("Done") } else if state.needsApp { Text("Open") } else { CountdownText(state: state) }
+        }
+        .font(Rubik.medium(15))
+        .foregroundStyle(look.ink)
+        .frame(maxWidth: 48)
+        .multilineTextAlignment(.trailing)
       } minimal: {
-        Image(systemName: state.symbolName)
-          .foregroundStyle(anchorSlate)
+        SmallMark(state: state, size: 23)
       }
-      .keylineTint(anchorSlate)
+      .keylineTint(look.line)
       .widgetURL(openSessionURL)
     }
     .watchSmartStackIfAvailable()

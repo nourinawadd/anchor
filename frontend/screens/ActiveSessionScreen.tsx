@@ -497,6 +497,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const inBreak  = !!customBreakRef.current;
     const phase0   = inBreak ? 'break' : initialState.phase;
     const left     = inBreak ? breakRemaining : initialState.remaining;
+    const length0  = customBreakRef.current ? customBreakRef.current.duration * 60 : phase0 === 'focus' ? FOCUS_SECS : BREAK_SECS;
     const endDateMs = Date.now() + left * 1000;
     liveActivityName(sessionName).then(name => {
       if (cancelled) return;
@@ -509,6 +510,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         endDateMs,
         paused:        false,
         remainingSecs: left,
+        totalSecs:     length0,
         endsSession:   phaseEndsSession(phase0, initialState.round, inBreak),
       });
     }).catch(() => {});
@@ -864,6 +866,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         endDateMs:     running ? breakDeadlineRef.current : Date.now() + breakRemaining * 1000,
         paused:        !running,
         remainingSecs: breakRemaining,
+        totalSecs:     customBreak.duration * 60,
         endsSession:   false,
       }).catch(() => {});
       return;
@@ -874,6 +877,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       endDateMs:     focusRunning ? deadlineRef.current : Date.now() + remaining * 1000,
       paused:        !focusRunning,
       remainingSecs: remaining,
+      totalSecs:     phase === 'focus' ? FOCUS_SECS : BREAK_SECS,
       endsSession:   phaseEndsSession(phase, round, false),
     }).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
