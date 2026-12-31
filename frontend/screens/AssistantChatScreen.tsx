@@ -18,6 +18,7 @@ import StudyAnswer from '../components/course/StudyAnswer';
 import TaskConfirmCard from '../components/TaskConfirmCard';
 import { NavProps } from '../App';
 import { ui } from '../constants/theme';
+import { ThemeProvider } from '../ui';
 import { askAssistant, type AssistantReply, type AssistantPart, type AssistantAction } from '../api/assistant';
 import { listCourses, createSet, type Citation, type StudyCourse } from '../api/study';
 import { replan } from '../api/planner';
@@ -219,15 +220,17 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
     }
     return (
       <View key={i} style={styles.part}>
-        <StudyAnswer
-          status={p.answerStatus}
-          text={p.text}
-          citations={p.citations}
-          notice={p.notice}
-          pillSuffix={p.answerStatus === 'answered' ? p.courseName : undefined}
-          onOpenCite={openCite}
-          onUpload={() => goUpload(p.courseId)}
-        />
+        {/* Day colours: this screen's old bubble is white at night too. */}
+        <ThemeProvider night={false}>
+          <StudyAnswer
+            status={p.answerStatus}
+            text={p.text}
+            citations={p.citations}
+            tagSuffix={p.answerStatus === 'answered' ? p.courseName : undefined}
+            onOpenCite={openCite}
+            onUpload={() => goUpload(p.courseId)}
+          />
+        </ThemeProvider>
       </View>
     );
   };

@@ -3,17 +3,19 @@
 // notes. List, create (5–20 s), delete. See docs/study-frontend.md §5.
 // Opening a set goes through onOpenSet (QuizScreen).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { ui } from '../../constants/theme';
+import { View, StyleSheet, Alert } from 'react-native';
+import { Button, Card, Field, Note, Segmented, StepperRow, Txt } from '../../ui';
 import BottomSheet from '../BottomSheet';
-import { GlassButton } from '../Glass';
 import { hLight, hSelection, hSuccess } from '../../utils/haptics';
 import { listSets, createSet, deleteSet, type SetKind, type StudySetSummary } from '../../api/study';
-import { Row, Empty, LoadError, Loading, PrimaryButton, confirmDelete, plural, s } from './shared';
+import { ItemRow, Empty, LoadError, Loading, confirmDelete, plural } from './shared';
 
-const C = ui.color;
 const MIN_COUNT = 3, MAX_COUNT = 15, DEFAULT_COUNT = 5;
+const KINDS: { id: SetKind; label: string }[] = [{ id: 'quiz', label: 'Quiz' }, { id: 'flashcards', label: 'Flashcards' }];
+
+// Per course, the last set the server made about a weak topic. Kept outside the
+// tab: a new set opens at once, and the note shows on the way back.
+const weakSets = new Map<string, string>();
 
 type Props = {
   courseId: string;               // study course id
@@ -24,14 +26,12 @@ type Props = {
 };
 
 const metaOf = (x: StudySetSummary) => {
-  const parts = [x.topic ? `Topic: ${x.topic}` : null];
-  if (x.kind === 'quiz') {
-    parts.push(plural(x.count, 'question'));
-    parts.push(x.bestScore ? `Best ${x.bestScore.correct}/${x.bestScore.total}` : 'Not taken yet');
-  } else {
-    parts.push(plural(x.count, 'card'));
-  }
-  return parts.filter(Boolean).join(' · ');
+  // The topic, unless the title already says it.
+  const topic = x.topic && !x.title.toLowerCase().includes(x.topic.toLowerCase()) ? x.topic : null;
+  const what = x.kind === 'quiz'
+    ? [plural(x.count, 'question'), x.bestScore ? `best ${x.bestScore.correct} of ${x.bestScore.total}` : 'not taken yet']
+    : [plural(x.count, 'card')];
+  return [topic, ...what].filter(Boolean).join(', ');
 };
 
 export default function QuizzesTab({ courseId, token, onAuthError, onNeedMaterials, onOpenSet }: Props) {
@@ -42,7 +42,6 @@ export default function QuizzesTab({ courseId, token, onAuthError, onNeedMateria
   const [topic,     setTopic]     = useState('');
   const [count,     setCount]     = useState(DEFAULT_COUNT);
   const [creating,  setCreating]  = useState(false);
-  const [weakNote,  setWeakNote]  = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -65,14 +64,13 @@ export default function QuizzesTab({ courseId, token, onAuthError, onNeedMateria
   const create = async () => {
     if (creating) return;
     setCreating(true);
-    setWeakNote(false);
     try {
       const t = topic.trim();
       const { set, usedWeakTopic } = await createSet(courseId, { kind, count, ...(t ? { topic: t } : {}) }, token);
       if (!alive.current) return;
       hSuccess();
       setSheetOpen(false);
-      setWeakNote(usedWeakTopic);
+      if (usedWeakTopic) weakSets.set(courseId, set.id); else weakSets.delete(courseId);
       setSets(list => [{
         id: set.id, kind: set.kind, title: set.title, topic: set.topic, createdAt: set.createdAt,
         attempts: set.attempts, bestScore: set.bestScore,
@@ -109,133 +107,82 @@ export default function QuizzesTab({ courseId, token, onAuthError, onNeedMateria
   );
 
   const what = kind === 'quiz' ? 'quiz' : 'flashcards';
+  const weak = sets?.find(x => x.id === weakSets.get(courseId));
 
   return (
     <>
-      <View style={st.btnRow}>
-        <PrimaryButton icon="help-circle-outline" label="New quiz" onPress={() => openSheet('quiz')} style={st.half} />
-        <PrimaryButton icon="albums-outline" label="Flashcards" onPress={() => openSheet('flashcards')} style={st.half} />
+      <View style={st.pair}>
+        <Button icon="quiz" label="New quiz" onPress={() => { hLight(); openSheet('quiz'); }} style={st.half} />
+        <Button kind="secondary" icon="cards" label="Flashcards" onPress={() => { hLight(); openSheet('flashcards'); }} style={st.half} />
       </View>
-
-      {weakNote && (
-        <View style={s.note}>
-          <Ionicons name="sparkles-outline" size={16} color={C.plan.text} />
-          <Text style={s.noteText}>Focused on a topic you found hard.</Text>
-        </View>
-      )}
 
       {sets === null && !error && <Loading />}
       {error && <LoadError text="Couldn't load your quizzes." onRetry={load} />}
 
       {sets?.length === 0 && (
         <Empty
-          icon="sparkles-outline"
           title="No quizzes yet"
           text="Make practice questions and flashcards from your uploaded notes. Each one shows the page it came from."
         />
       )}
 
-      {sets?.map(x => (
-        <Row
-          key={x.id}
-          icon={x.kind === 'quiz' ? 'help-circle-outline' : 'albums-outline'}
-          title={x.title}
-          meta={metaOf(x)}
-          onPress={onOpenSet ? () => onOpenSet(x.id) : undefined}
-          onDelete={() => remove(x)}
-        />
-      ))}
+      {!!sets?.length && (
+        <Card>
+          {sets.map((x, i) => (
+            <ItemRow
+              key={x.id}
+              first={i === 0}
+              icon={x.kind === 'quiz' ? 'quiz' : 'cards'}
+              title={x.title}
+              detail={metaOf(x)}
+              onPress={onOpenSet && (() => onOpenSet(x.id))}
+              onDelete={() => remove(x)}
+            />
+          ))}
+        </Card>
+      )}
+
+      {weak && <Note icon="bulb">{`“${weak.topic ?? weak.title}” was added because you found it hard.`}</Note>}
 
       <BottomSheet visible={sheetOpen} onClose={() => { if (!creating) setSheetOpen(false); }} title={kind === 'quiz' ? 'New quiz' : 'New flashcards'}>
-        <View style={st.seg}>
-          {(['quiz', 'flashcards'] as SetKind[]).map(k => (
-            <GlassButton
-              key={k}
-              style={[st.segBtn, kind === k && st.segBtnOn]}
-              onPress={() => { hSelection(); setKind(k); }}
-              disabled={creating}
-              accessibilityState={{ selected: kind === k }}
-            >
-              <Text style={[st.segText, kind === k && st.segTextOn]}>{k === 'quiz' ? 'Quiz' : 'Flashcards'}</Text>
-            </GlassButton>
-          ))}
+        <Segmented items={KINDS} value={kind} onChange={k => { if (!creating) { hSelection(); setKind(k); } }} />
+
+        <View style={st.topic}>
+          <Field
+            label="Topic (optional)"
+            value={topic}
+            onChangeText={setTopic}
+            maxLength={80}
+            editable={!creating}
+            placeholder="e.g. SQL joins"
+            returnKeyType="done"
+          />
+          <Txt t="tiny12" tone="muted">Leave it empty to cover the whole course, or a topic you found hard.</Txt>
         </View>
 
-        <Text style={st.label}>TOPIC (OPTIONAL)</Text>
-        <TextInput
-          style={st.input}
-          value={topic}
-          onChangeText={setTopic}
-          maxLength={80}
-          editable={!creating}
-          placeholder="e.g. SQL joins"
-          placeholderTextColor={C.textSubtle}
-          returnKeyType="done"
-          accessibilityLabel="Topic"
-        />
-        <Text style={st.hint}>Leave it empty to cover the whole course, or a topic you found hard.</Text>
+        <Card>
+          <StepperRow
+            first
+            label={kind === 'quiz' ? 'Questions' : 'Cards'}
+            value={String(count)}
+            onLess={() => { hLight(); setCount(n => Math.max(MIN_COUNT, n - 1)); }}
+            onMore={() => { hLight(); setCount(n => Math.min(MAX_COUNT, n + 1)); }}
+            canLess={!creating && count > MIN_COUNT}
+            canMore={!creating && count < MAX_COUNT}
+          />
+        </Card>
 
-        <Text style={st.label}>{kind === 'quiz' ? 'QUESTIONS' : 'CARDS'}</Text>
-        <View style={st.stepper}>
-          <TouchableOpacity
-            style={st.stepBtn}
-            onPress={() => { hLight(); setCount(c => Math.max(MIN_COUNT, c - 1)); }}
-            disabled={creating || count <= MIN_COUNT}
-            accessibilityLabel="Fewer"
-          >
-            <Ionicons name="remove" size={18} color={count <= MIN_COUNT ? C.textSubtle : C.ink} />
-          </TouchableOpacity>
-          <Text style={st.count}>{count}</Text>
-          <TouchableOpacity
-            style={st.stepBtn}
-            onPress={() => { hLight(); setCount(c => Math.min(MAX_COUNT, c + 1)); }}
-            disabled={creating || count >= MAX_COUNT}
-            accessibilityLabel="More"
-          >
-            <Ionicons name="add" size={18} color={count >= MAX_COUNT ? C.textSubtle : C.ink} />
-          </TouchableOpacity>
-        </View>
-
-        <PrimaryButton
-          label={`Make ${what}`}
-          icon="sparkles-outline"
-          busy={creating}
-          onPress={create}
-          style={st.sheetBtn}
-        />
-        {creating && <Text style={st.making}>Making your {what} from your notes… this can take up to 20 seconds.</Text>}
+        <Button icon="bulb" label={`Make ${what}`} busy={creating} onPress={() => { hLight(); create(); }} />
+        {creating && (
+          <Txt t="tiny12" tone="muted" center>Making your {what} from your notes… this can take up to 20 seconds.</Txt>
+        )}
       </BottomSheet>
     </>
   );
 }
 
 const st = StyleSheet.create({
-  btnRow: { flexDirection: 'row', gap: ui.space.lg },
-  half:   { flex: 1 },
-
-  seg: {
-    flexDirection: 'row', gap: ui.space.xs, padding: ui.space.xs,
-    backgroundColor: C.surfaceSunk, borderRadius: ui.radius.lg, marginBottom: ui.space.l3,
-  },
-  segBtn:    { flex: 1, height: 38, borderRadius: ui.radius.sm, alignItems: 'center', justifyContent: 'center' },
-  segBtnOn:  { backgroundColor: C.inkStrong },
-  segText:   { ...ui.type.buttonSm, color: C.ink },
-  segTextOn: { color: C.onDark },
-
-  label: { ...ui.type.capsLabel, color: C.textMuted, marginBottom: ui.space.sm, marginTop: ui.space.md },
-  input: {
-    height: 48, borderRadius: ui.radius.lg, borderWidth: 1, borderColor: C.border,
-    paddingHorizontal: ui.space.l3, fontSize: 15, color: C.ink, backgroundColor: C.surfaceSunk,
-  },
-  hint: { ...ui.type.caption, color: C.textMuted, marginTop: ui.space.sm },
-
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: ui.space.l3 },
-  stepBtn: {
-    width: 40, height: 40, borderRadius: ui.radius.pill, borderWidth: 1, borderColor: C.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  count: { fontSize: 18, fontWeight: '700', color: C.ink, minWidth: 28, textAlign: 'center' },
-
-  sheetBtn: { height: 52, borderRadius: ui.radius.xl, marginTop: ui.space.l5 },
-  making:   { ...ui.type.caption, color: C.textMuted, textAlign: 'center', marginTop: ui.space.md },
+  pair:  { flexDirection: 'row', gap: 12 },
+  half:  { flex: 1, paddingHorizontal: 12 },
+  topic: { gap: 6 },
 });

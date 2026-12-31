@@ -112,6 +112,19 @@ export function Chip({ label, on, subject, icon, onPress }: { label: string; on?
   );
 }
 
+/** 32 pt pill in a 44 pt target: a page of the notes. A long file name is cut in the middle, so the page number stays. */
+export function PageChip({ label, onPress, accessibilityLabel }: { label: string; onPress: () => void; accessibilityLabel?: string }) {
+  const c = useUI();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} style={({ pressed }) => [s.pageTarget, press(pressed)]}>
+      <View style={[s.page, { borderColor: c.line, backgroundColor: c.solid }]}>
+        <Icon name="file" size={14} weight={1.6} />
+        <Txt t="small13" numberOfLines={1} ellipsizeMode="middle" style={{ flexShrink: 1 }}>{label}</Txt>
+      </View>
+    </Pressable>
+  );
+}
+
 /** 44 pt pill of a subject on New session. Chosen: filled with its colour, with a check. Otherwise glass, with a dot. */
 export function SubjectPill({ label, color, on, onPress }: { label: string; color: SubjectColor; on: boolean; onPress: () => void }) {
   const c = useUI(), tile = c.subject[color].tile, fg = on ? '#1C2030' : c.ink;
@@ -198,6 +211,8 @@ const s = StyleSheet.create({
   small34: { width: 34, height: 34, borderWidth: 1, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   pick: { height: 44, borderWidth: 1, borderRadius: 14, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
   chip: { height: 34, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pageTarget: { height: 44, maxWidth: '100%', alignSelf: 'flex-start', justifyContent: 'center' },
+  page: { height: 32, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
   subject: { height: 44, maxWidth: '100%', borderWidth: 1, borderRadius: 999, paddingLeft: 14, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 10, height: 10, borderWidth: 1, borderRadius: 5 },
   seg: { flexDirection: 'row', gap: 4, padding: 3, borderWidth: 1, borderRadius: 16 },

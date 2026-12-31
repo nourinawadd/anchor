@@ -35,5 +35,17 @@ export function nextDeadline(tasks: StudyTask[], today: string): StudyTask | und
     .sort((a, b) => key(a).localeCompare(key(b)))[0];
 }
 
+/**
+ * The line under a course's name: "1 open task, exam on 9 Jan". `day` writes the date.
+ * Takes the course's open tasks.
+ */
+export function openTasksLine(open: StudyTask[], today: string, day: (dateStr: string) => string): string {
+  if (open.length === 0) return 'No open tasks';
+  const count = `${open.length} open task${open.length === 1 ? '' : 's'}`;
+  const due = nextDeadline(open, today);
+  if (!due) return count;
+  return `${count}, ${due.kind === 'STUDY' ? 'due' : KIND_LABEL[due.kind].toLowerCase()} on ${day(due.deadline)}`;
+}
+
 /** Days until a deadline → "Today", "Tomorrow", "In 3 days". */
 export const dueWords = (days: number): string => (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`);

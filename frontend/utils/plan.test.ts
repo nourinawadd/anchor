@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PlanBlock, StudyTask } from '../api/planner';
-import { blocksByDay, blocksLeft, canStartBlock, dueWords, minutesOf, nextDeadline } from './plan.ts';
+import { blocksByDay, blocksLeft, canStartBlock, dueWords, minutesOf, nextDeadline, openTasksLine } from './plan.ts';
 
 const block = (id: string, dateStr: string, startMinute: number, status: PlanBlock['status'] = 'PLANNED') =>
   ({ id, dateStr, startMinute, status, durationMinutes: 45 }) as PlanBlock;
@@ -43,4 +43,14 @@ test('the next deadline is the earliest open one from today on', () => {
 
 test('how far away a deadline is', () => {
   assert.deepEqual([0, 1, 3].map(dueWords), ['Today', 'Tomorrow', 'In 3 days']);
+});
+
+test("the line under a course's name", () => {
+  const day = (d: string) => `<${d}>`;
+  const exam = { ...task('a', '2027-01-09'), kind: 'EXAM' } as StudyTask;
+  const study = { ...task('b', '2027-01-02'), kind: 'STUDY' } as StudyTask;
+  assert.equal(openTasksLine([], '2026-12-28', day), 'No open tasks');
+  assert.equal(openTasksLine([exam], '2026-12-28', day), '1 open task, exam on <2027-01-09>');
+  assert.equal(openTasksLine([exam, study], '2026-12-28', day), '2 open tasks, due on <2027-01-02>');
+  assert.equal(openTasksLine([exam], '2027-01-10', day), '1 open task');
 });

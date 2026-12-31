@@ -456,6 +456,21 @@ session counts, and there are no freezes.
 - [ ] A phone set to 12-hour time: the hours, the rows and the move sheet show AM and PM, and nothing is cut off.
 - [ ] The assistant's "Do you want me to add this?": Add saves the task, Edit opens it in Check your tasks.
 
+## 15. A course, its chats, quizzes and cards (`CourseScreen`, `CourseChatScreen`, `QuizScreen`)
+(automated: `utils/plan.test.ts` covers the line under the course's name)
+- [ ] Each tab empty, full, and in airplane mode ("Tap to try again."). The line under the name says "1 open task, exam on 9 Jan" or "No open tasks".
+- [ ] ⋯ opens the menu under the button; a tap outside closes it. Rename: the keyboard doesn't cover Save. Delete asks first.
+- [ ] Upload a PDF and a photo: "Reading…", then "Ready, 24 pages". A file that can't be read says why in red.
+- [ ] A new chat: the suggestions wrap above the input and disappear after the first question.
+- [ ] Ask something from the notes: "From your notes", and (p. N) in the text and the page chips open the page. Ask something else: "General explanation" and "Not from your notes."
+- [ ] Type with the keyboard open: the input sits right above it and the last message can still be reached.
+- [ ] Thumbs up, then down, then off: the circle follows, and it's still there after reopening the chat.
+- [ ] New quiz: Quiz / Flashcards changes the title and the button; − and + stop at 3 and 15. The sheet can't be closed while it's made.
+- [ ] A quiz without a topic, with a weak topic in My memory: back on Quizzes, the note says which one was added.
+- [ ] Take a quiz: Next needs an answer, Previous keeps the answers, Submit needs all of them. 60% or more shows the happy octopus, less the thinking one. Missed questions come first.
+- [ ] Flashcards: a tap changes the words, Next goes back to the question side, the last one says Done. A long answer makes the card taller.
+- [ ] While a session runs, the session pill covers neither the chat input nor the quiz buttons.
+
 ---
 
 ## Results
@@ -476,5 +491,6 @@ session counts, and there are no freezes.
 | 12. Focus Modes         |          |        |       |              |       |
 | 13. Gamification        |          |        |       |              |       |
 | 14. Study & planner     |          |        |       |              |       |
+| 15. Course, chat, quiz  |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________

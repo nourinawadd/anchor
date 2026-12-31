@@ -9,27 +9,36 @@
 //
 // Params: courseId = the category id (for the header and back), setId.
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, Platform, TouchableOpacity, ActivityIndicator,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
-import PageSheet, { pageLabel, type PageRef } from '../components/course/PageSheet';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { NavProps } from '../App';
-import { ui, courseColor } from '../constants/theme';
+import BottomBar from '../components/BottomBar';
+import { MessageCard } from '../components/PlanCard';
+import PageSheet, { pageLabel, type PageRef } from '../components/course/PageSheet';
+import { CourseHeader, LoadError, Loading } from '../components/course/shared';
+import {
+  Button, Card, GUTTER, Icon, Note, OctoHappy, OctoThinking, PageChip, ProgressBar, Section, Stars, Txt, Water,
+  lift, radius, useUI, type Star,
+} from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { getSet, submitAttempt, type StudySet, type AttemptResult, type SourceRef } from '../api/study';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
+const WATER = 58;
+// Night only, in the score card. From design/layout/QuizResult.txt.
+const STARS: Star[] = [[187, 37, 3], [156, 74, 3], [192, 61, 1], [141, 18, 1], [176, 12, 2], [173, 50, 1]];
+
+const scoreWords = (correct: number, total: number) =>
+  correct === total ? 'All correct — nice work.'
+  : correct / total < 0.6 ? 'Worth another look at your notes.'
+  : total - correct === 1 ? 'Review the one you missed.' : 'Review the ones you missed.';
 
 export default function QuizScreen({ nav }: { nav: NavProps }) {
+  const c = useUI();
   const { sidePadding } = useResponsive();
-  const categories = nav.user.categories ?? [];
   const courseId = nav.params.courseId;
   const setId = nav.params.setId;
-  const course = categories.find(c => c.id === courseId) ?? null;
+  const course = nav.user.categories?.find(x => x.id === courseId) ?? null;
 
   const [set,      setSet]      = useState<StudySet | null>(null);
   const [loadErr,  setLoadErr]  = useState(false);
@@ -107,307 +116,225 @@ export default function QuizScreen({ nav }: { nav: NavProps }) {
   };
 
   const source = (r: SourceRef) => (
-    <TouchableOpacity style={styles.source} onPress={() => openPage(r)} accessibilityLabel={`Open ${pageLabel(r)}`} hitSlop={6}>
-      <Ionicons name="document-text-outline" size={12} color={C.plan.text} />
-      <Text style={styles.sourceText} numberOfLines={1}>From {pageLabel(r)}</Text>
-    </TouchableOpacity>
+    <PageChip label={pageLabel(r)} onPress={() => openPage(r)} accessibilityLabel={`Open ${pageLabel(r)}`} />
   );
+
+  const progress = (what: string) => {
+    const label = `${what} ${index + 1} of ${total}`;
+    return (
+      <View style={styles.progress}>
+        <Txt t="small13" tone="muted">{label}</Txt>
+        <ProgressBar height={12} value={(index + 1) / total} label={label} />
+      </View>
+    );
+  };
 
   // ─── Quiz: one question ─────────────────────────────────────────────────────
   const renderQuestion = () => {
     const q = questions[index];
-    const chosen = answers[index];
+    return (
+      <View style={styles.column}>
+        {progress('Question')}
+        <Txt t="head21" style={styles.question}>{q.question}</Txt>
+        <View style={styles.source}>{source(q)}</View>
+        <View style={styles.options}>
+          {q.options.map((o, i) => {
+            const on = answers[index] === i;
+            return (
+              <Pressable
+                key={i}
+                style={({ pressed }) => [styles.option, { borderColor: c.line, backgroundColor: on ? c.water : c.glass }, pressed && { opacity: 0.8 }]}
+                onPress={() => choose(i)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
+              >
+                <View style={[styles.letter, { borderColor: c.line, backgroundColor: on ? c.dark : c.solid }]}>
+                  <Txt t="small13" tone={on ? 'onDark' : 'ink'}>{LETTERS[i]}</Txt>
+                </View>
+                <Txt style={styles.grow}>{o}</Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    );
+  };
+
+  const questionBar = () => {
     const last = index === questions.length - 1;
-    const allAnswered = answers.every(a => a !== null);
+    const left = answers.filter(a => a === null).length;
     return (
       <>
-        <Text style={styles.progress}>QUESTION {index + 1} OF {questions.length}</Text>
-        <View style={styles.bar}><View style={[styles.barFill, { width: `${((index + 1) / questions.length) * 100}%` }]} /></View>
-        <Text style={styles.question}>{q.question}</Text>
-        {source(q)}
-        <View style={styles.options}>
-          {q.options.map((o, i) => (
-            <TouchableOpacity
-              key={i}
-              style={[styles.option, chosen === i && styles.optionOn]}
-              onPress={() => choose(i)}
-              activeOpacity={0.8}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: chosen === i }}
-            >
-              <View style={[styles.letter, chosen === i && styles.letterOn]}>
-                <Text style={[styles.letterText, chosen === i && styles.letterTextOn]}>{LETTERS[i]}</Text>
-              </View>
-              <Text style={[styles.optionText, chosen === i && styles.optionTextOn]}>{o}</Text>
-            </TouchableOpacity>
-          ))}
+        {submitErr && <Txt t="small13" tone="danger" center>{submitErr}</Txt>}
+        {last && left > 0 && <Txt t="tiny12" tone="muted" center>Answer every question to submit ({left} left).</Txt>}
+        <View style={styles.pair}>
+          <Button kind="secondary" label="Previous" onPress={() => go(index - 1)} disabled={index === 0 || submitting} style={styles.half} />
+          {last
+            ? <Button label="Submit" onPress={submit} busy={submitting} disabled={left > 0} style={styles.half} />
+            : <Button label="Next" onPress={() => go(index + 1)} disabled={answers[index] === null} style={styles.half} />}
         </View>
-
-        {submitErr && <Text style={styles.error}>{submitErr}</Text>}
-
-        <View style={styles.navRow}>
-          <TouchableOpacity
-            style={[styles.outlineBtn, index === 0 && styles.btnOff]}
-            onPress={() => go(index - 1)}
-            disabled={index === 0}
-          >
-            <Text style={styles.outlineBtnText}>Previous</Text>
-          </TouchableOpacity>
-          {last ? (
-            <GlassButton style={[styles.primaryBtn, (!allAnswered || submitting) && styles.btnOff]} onPress={submit} disabled={!allAnswered || submitting}>
-              {submitting ? <ActivityIndicator color={C.onDark} /> : <Text style={styles.primaryBtnText}>Submit</Text>}
-            </GlassButton>
-          ) : (
-            <GlassButton style={[styles.primaryBtn, chosen === null && styles.btnOff]} onPress={() => go(index + 1)} disabled={chosen === null}>
-              <Text style={styles.primaryBtnText}>Next</Text>
-            </GlassButton>
-          )}
-        </View>
-        {last && !allAnswered && (
-          <Text style={styles.hint}>Answer every question to submit ({answers.filter(a => a === null).length} left).</Text>
-        )}
       </>
     );
   };
 
   // ─── Quiz: results ──────────────────────────────────────────────────────────
-  const renderResults = (r: AttemptResult) => (
-    <>
-      <View style={styles.scoreCard}>
-        <Text style={styles.scoreLabel}>YOUR SCORE</Text>
-        <Text style={styles.score}>{r.correct}/{r.total}</Text>
-        <Text style={styles.scoreSub}>
-          {r.correct === r.total ? 'All correct — nice work.' : r.correct / r.total >= 0.6 ? 'Good — review the ones you missed.' : 'Worth another look at your notes.'}
-        </Text>
-      </View>
-
-      {r.review.queued > 0 && (
-        <View style={styles.note}>
-          <Ionicons name="repeat-outline" size={16} color={C.plan.text} />
-          <Text style={styles.noteText}>
-            {r.review.queued} missed question{r.review.queued === 1 ? '' : 's'} added to your review.
-          </Text>
-        </View>
-      )}
-      {r.memoryUpdated && (
-        <View style={styles.note}>
-          <Ionicons name="bookmark-outline" size={16} color={C.plan.text} />
-          <Text style={styles.noteText}>Noted: {r.memoryUpdated.text}</Text>
-        </View>
-      )}
-
-      {questions.map((q, i) => {
-        const res = r.results[i];
-        if (!res) return null;
-        return (
-          <View key={i} style={styles.resultCard}>
-            <View style={styles.resultTop}>
-              <Ionicons
-                name={res.correct ? 'checkmark-circle' : 'close-circle'}
-                size={18}
-                color={res.correct ? C.success.text : C.danger.solid}
-              />
-              <Text style={styles.resultQ}>{i + 1}. {q.question}</Text>
+  const renderResults = (r: AttemptResult) => {
+    const Octo = r.correct / r.total >= 0.6 ? OctoHappy : OctoThinking;
+    // The missed ones first, as on the board.
+    const order = questions.map((_, i) => i).filter(i => r.results[i])
+      .sort((a, b) => Number(r.results[a].correct) - Number(r.results[b].correct) || a - b);
+    return (
+      <View style={styles.results}>
+        <Card>
+          <Stars at={STARS} />
+          <View style={styles.score}>
+            <Water tall={WATER} style={styles.water} />
+            <View style={styles.octo}><Octo size={108} /></View>
+            <View style={styles.scoreText}>
+              <Txt t="label13">Your score</Txt>
+              <Txt t="number40">{r.correct} of {r.total}</Txt>
+              <Txt t="small13" style={styles.scoreWords}>{scoreWords(r.correct, r.total)}</Txt>
             </View>
-            {!res.correct && (
-              <Text style={styles.yours}>Your answer: {LETTERS[res.chosen]}. {q.options[res.chosen]}</Text>
-            )}
-            <Text style={styles.right}>Correct: {LETTERS[res.answerIndex]}. {q.options[res.answerIndex]}</Text>
-            {!!res.explanation && <Text style={styles.explain}>{res.explanation}</Text>}
-            {source({ materialId: q.materialId, fileName: res.fileName ?? q.fileName, page: res.page ?? q.page })}
           </View>
-        );
-      })}
+        </Card>
 
-      <View style={styles.navRow}>
-        <TouchableOpacity style={styles.outlineBtn} onPress={retake}>
-          <Text style={styles.outlineBtnText}>Retake</Text>
-        </TouchableOpacity>
-        <GlassButton style={styles.primaryBtn} onPress={() => { hLight(); nav.goBack(); }}>
-          <Text style={styles.primaryBtnText}>Done</Text>
-        </GlassButton>
+        {r.review.queued > 0 && (
+          <Note icon="redo">{`${r.review.queued} missed question${r.review.queued === 1 ? '' : 's'} added to your review.`}</Note>
+        )}
+        {r.memoryUpdated && <Note icon="bulb">{`Noted: ${r.memoryUpdated.text}`}</Note>}
+
+        <Section title="Your answers">
+          <Card>
+            {order.map((i, n) => {
+              const q = questions[i], res = r.results[i];
+              return (
+                <View key={i} style={[styles.answer, n > 0 && { borderTopWidth: 1, borderTopColor: c.hair }]}>
+                  <View
+                    style={[styles.mark, { borderColor: c.line, backgroundColor: res.correct ? c.water : c.coral }]}
+                    accessible
+                    accessibilityLabel={res.correct ? 'Right' : 'Wrong'}
+                  >
+                    <Icon name={res.correct ? 'check' : 'x'} size={13} weight={2.2} color={res.correct ? c.ink : c.onCoral} />
+                  </View>
+                  <View style={styles.grow}>
+                    <Txt>{i + 1}. {q.question}</Txt>
+                    {!res.correct && <Txt t="small13" tone="muted">Your answer: {LETTERS[res.chosen]}. {q.options[res.chosen]}</Txt>}
+                    <Txt t="label13">Correct: {LETTERS[res.answerIndex]}. {q.options[res.answerIndex]}</Txt>
+                    {!!res.explanation && <Txt t="small13" tone="muted">{res.explanation}</Txt>}
+                    {source({ materialId: q.materialId, fileName: res.fileName ?? q.fileName, page: res.page ?? q.page })}
+                  </View>
+                </View>
+              );
+            })}
+          </Card>
+        </Section>
       </View>
-    </>
+    );
+  };
+
+  const resultsBar = () => (
+    <View style={styles.pair}>
+      <Button kind="secondary" label="Retake" onPress={retake} style={styles.half} />
+      <Button label="Done" onPress={() => { hLight(); nav.goBack(); }} style={styles.half} />
+    </View>
   );
 
   // ─── Flashcards ─────────────────────────────────────────────────────────────
   const renderCard = () => {
-    const c = cards[index];
-    const last = index === cards.length - 1;
+    const card = cards[index];
     return (
-      <>
-        <Text style={styles.progress}>CARD {index + 1} OF {cards.length}</Text>
-        <View style={styles.bar}><View style={[styles.barFill, { width: `${((index + 1) / cards.length) * 100}%` }]} /></View>
-        <TouchableOpacity
-          style={[styles.flashcard, flipped && styles.flashcardBack]}
+      <View style={styles.column}>
+        {progress('Card')}
+        <Pressable
+          style={({ pressed }) => [styles.flashcard, { borderColor: c.line, backgroundColor: c.glass, boxShadow: lift(c) }, pressed && { opacity: 0.8 }]}
           onPress={() => { hSelection(); setFlipped(f => !f); }}
-          activeOpacity={0.9}
           accessibilityRole="button"
-          accessibilityLabel={flipped ? `Answer: ${c.back}. Tap to show the question.` : `${c.front}. Tap to show the answer.`}
+          accessibilityLabel={flipped ? `Answer: ${card.back}. Tap to show the question.` : `${card.front}. Tap to show the answer.`}
         >
-          <Text style={[styles.cardSide, flipped && styles.cardSideBack]}>{flipped ? 'ANSWER' : 'QUESTION'}</Text>
-          <Text style={[styles.cardText, flipped && styles.cardTextBack]}>{flipped ? c.back : c.front}</Text>
-          <Text style={[styles.cardHint, flipped && styles.cardSideBack]}>Tap to {flipped ? 'see the question' : 'show the answer'}</Text>
-        </TouchableOpacity>
-        {source(c)}
-        <View style={styles.navRow}>
-          <TouchableOpacity style={[styles.outlineBtn, index === 0 && styles.btnOff]} onPress={() => go(index - 1)} disabled={index === 0}>
-            <Text style={styles.outlineBtnText}>Previous</Text>
-          </TouchableOpacity>
-          <GlassButton style={styles.primaryBtn} onPress={() => (last ? (hLight(), nav.goBack()) : go(index + 1))}>
-            <Text style={styles.primaryBtnText}>{last ? 'Done' : 'Next'}</Text>
-          </GlassButton>
-        </View>
-      </>
+          <Txt t="label13">{flipped ? 'Answer' : 'Question'}</Txt>
+          <Txt t="number24" center style={styles.cardText}>{flipped ? card.back : card.front}</Txt>
+          <Txt t="small13" tone="muted">Tap to {flipped ? 'see the question' : 'show the answer'}</Txt>
+        </Pressable>
+        <View style={styles.source}>{source(card)}</View>
+      </View>
     );
   };
 
+  const cardBar = () => {
+    const last = index === cards.length - 1;
+    return (
+      <View style={styles.pair}>
+        <Button kind="secondary" label="Previous" onPress={() => go(index - 1)} disabled={index === 0} style={styles.half} />
+        <Button label={last ? 'Done' : 'Next'} onPress={() => (last ? (hLight(), nav.goBack()) : go(index + 1))} style={styles.half} />
+      </View>
+    );
+  };
+
+  const isQuiz = set?.kind === 'quiz';
+
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
-        <View style={[styles.headerTile, { backgroundColor: courseColor(courseId, categories) }]}>
-          <Text style={styles.headerTileText}>{(course?.name ?? '?').charAt(0).toUpperCase()}</Text>
-        </View>
-        <View style={styles.headerText}>
-          <Text style={styles.headerTitle} numberOfLines={1}>{set?.title ?? (set === null && !loadErr ? 'Loading…' : 'Quiz')}</Text>
-          <Text style={styles.headerSub} numberOfLines={1}>
-            {course?.name ?? ''}{set?.topic ? ` · ${set.topic}` : ''}
-          </Text>
-        </View>
-      </View>
+      <CourseHeader
+        nav={nav}
+        courseId={courseId}
+        title={set?.title ?? (loadErr ? 'Quiz' : 'Loading…')}
+        small={[course?.name, set?.topic].filter(Boolean).join(', ')}
+      />
 
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        style={styles.screen}
+        contentContainerStyle={{ paddingTop: result ? 16 : 20, paddingBottom: 12, paddingHorizontal: GUTTER + sidePadding }}
         showsVerticalScrollIndicator={false}
       >
-        {!set && !loadErr && <ActivityIndicator color={C.textMuted} style={styles.spinner} />}
-        {loadErr && (
-          <TouchableOpacity style={styles.emptyBox} onPress={load}>
-            <Text style={styles.emptyText}>Couldn't open it. Tap to try again.</Text>
-          </TouchableOpacity>
-        )}
-        {set && total === 0 && (
-          <View style={styles.emptyBox}><Text style={styles.emptyText}>This set is empty.</Text></View>
-        )}
-        {set && total > 0 && (
-          set.kind === 'quiz'
-            ? (result ? renderResults(result) : renderQuestion())
-            : renderCard()
-        )}
+        {!set && !loadErr && <Loading />}
+        {loadErr && <LoadError text="Couldn't open it." onRetry={load} />}
+        {set && total === 0 && <MessageCard>This set is empty.</MessageCard>}
+        {total > 0 && (!isQuiz ? renderCard() : result ? renderResults(result) : renderQuestion())}
       </ScrollView>
+
+      {total > 0 && (
+        <BottomBar pill={nav.hasLiveSession}>
+          {!isQuiz ? cardBar() : result ? resultsBar() : questionBar()}
+        </BottomBar>
+      )}
 
       <PageSheet pageRef={viewPage} token={nav.token} onClose={() => setViewPage(null)} />
     </View>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
+  screen: { flex: 1 },
+  grow:   { flex: 1, minWidth: 0 },
+  column: { gap: 18 },
+  pair:   { flexDirection: 'row', gap: 12 },
+  half:   { flex: 1 },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
+  progress: { gap: 8 },
+  question: { lineHeight: 28 },
+  // The chip's 44 pt target reaches into the space around it.
+  source:   { marginVertical: -4 },
+
+  options: { gap: 10 },
+  option:  {
+    minHeight: 56, borderWidth: 1, borderRadius: radius.button, paddingVertical: 8, paddingHorizontal: 14,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
   },
-  headerBtn:      { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTile:     { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  headerTileText: { fontSize: 13, fontWeight: '700', color: C.onDark },
-  headerText:     { flex: 1, minWidth: 0, paddingLeft: ui.space.sm },
-  headerTitle:    { fontSize: 15, fontWeight: '700', color: C.ink },
-  headerSub:      { ...ui.type.caption, color: C.textMuted },
+  letter: { width: 30, height: 30, borderWidth: 1, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
 
-  body:    { paddingTop: ui.space.l3, paddingBottom: 40, gap: ui.space.xl },
-  spinner: { paddingVertical: ui.space.l6 },
-
-  progress: { ...ui.type.capsLabel, color: C.textMuted },
-  bar:      { height: 6, borderRadius: 3, backgroundColor: C.track, overflow: 'hidden', marginTop: -ui.space.sm },
-  barFill:  { height: 6, borderRadius: 3, backgroundColor: C.inkStrong },
-
-  question: { fontSize: 18, fontWeight: '700', lineHeight: 25, color: C.ink },
-
-  source: {
-    alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, maxWidth: '100%',
-    paddingVertical: 4, paddingHorizontal: ui.space.md, borderRadius: ui.radius.pill,
-    backgroundColor: C.plan.bg, borderWidth: 1, borderColor: C.plan.border,
-  },
-  sourceText: { fontSize: 12, fontWeight: '600', color: C.plan.text, flexShrink: 1 },
-
-  options: { gap: ui.space.lg },
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
-    padding: ui.space.xl, borderRadius: ui.radius.lg,
-    borderWidth: 1.5, borderColor: C.border, backgroundColor: C.surface,
-  },
-  optionOn:     { borderColor: C.inkStrong, backgroundColor: C.surfaceSunk },
-  letter: {
-    width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: C.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  letterOn:     { backgroundColor: C.inkStrong, borderColor: C.inkStrong },
-  letterText:   { fontSize: 12, fontWeight: '700', color: C.ink },
-  letterTextOn: { color: C.onDark },
-  optionText:   { ...ui.type.body, color: C.ink, flex: 1 },
-  optionTextOn: { fontWeight: '600' },
-
-  navRow: { flexDirection: 'row', gap: ui.space.lg, marginTop: ui.space.sm },
-  primaryBtn: {
-    flex: 1, height: 48, borderRadius: ui.radius.lg, backgroundColor: C.inkStrong,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  primaryBtnText: { fontSize: 14, fontWeight: '600', color: C.onDark },
-  outlineBtn: {
-    flex: 1, height: 48, borderRadius: ui.radius.lg, borderWidth: 1, borderColor: C.ink,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  outlineBtnText: { ...ui.type.buttonSm, color: C.ink },
-  btnOff: { opacity: 0.4 },
-  hint:   { ...ui.type.caption, color: C.textMuted, textAlign: 'center' },
-  error:  { ...ui.type.bodySm, color: C.danger.solid },
-
-  scoreCard: {
-    alignItems: 'center', gap: ui.space.xs, paddingVertical: ui.space.l6,
-    borderRadius: ui.radius.xl, backgroundColor: C.inkStrong,
-  },
-  scoreLabel: { ...ui.type.capsLabel, color: C.onDark, opacity: 0.7 },
-  score:      { fontSize: 40, fontWeight: '800', color: C.onDark },
-  scoreSub:   { ...ui.type.bodySm, color: C.onDark, opacity: 0.85 },
-
-  note: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.md,
-    padding: ui.space.xl, borderRadius: ui.radius.lg, backgroundColor: C.plan.bg,
-  },
-  noteText: { ...ui.type.bodySm, color: C.plan.text, flex: 1 },
-
-  resultCard: {
-    gap: ui.space.md, padding: ui.space.xxl, borderRadius: ui.radius.lg,
-    backgroundColor: C.surface, borderWidth: 1, borderColor: C.track,
-  },
-  resultTop: { flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.md },
-  resultQ:   { ...ui.type.itemTitle, color: C.ink, flex: 1, lineHeight: 20 },
-  yours:     { ...ui.type.bodySm, color: C.danger.text },
-  right:     { ...ui.type.bodySm, color: C.success.text, fontWeight: '600' },
-  explain:   { ...ui.type.bodySm, color: C.textMuted },
+  results:    { gap: 14 },
+  score:      { minHeight: 142 },
+  water:      { position: 'absolute', left: 0, bottom: 0 },
+  octo:       { position: 'absolute', right: 18, top: 8 },
+  scoreText:  { paddingVertical: 14, paddingHorizontal: 16 },
+  scoreWords: { marginTop: 34 },
+  answer:     { flexDirection: 'row', gap: 10, paddingTop: 13, paddingHorizontal: 16, paddingBottom: 8 },
+  mark:       { width: 22, height: 22, borderWidth: 1, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
 
   flashcard: {
-    minHeight: 240, borderRadius: ui.radius.xl, padding: ui.space.l5, gap: ui.space.l3,
-    backgroundColor: C.surface, borderWidth: 1, borderColor: C.track,
-    alignItems: 'center', justifyContent: 'center',
+    minHeight: 336, padding: 20, borderWidth: 1, borderRadius: radius.dialog,
+    alignItems: 'center', justifyContent: 'space-between', gap: 16,
   },
-  flashcardBack: { backgroundColor: C.inkStrong, borderColor: C.inkStrong },
-  cardSide:      { ...ui.type.capsLabel, color: C.textMuted },
-  cardSideBack:  { color: C.onDark, opacity: 0.7 },
-  cardText:      { fontSize: 18, fontWeight: '600', lineHeight: 25, color: C.ink, textAlign: 'center' },
-  cardTextBack:  { color: C.onDark },
-  cardHint:      { ...ui.type.caption, color: C.textMuted },
-
-  emptyBox: {
-    padding: ui.space.xxl, borderRadius: ui.radius.lg,
-    borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
-  },
-  emptyText: { ...ui.type.bodySm, color: C.textMuted },
+  cardText: { fontSize: 23, lineHeight: 31 },
 });

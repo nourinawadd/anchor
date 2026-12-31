@@ -1,92 +1,80 @@
-// frontend/components/course/shared.tsx
-// Pieces shared by the CourseScreen tabs (Chats, Materials, Quizzes): row,
-// empty / error states and buttons, in the same look as the Plan tab.
+// What the course screens share: the header of a course, its chats and its
+// quizzes, and the rows, empty and error states of the CourseScreen tabs.
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { ui } from '../../constants/theme';
-import Card from '../Card';
-import { GlassButton } from '../Glass';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { NavProps } from '../../App';
+import { toDateStr } from '../../store/sessions';
+import { Card, GUTTER, Icon, LetterTile, RoundButton, SmallRound, Txt, subjectColor, useUI, type IconName } from '../../ui';
+import { dayMonth, daysBetween } from '../../utils/dates';
 import { hLight } from '../../utils/haptics';
+import { useResponsive } from '../../utils/responsive';
+import { MessageCard } from '../PlanCard';
 
-const C = ui.color;
-
-type IconName = keyof typeof Ionicons.glyphMap;
-
-/** One list row: icon tile, title, meta line(s), optional trash button. */
-export function Row({
-  icon, title, meta, metaColor, busy, onPress, onDelete, deleteLabel,
-}: {
-  icon: IconName; title: string; meta?: React.ReactNode; metaColor?: string; busy?: boolean;
-  onPress?: () => void; onDelete?: () => void; deleteLabel?: string;
+/** Back, the course's letter, a title and a small line under it. */
+export function CourseHeader({ nav, courseId, title, small, right }: {
+  nav: NavProps; courseId: string; title: string; small: string; right?: React.ReactNode;
 }) {
-  const body = (
-    <Card flat padding={0} style={s.row}>
-      <View style={s.rowIcon}><Ionicons name={icon} size={18} color={C.plan.text} /></View>
-      <View style={s.rowText}>
-        <Text style={s.rowTitle} numberOfLines={1}>{title}</Text>
-        {meta != null && (
-          <View style={s.rowMetaLine}>
-            {busy && <ActivityIndicator size="small" color={C.textMuted} />}
-            <Text style={[s.meta, metaColor ? { color: metaColor } : null]} numberOfLines={2}>{meta}</Text>
-          </View>
-        )}
+  const { top } = useSafeAreaInsets();
+  const { sidePadding } = useResponsive();
+  const categories = nav.user.categories ?? [];
+  const course = categories.find(x => x.id === courseId);
+  return (
+    <View style={[st.header, { paddingTop: top + 9, paddingHorizontal: GUTTER + sidePadding }]}>
+      {nav.canGoBack && <RoundButton icon="back" label="Back" onPress={nav.goBack} />}
+      <LetterTile letter={course?.name ?? '?'} color={subjectColor(courseId, categories)} size={40} />
+      <View style={st.grow}>
+        <Txt t="chat18" numberOfLines={1} accessibilityRole="header">{title}</Txt>
+        <Txt t="tiny12" tone="muted" numberOfLines={1}>{small}</Txt>
       </View>
-      {onDelete && (
-        <TouchableOpacity style={s.trash} onPress={onDelete} accessibilityLabel={deleteLabel ?? `Delete ${title}`} hitSlop={8}>
-          <Ionicons name="trash-outline" size={18} color={C.textMuted} />
-        </TouchableOpacity>
-      )}
-    </Card>
-  );
-  if (!onPress) return body;
-  return (
-    <TouchableOpacity onPress={() => { hLight(); onPress(); }} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={title}>
-      {body}
-    </TouchableOpacity>
-  );
-}
-
-export function Empty({ icon, title, text }: { icon: IconName; title: string; text: string }) {
-  return (
-    <View style={s.emptyBig}>
-      <View style={s.emptyIcon}><Ionicons name={icon} size={20} color={C.plan.text} /></View>
-      <Text style={s.emptyTitle}>{title}</Text>
-      <Text style={s.emptyText}>{text}</Text>
+      {right}
     </View>
   );
 }
 
-export function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+/**
+ * A chat, a file or a quiz in a tab's card, with a trash button at the end.
+ * Opening and deleting are two buttons, so VoiceOver reaches both.
+ */
+export function ItemRow({ icon, title, detail, failed, first, onPress, onDelete }: {
+  icon: IconName; title: string; detail: string; failed?: boolean; first?: boolean;
+  onPress?: () => void; onDelete: () => void;
+}) {
+  const c = useUI();
   return (
-    <TouchableOpacity style={s.emptyBox} onPress={onRetry} accessibilityRole="button">
-      <Text style={s.boxText}>{text} Tap to try again.</Text>
-    </TouchableOpacity>
+    <View style={[st.row, !first && { borderTopWidth: 1, borderTopColor: c.hair }]}>
+      <Pressable
+        onPress={onPress && (() => { hLight(); onPress(); })}
+        accessibilityRole={onPress ? 'button' : undefined}
+        accessibilityLabel={`${title}, ${detail}`}
+        style={({ pressed }) => [st.open, pressed && onPress && { opacity: 0.7 }]}
+      >
+        <View style={st.icon}><Icon name={icon} size={20} weight={1.6} /></View>
+        <View style={st.grow}>
+          <Txt t="body15" numberOfLines={1}>{title}</Txt>
+          <Txt t="small13" tone={failed ? 'danger' : 'muted'} numberOfLines={2}>{detail}</Txt>
+        </View>
+      </Pressable>
+      <SmallRound icon="trash" label={`Delete ${title}`} onPress={onDelete} />
+    </View>
   );
+}
+
+export function Empty({ title, text }: { title: string; text: string }) {
+  return (
+    <Card style={st.empty}>
+      <Txt t="head17" center>{title}</Txt>
+      <Txt t="body14" tone="muted" center>{text}</Txt>
+    </Card>
+  );
+}
+
+export function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return <MessageCard onPress={onRetry}>{`${text} Tap to try again.`}</MessageCard>;
 }
 
 export function Loading() {
-  return <ActivityIndicator color={C.textMuted} style={s.spinner} />;
-}
-
-export function PrimaryButton({
-  icon, label, onPress, disabled, busy, style,
-}: { icon?: IconName; label: string; onPress: () => void; disabled?: boolean; busy?: boolean; style?: any }) {
-  return (
-    <GlassButton
-      style={[s.primaryBtn, (disabled || busy) && s.btnOff, style]}
-      onPress={() => { hLight(); onPress(); }}
-      disabled={disabled || busy}
-      activeOpacity={0.85}
-    >
-      {busy ? <ActivityIndicator color={C.onDark} /> : (
-        <>
-          {icon && <Ionicons name={icon} size={17} color={C.onDark} />}
-          <Text style={s.primaryBtnText}>{label}</Text>
-        </>
-      )}
-    </GlassButton>
-  );
+  return <ActivityIndicator color={useUI().muted} style={st.loading} />;
 }
 
 /** "Delete X?" confirm, then run the delete. */
@@ -101,49 +89,19 @@ export function confirmDelete(title: string, text: string, run: () => Promise<vo
 export function shortDate(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  const today = new Date();
-  const days = Math.round((new Date(today.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const day = toDateStr(d);
+  const ago = daysBetween(day, toDateStr(new Date()));
+  return ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : dayMonth(day);
 }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export const s = StyleSheet.create({
-  row:         { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl },
-  rowIcon:     { width: 36, height: 36, borderRadius: ui.radius.sm, backgroundColor: C.plan.bg, alignItems: 'center', justifyContent: 'center' },
-  rowText:     { flex: 1, minWidth: 0 },
-  rowTitle:    { ...ui.type.itemTitle, color: C.ink },
-  rowMetaLine: { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm, marginTop: ui.space.xs },
-  meta:        { ...ui.type.caption, color: C.textMuted, flexShrink: 1 },
-  trash:       { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-
-  emptyBig: {
-    alignItems: 'center', gap: ui.space.md, paddingVertical: ui.space.l6, paddingHorizontal: ui.space.l5,
-    borderRadius: ui.radius.xl, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.textSubtle,
-  },
-  emptyIcon:  { width: 44, height: 44, borderRadius: ui.radius.md, backgroundColor: C.plan.bg, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { ...ui.type.itemTitle, color: C.ink },
-  emptyText:  { ...ui.type.bodySm, color: C.textMuted, textAlign: 'center' },
-
-  emptyBox: {
-    padding: ui.space.xxl, borderRadius: ui.radius.lg,
-    borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
-  },
-  boxText: { ...ui.type.bodySm, color: C.textMuted },
-  spinner: { paddingVertical: ui.space.l3 },
-
-  note: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.md,
-    padding: ui.space.xl, borderRadius: ui.radius.lg, backgroundColor: C.plan.bg,
-  },
-  noteText: { ...ui.type.bodySm, color: C.plan.text, flex: 1 },
-
-  primaryBtn: {
-    height: 48, borderRadius: ui.radius.lg, backgroundColor: C.inkStrong,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.sm,
-  },
-  primaryBtnText: { fontSize: 14, fontWeight: '600', color: C.onDark },
-  btnOff:         { opacity: 0.5 },
+const st = StyleSheet.create({
+  header:  { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  grow:    { flex: 1, minWidth: 0 },
+  row:     { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingRight: 8 },
+  open:    { flex: 1, minWidth: 0, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, paddingLeft: 16 },
+  icon:    { width: 24, alignItems: 'center' },
+  empty:   { padding: 20, gap: 6 },
+  loading: { paddingVertical: 24 },
 });

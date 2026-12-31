@@ -3,7 +3,9 @@
 // open one, delete one. See docs/study-frontend.md §4.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { listChats, deleteChat, type ChatSummary } from '../../api/study';
-import { Row, Empty, LoadError, Loading, PrimaryButton, confirmDelete, shortDate, plural } from './shared';
+import { Button, Card } from '../../ui';
+import { hLight } from '../../utils/haptics';
+import { ItemRow, Empty, LoadError, Loading, confirmDelete, shortDate, plural } from './shared';
 
 type Props = {
   courseId: string;             // study course id
@@ -43,29 +45,33 @@ export default function ChatsTab({ courseId, token, onAuthError, onOpenChat }: P
 
   return (
     <>
-      <PrimaryButton icon="add" label="New chat" onPress={() => onOpenChat(null)} />
+      <Button icon="plus" label="New chat" onPress={() => { hLight(); onOpenChat(null); }} />
 
       {chats === null && !error && <Loading />}
       {error && <LoadError text="Couldn't load your chats." onRetry={load} />}
 
       {chats?.length === 0 && (
         <Empty
-          icon="chatbubble-outline"
           title="No saved chats yet"
           text="Ask about your notes. Chats are kept here so you can come back to them all semester."
         />
       )}
 
-      {chats?.map(c => (
-        <Row
-          key={c.id}
-          icon="chatbubble-outline"
-          title={c.title}
-          meta={[shortDate(c.updatedAt), plural(c.messageCount, 'message')].filter(Boolean).join(' · ')}
-          onPress={() => onOpenChat(c.id)}
-          onDelete={() => remove(c)}
-        />
-      ))}
+      {!!chats?.length && (
+        <Card>
+          {chats.map((c, i) => (
+            <ItemRow
+              key={c.id}
+              first={i === 0}
+              icon="chat"
+              title={c.title}
+              detail={[shortDate(c.updatedAt), plural(c.messageCount, 'message')].filter(Boolean).join(', ')}
+              onPress={() => onOpenChat(c.id)}
+              onDelete={() => remove(c)}
+            />
+          ))}
+        </Card>
+      )}
     </>
   );
 }
