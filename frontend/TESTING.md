@@ -463,6 +463,7 @@ session counts, and there are no freezes.
 - [ ] Upload a PDF and a photo: "Reading…", then "Ready, 24 pages". A file that can't be read says why in red.
 - [ ] A new chat: the suggestions wrap above the input and disappear after the first question.
 - [ ] Ask something from the notes: "From your notes", and (p. N) in the text and the page chips open the page. Ask something else: "General explanation" and "Not from your notes."
+- [ ] While an answer is on its way, three dots rise one after the other in a glass bubble. With Reduce Motion they stay still.
 - [ ] Type with the keyboard open: the input sits right above it and the last message can still be reached.
 - [ ] Thumbs up, then down, then off: the circle follows, and it's still there after reopening the chat.
 - [ ] New quiz: Quiz / Flashcards changes the title and the button; − and + stop at 3 and 15. The sheet can't be closed while it's made.

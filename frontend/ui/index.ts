@@ -18,5 +18,6 @@ export * from './motion/SplashScene';
 export * from './motion/Stars';
 export * from './motion/things';
 export * from './motion/TimerDial';
+export * from './motion/TypingDots';
 export { Water } from './motion/Water';
 export { WaveCurtain, WAVE_MS, type WaveCurtainHandle } from './motion/WaveCurtain';

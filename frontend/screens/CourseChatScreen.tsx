@@ -8,7 +8,7 @@
 // the server with the first question.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View,
+  Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
@@ -16,7 +16,7 @@ import { MessageCard } from '../components/PlanCard';
 import PageSheet, { type PageRef } from '../components/course/PageSheet';
 import StudyAnswer from '../components/course/StudyAnswer';
 import { CourseHeader, LoadError, Loading } from '../components/course/shared';
-import { Bubble, Chip, Composer, GUTTER, Icon, Note, SmallButton, Txt, useUI } from '../ui';
+import { Bubble, Chip, Composer, GUTTER, Icon, Note, SmallButton, Txt, TypingDots, useUI } from '../ui';
 import {
   courseForCategory, createChat, getChat, sendMessage, rateMessage,
   type ChatMessage, type Citation, type Rating,
@@ -244,7 +244,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
         {items.map(renderItem)}
         {sending && (
           <View style={styles.waiting} accessible accessibilityLabel="Waiting for the answer">
-            <Bubble><ActivityIndicator size="small" color={c.muted} /></Bubble>
+            <Bubble><TypingDots /></Bubble>
           </View>
         )}
       </ScrollView>
