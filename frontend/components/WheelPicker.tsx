@@ -1,31 +1,33 @@
 // frontend/components/WheelPicker.tsx
 // An iOS Clock-style scroll wheel. Built on a snapping Animated.ScrollView so
-// the cylinder effect (fade + scale + 3D tilt) is interpolated continuously
-// against the scroll offset and driven on the native thread — no per-frame
-// re-renders, no native module, so it runs in the existing dev client.
+// the size and colour of the rows are interpolated continuously against the
+// scroll offset and driven on the native thread — no per-frame re-renders, no
+// native module, so it runs in the existing dev client.
 //
-// The unit label ("hours" / "min") is pinned beside the centered row, exactly
-// like the Clock timer. Used for the session duration in New Session's Time sheet.
-import React, { useRef, useEffect } from 'react';
+// Three rows show: the chosen one in the middle (on the band its parent draws)
+// and its neighbours, smaller and muted. The unit label ("hours" / "min") is
+// pinned beside the chosen number, exactly like the Clock timer. Used for the
+// session duration in New Session's Time sheet.
+import React, { useRef, useEffect, useState } from 'react';
 import {
-  View, Text, Animated, ScrollView, StyleSheet,
+  View, Animated, ScrollView, StyleSheet, useWindowDimensions,
   NativeSyntheticEvent, NativeScrollEvent,
 } from 'react-native';
-import { colors } from '../constants/theme';
+import { Txt, type as text, useUI } from '../ui';
 import { hSelection } from '../utils/haptics';
 
-const ITEM_HEIGHT = 44;
-const VISIBLE     = 5;                              // rows shown (must be odd)
-const HEIGHT      = ITEM_HEIGHT * VISIBLE;
-const PAD         = ITEM_HEIGHT * Math.floor(VISIBLE / 2);
+const HEIGHT      = 34 + 44 + 34;                   // the chosen row is 44, its neighbours 34
+const ITEM_HEIGHT = 39;                             // between the middles of two rows
+const PAD         = (HEIGHT - ITEM_HEIGHT) / 2;
+const SMALL       = 17 / 26;                        // a neighbour's number next to the chosen one
+const DIGIT       = 17;                             // the widest digit at 26 pt
+const UNIT_GAP    = 6;
 
 type Props = {
   values:        number[];
   selectedValue: number;
   onChange:      (value: number) => void;
-  unit?:         string;        // pinned label, e.g. 'min'
-  width?:        number;
-  numberWidth?:  number;        // width of the (right-aligned) number column
+  unit:          string;        // pinned label, e.g. 'min'
   // Fired when the wheel is grabbed / released so the parent can freeze its own
   // scroll — otherwise a vertical drag here also drags the page behind it.
   onInteractionStart?: () => void;
@@ -33,9 +35,16 @@ type Props = {
 };
 
 export default function WheelPicker({
-  values, selectedValue, onChange, unit, width = 150, numberWidth = 58,
-  onInteractionStart, onInteractionEnd,
+  values, selectedValue, onChange, unit, onInteractionStart, onInteractionEnd,
 }: Props) {
+  const c = useUI();
+  // The numbers grow with the phone's text size, up to 1.3× (Txt).
+  const grow = Math.min(1.3, useWindowDimensions().fontScale);
+  const numberWidth = String(values[values.length - 1]).length * DIGIT * grow;
+  // Number and unit are centred together, so the chosen number sits this much
+  // left of the middle; its neighbours are in the middle.
+  const [unitWidth, setUnitWidth] = useState(0);
+  const chosenX = -(unitWidth + UNIT_GAP) / 2;
   const scrollRef = useRef<ScrollView>(null);
   const scrollY   = useRef(new Animated.Value(0)).current;
   const lastIndex = useRef(Math.max(0, values.indexOf(selectedValue)));
@@ -73,10 +82,10 @@ export default function WheelPicker({
   };
 
   return (
-    <View style={[styles.row, { width }]}>
+    <View style={styles.wheel}>
       <Animated.ScrollView
         ref={scrollRef}
-        style={{ width: numberWidth, height: HEIGHT }}
+        style={styles.scroll}
         showsVerticalScrollIndicator={false}
         snapToInterval={ITEM_HEIGHT}
         decelerationRate="fast"
@@ -100,44 +109,48 @@ export default function WheelPicker({
       >
         {values.map((v, i) => {
           const center     = i * ITEM_HEIGHT;
-          const inputRange = [
-            center - 2 * ITEM_HEIGHT, center - ITEM_HEIGHT, center,
-            center + ITEM_HEIGHT, center + 2 * ITEM_HEIGHT,
-          ];
-          const opacity = scrollY.interpolate({
-            inputRange, outputRange: [0.18, 0.45, 1, 0.45, 0.18], extrapolate: 'clamp',
-          });
-          const scale = scrollY.interpolate({
-            inputRange, outputRange: [0.8, 0.9, 1, 0.9, 0.8], extrapolate: 'clamp',
-          });
-          const rotateX = scrollY.interpolate({
-            inputRange, outputRange: ['52deg', '26deg', '0deg', '-26deg', '-52deg'], extrapolate: 'clamp',
+          const inputRange = [center - ITEM_HEIGHT, center, center + ITEM_HEIGHT];
+          const at = (side: number, chosen: number) => scrollY.interpolate({
+            inputRange, outputRange: [side, chosen, side], extrapolate: 'clamp',
           });
           return (
             <Animated.View
               key={v}
-              style={[styles.item, { opacity, transform: [{ perspective: 700 }, { rotateX }, { scale }] }]}
+              style={[styles.item, { width: numberWidth, transform: [{ translateX: at(0, chosenX) }, { scale: at(SMALL, 1) }] }]}
             >
-              <Text style={styles.num}>{v}</Text>
+              <Txt style={styles.num} tone="muted" numberOfLines={1}>{v}</Txt>
+              <Animated.Text
+                style={[styles.num, styles.chosen, { color: c.ink, opacity: at(0, 1) }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              >
+                {v}
+              </Animated.Text>
             </Animated.View>
           );
         })}
       </Animated.ScrollView>
 
-      {/* Pinned unit label — vertically centered on the selection row. */}
-      {unit ? (
-        <View pointerEvents="none" style={styles.labelCol}>
-          <Text style={styles.label}>{unit}</Text>
+      {/* Pinned unit label, on the baseline of the chosen number. */}
+      <View pointerEvents="none" style={styles.unit}>
+        <View style={styles.unitRow}>
+          <Txt style={[styles.num, styles.hidden, { width: numberWidth }]} accessibilityElementsHidden importantForAccessibility="no">0</Txt>
+          <Txt t="small13" onLayout={e => setUnitWidth(e.nativeEvent.layout.width)}>{unit}</Txt>
         </View>
-      ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row:      { height: HEIGHT, flexDirection: 'row', alignItems: 'center' },
-  item:     { height: ITEM_HEIGHT, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 6 },
-  num:      { fontSize: 26, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
-  labelCol: { flex: 1, height: ITEM_HEIGHT, justifyContent: 'center' },
-  label:    { fontSize: 17, fontWeight: '400', color: colors.inkSoft },
+  wheel:   { flex: 1, height: HEIGHT },
+  scroll:  { flex: 1 },
+  item:    { height: ITEM_HEIGHT, alignSelf: 'center', justifyContent: 'center' },
+  num:     { ...text.title26, letterSpacing: 0, textAlign: 'right' },
+  chosen:  { position: 'absolute', left: 0, right: 0 },
+  unit:    { ...StyleSheet.absoluteFillObject, justifyContent: 'center' },
+  unitRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'baseline', gap: UNIT_GAP },
+  hidden:  { opacity: 0 },
 });

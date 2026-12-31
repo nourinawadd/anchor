@@ -57,11 +57,11 @@ export function LinkButton({ label, onPress, tone = 'link', disabled, accessibil
   );
 }
 
-/** The 44 pt glass circle in a header: back, close, add, settings. */
-export function RoundButton({ icon, label, onPress, disabled }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
+/** The 44 pt glass circle in a header: back, close, add, settings. `lifted` is the 48 pt one with a shadow: − and + of the dial. */
+export function RoundButton({ icon, label, onPress, disabled, lifted }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean; lifted?: boolean }) {
   const c = useUI();
   return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} style={({ pressed }) => [s.round, { borderColor: c.line, backgroundColor: c.glass, boxShadow: gloss(c) }, press(pressed, disabled)]}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} style={({ pressed }) => [s.round, { borderColor: c.line, backgroundColor: c.glass, boxShadow: gloss(c) }, lifted && { ...s.lifted, backgroundColor: c.solid, boxShadow: lift(c) }, press(pressed, disabled)]}>
       <Icon name={icon} size={20} />
     </Pressable>
   );
@@ -99,15 +99,26 @@ export function Chip({ label, on, subject, icon, onPress }: { label: string; on?
   );
 }
 
+/** 44 pt pill of a subject on New session. Chosen: filled with its colour, with a check. Otherwise glass, with a dot. */
+export function SubjectPill({ label, color, on, onPress }: { label: string; color: SubjectColor; on: boolean; onPress: () => void }) {
+  const c = useUI(), tile = c.subject[color].tile, fg = on ? '#1C2030' : c.ink;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} style={({ pressed }) => [s.subject, { borderColor: c.line, backgroundColor: on ? tile : c.glass }, press(pressed)]}>
+      {on ? <Icon name="check" size={16} weight={2.2} color={fg} /> : <View style={[s.dot, { borderColor: c.line, backgroundColor: tile }]} />}
+      <Txt t={on ? 'strong15' : 'body15'} style={{ color: fg, flexShrink: 1 }} numberOfLines={1}>{label}</Txt>
+    </Pressable>
+  );
+}
+
 /** Tabs in one frame: Day / Week / Month, Materials / Quizzes / Plan. */
-export function Segmented<T extends string>({ items, value, onChange }: { items: { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
+export function Segmented<T extends string>({ items, value, onChange }: { items: { id: T; label: string; accessibilityLabel?: string }[]; value: T; onChange: (id: T) => void }) {
   const c = useUI();
   return (
     <View style={[s.seg, { borderColor: c.line, backgroundColor: c.glass }]} accessibilityRole="tablist">
       {items.map(i => {
         const on = i.id === value;
         return (
-          <Pressable key={i.id} onPress={() => onChange(i.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[s.segItem, on && { backgroundColor: c.dark }]}>
+          <Pressable key={i.id} onPress={() => onChange(i.id)} accessibilityRole="tab" accessibilityLabel={i.accessibilityLabel ?? i.label} accessibilityState={{ selected: on }} style={[s.segItem, on && { backgroundColor: c.dark }]}>
             <Txt t={on ? 'strong14' : 'body14'} tone={on ? 'onDark' : 'ink'} numberOfLines={1}>{i.label}</Txt>
           </Pressable>
         );
@@ -168,10 +179,13 @@ const s = StyleSheet.create({
   button: { borderWidth: 1, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   small: { height: 34, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   round: { width: 44, height: 44, borderWidth: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  lifted: { width: 48, height: 48, borderRadius: 24 },
   target: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   small34: { width: 34, height: 34, borderWidth: 1, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   pick: { height: 44, borderWidth: 1, borderRadius: 14, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
   chip: { height: 34, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  subject: { height: 44, maxWidth: '100%', borderWidth: 1, borderRadius: 999, paddingLeft: 14, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 10, height: 10, borderWidth: 1, borderRadius: 5 },
   seg: { flexDirection: 'row', gap: 4, padding: 3, borderWidth: 1, borderRadius: 16 },
   segItem: { flex: 1, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   switchTarget: { width: 50, height: 44, justifyContent: 'center' },

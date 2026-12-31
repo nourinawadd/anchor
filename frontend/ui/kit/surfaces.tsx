@@ -47,12 +47,16 @@ export function Row({ title, detail, icon, lead, end, first, onPress, onLongPres
   );
 }
 
-/** A 50 pt settings row: label, value, arrow. */
-export function SettingRow({ label, value, small, end, first, onPress, tone = 'ink' }: { label: string; value?: string; small?: string; end?: React.ReactNode; first?: boolean; onPress?: () => void; tone?: 'ink' | 'danger' }) {
+/**
+ * A 50 pt settings row: label, value, arrow. `tall` is the 52 pt one on New session.
+ * Like Row: without onPress it isn't one VoiceOver element, so a switch or button in its `end` can be reached.
+ */
+export function SettingRow({ label, value, small, smallTone = 'muted', icon, end, first, tall, onPress, tone = 'ink' }: { label: string; value?: string; small?: string; smallTone?: 'muted' | 'danger'; icon?: IconName; end?: React.ReactNode; first?: boolean; tall?: boolean; onPress?: () => void; tone?: 'ink' | 'danger' }) {
   const c = useUI();
   return (
-    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} style={({ pressed }) => [s.setting, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
-      <View style={s.grow}><Txt t="body15" tone={tone}>{label}</Txt>{!!small && <Txt t="tiny12" tone="muted">{small}</Txt>}</View>
+    <Pressable onPress={onPress} disabled={!onPress} accessible={!!onPress} accessibilityRole={onPress ? 'button' : undefined} style={({ pressed }) => [s.setting, tall && { minHeight: 52 }, !!icon && { gap: 12 }, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
+      {icon && <Icon name={icon} size={18} weight={1.6} />}
+      <View style={s.grow}><Txt t="body15" tone={tone}>{label}</Txt>{!!small && <Txt t="tiny12" tone={smallTone}>{small}</Txt>}</View>
       {!!value && <Txt t="body14" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>{value}</Txt>}
       {end ?? (onPress && <Icon name="next" size={16} />)}
     </Pressable>

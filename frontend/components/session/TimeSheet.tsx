@@ -4,8 +4,7 @@ import React, { useRef, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import BottomSheet, { type SheetLock } from '../BottomSheet';
 import WheelPicker from '../WheelPicker';
-import { PrimaryButton } from './StartBar';
-import { spacing } from '../../constants/theme';
+import { Button, Card, useUI } from '../../ui';
 import { hLight } from '../../utils/haptics';
 
 const HOURS   = Array.from({ length: 9 },  (_, i) => i);   // 0–8 hours
@@ -19,6 +18,7 @@ type Props = {
 };
 
 export default function TimeSheet({ visible, minutes, onClose, onDone }: Props) {
+  const c = useUI();
   const lock = useRef<SheetLock>(null);
   const [hour, setHour] = useState(Math.floor(minutes / 60));
   const [min,  setMin]  = useState(minutes % 60);
@@ -43,16 +43,23 @@ export default function TimeSheet({ visible, minutes, onClose, onDone }: Props) 
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Time" lockRef={lock}>
-      <View key={openId} style={styles.wheels}>
-        <WheelPicker values={HOURS}   selectedValue={hour} unit="hours" width={150} onChange={setHour} {...hold} />
-        <WheelPicker values={MINUTES} selectedValue={min}  unit="min"   width={150} onChange={setMin}  {...hold} />
-      </View>
-      <PrimaryButton label="Done" onPress={() => { hLight(); onDone(total); }} disabled={total === 0} />
+    <BottomSheet visible={visible} onClose={onClose} title="How long?" lockRef={lock}>
+      <Card>
+        <View style={styles.body}>
+          <View style={[styles.band, { borderColor: c.line, backgroundColor: c.water }]} />
+          <View key={openId} style={styles.wheels}>
+            <WheelPicker values={HOURS}   selectedValue={hour} unit="hours" onChange={setHour} {...hold} />
+            <WheelPicker values={MINUTES} selectedValue={min}  unit="min"   onChange={setMin}  {...hold} />
+          </View>
+        </View>
+      </Card>
+      <Button label="Done" onPress={() => { hLight(); onDone(total); }} disabled={total === 0} />
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  wheels: { flexDirection: 'row', justifyContent: 'center', marginVertical: spacing.sm },
+  body:   { paddingVertical: 4, paddingHorizontal: 24 },
+  band:   { position: 'absolute', left: 10, right: 10, top: 38, height: 44, borderWidth: 1, borderRadius: 14 },
+  wheels: { flexDirection: 'row' },
 });

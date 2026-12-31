@@ -1,20 +1,19 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Platform, Alert, Keyboard } from 'react-native';
+import { View, ScrollView, StyleSheet, Alert, Keyboard } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Ionicons } from '@expo/vector-icons';
 import { NavProps, NavParams } from '../App';
-import Card from '../components/Card';
 import SubjectPills from '../components/session/SubjectPills';
 import DurationDial from '../components/session/DurationDial';
 import SetupRows from '../components/session/SetupRows';
-import StartBar, { PrimaryButton } from '../components/session/StartBar';
+import StartBar from '../components/session/StartBar';
 import TimeSheet from '../components/session/TimeSheet';
 import FocusModeSheet from '../components/session/FocusModeSheet';
 import BreaksSheet from '../components/session/BreaksSheet';
 import SessionTypeToggle from '../components/session/SessionTypeToggle';
 import RecallWarmup from '../components/recall/RecallWarmup';
 import CategoryStep from '../components/session/CategoryStep';
-import { colors, spacing, radii, fontSize, ui } from '../constants/theme';
+import { Button, Card, GUTTER, Note, SubHeader, Txt } from '../ui';
 import { apiFetch } from '../api/client';
 import { hSelection, hLight, hMedium, hWarning } from '../utils/haptics';
 import { isPadDevice, useResponsive } from '../utils/responsive';
@@ -100,6 +99,7 @@ type OpenSheet = 'time' | 'mode' | 'breaks' | null;
 
 export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
+  const { top } = useSafeAreaInsets();
   const [prefill] = useState(() => readPrefill(nav.params));   // read once, on mount
   const [screenState, setScreenState] = useState<ScreenState>('session-create');
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -563,26 +563,15 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   if (nav.hasLiveSession) {
     return (
       <View style={styles.screen}>
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Close">
-            <Ionicons name="close" size={24} color={colors.ink} />
-          </TouchableOpacity>
-          <Text style={styles.title}>New Session</Text>
-          <View style={styles.headerSpacer} />
+        <View style={{ paddingHorizontal: sidePadding }}>
+          <SubHeader inline title="New session" onBack={close} top={top} />
         </View>
-        <View style={[styles.body, { paddingHorizontal: spacing.xl + sidePadding }]}>
-          <Card style={styles.toggleCard} padding={spacing.lg}>
-            <View style={styles.toggleInfo}>
-              <Text style={styles.toggleTitle}>Session in progress</Text>
-              <Text style={styles.toggleSub}>Finish or stop your current session before starting a new one.</Text>
-            </View>
-            <Ionicons name="timer-outline" size={26} color={colors.ink} />
+        <View style={[styles.column, { paddingHorizontal: GUTTER + sidePadding }]}>
+          <Card style={styles.running}>
+            <Txt t="head17">Session in progress</Txt>
+            <Txt t="body14" tone="muted">Finish or stop your current session before starting a new one.</Txt>
           </Card>
-          <PrimaryButton
-            label="Return to session"
-            onPress={() => { hMedium(); nav.navigate('ActiveSession'); }}
-            style={styles.returnBtn}
-          />
+          <Button label="Return to session" onPress={() => { hMedium(); nav.navigate('ActiveSession'); }} />
         </View>
       </View>
     );
@@ -590,51 +579,39 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
 
   if (warmupTo && due) {
     return (
-      <View style={styles.screen}>
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backBtn}
-            // Answered cards are no longer due: load the list again.
-            onPress={() => {
-              setWarmupTo(null);
-              setDue(null);
-              getDueCards(nav.token).then(setDue).catch(() => {});
-            }}
-            accessibilityLabel="Back to New Session"
-          >
-            <Ionicons name="arrow-back" size={24} color={colors.ink} />
-          </TouchableOpacity>
-          <Text style={styles.title}>Warm-up</Text>
-          <View style={styles.headerSpacer} />
-        </View>
-        <RecallWarmup
-          due={due}
-          token={nav.token}
-          sidePadding={sidePadding}
-          onDone={() => { warmupDoneAtMs = Date.now(); begin(warmupTo); }}
-        />
-      </View>
+      <RecallWarmup
+        due={due}
+        token={nav.token}
+        sidePadding={sidePadding}
+        // Answered cards are no longer due: load the list again.
+        onBack={() => {
+          setWarmupTo(null);
+          setDue(null);
+          getDueCards(nav.token).then(setDue).catch(() => {});
+        }}
+        onDone={() => { warmupDoneAtMs = Date.now(); begin(warmupTo); }}
+      />
     );
   }
 
   if (screenState === 'category-select') {
+    const counts: Record<string, number> = {};
+    for (const s of nav.sessions) counts[s.categoryId] = (counts[s.categoryId] ?? 0) + 1;
     return (
       <View style={styles.screen}>
-        <View style={styles.header}>
-          {selectedCategory ? (
-            <TouchableOpacity style={styles.backBtn} onPress={() => setScreenState('session-create')} accessibilityLabel="Back to New Session">
-              <Ionicons name="arrow-back" size={24} color={colors.ink} />
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Close">
-              <Ionicons name="close" size={24} color={colors.ink} />
-            </TouchableOpacity>
-          )}
-          <Text style={styles.title}>Session Categories</Text>
-          <View style={styles.headerSpacer} />
+        <View style={{ paddingHorizontal: sidePadding }}>
+          <SubHeader
+            icon="x"
+            label={selectedCategory ? 'Back to New Session' : 'Close'}
+            small={categories.length > 0 ? 'Pick one to start' : undefined}
+            title="Session categories"
+            onBack={selectedCategory ? () => setScreenState('session-create') : close}
+            top={top}
+          />
         </View>
         <CategoryStep
           categories={categories}
+          counts={counts}
           sidePadding={sidePadding}
           deletingId={deletingCategoryId}
           onSelect={cat => { hSelection(); selectCategory(cat); }}
@@ -654,28 +631,21 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={close} accessibilityLabel="Back">
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
-        </TouchableOpacity>
-        <Text style={styles.title}>New Session</Text>
-        <View style={styles.headerSpacer} />
+      <View style={{ paddingHorizontal: sidePadding }}>
+        <SubHeader inline title="New session" onBack={close} top={top} />
       </View>
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.body, styles.setup, { paddingHorizontal: spacing.xl + sidePadding }]}
+        contentContainerStyle={[styles.column, { paddingHorizontal: GUTTER + sidePadding }]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         {prefill?.source && (
-          <View style={styles.planBanner}>
-            <Ionicons name={prefill.source === 'plan' ? 'calendar-outline' : 'sparkles-outline'} size={14} color={ui.color.plan.text} />
-            <Text style={styles.planBannerText} numberOfLines={1}>
-              {[prefill.source === 'plan' ? 'From your plan' : 'Suggested', prefill.name, prefill.time].filter(Boolean).join(' · ')}
-            </Text>
-          </View>
+          <Note icon={prefill.source === 'plan' ? 'cal' : 'bulb'} tone="sea">
+            {[prefill.source === 'plan' ? 'From your plan' : 'Suggested', prefill.name, prefill.time].filter(Boolean).join(' · ')}
+          </Note>
         )}
 
         {/* A Study Planner session is always Study. */}
@@ -691,6 +661,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
         {pomodoro ? (
           <DurationDial
             minutes={pomoDuration}
+            level={164}
             caption={`${pomoRounds} × ${pomoPreset.work} min`}
             stepName="rounds"
             canDecrease={pomoRounds > POMO_ROUNDS_MIN}
@@ -703,6 +674,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
         ) : (
           <DurationDial
             minutes={duration}
+            level={172}
             caption={duration >= 60 ? formatMinutes(duration) : undefined}
             stepName="duration"
             canDecrease={prevDuration(duration) !== duration}
@@ -738,6 +710,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
 
       <StartBar
         label={startWithNfc ? 'Start with NFC' : 'Start'}
+        icon={startWithNfc ? 'nfc' : undefined}
         onStart={() => startTo(startWithNfc ? 'NFCScan' : 'ActiveSession')}
         disabled={!startParams}
         onAddTag={startWithNfc || isPadDevice ? undefined : () => nav.navigate('NFCSetup', { from: 'CreateSession' })}
@@ -784,31 +757,8 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
-  header:  {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
-    paddingTop: Platform.OS === 'ios' ? 60 : 44,
-    paddingBottom: spacing.md, backgroundColor: colors.bg,
-  },
-  backBtn:      { width: 40, height: 40, justifyContent: 'center' },
-  title:        { fontSize: fontSize.xl, fontWeight: '700', color: colors.ink },
-  headerSpacer: { width: 40 },
-  body:         { paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
-
-  scroll:       { flex: 1 },
-  setup:        { gap: spacing.xl, paddingBottom: spacing.md },
-  returnBtn:    { marginTop: 28 },
-
-  planBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.md,
-    backgroundColor: ui.color.plan.bg, borderWidth: 1, borderColor: ui.color.plan.border,
-  },
-  planBannerText: { flex: 1, fontSize: fontSize.sm, fontWeight: '600', color: ui.color.plan.text },
-
-  toggleCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
-  toggleInfo: { flex: 1 },
-  toggleTitle: { fontSize: fontSize.lg - 1, fontWeight: '600', color: colors.ink },
-  toggleSub:   { fontSize: fontSize.sm, color: colors.muted, marginTop: 2 },
+  screen:  { flex: 1 },
+  scroll:  { flex: 1 },
+  column:  { paddingTop: 16, paddingBottom: 12, gap: 16 },
+  running: { padding: 16, gap: 4 },
 });
