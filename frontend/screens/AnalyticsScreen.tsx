@@ -6,6 +6,7 @@ import Card from '../components/Card';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
 import { TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
+import { clockHour } from '../utils/clock';
 import { cachedFetch, peekCached } from '../api/client';
 import { GlassButton } from '../components/Glass';
 import TemptationsCard from '../components/TemptationsCard';
@@ -47,12 +48,7 @@ function fmtHours(mins: number): string {
   return `${(mins / 60).toFixed(1)} hrs`;
 }
 
-function fmtHour(h: number | null): string {
-  if (h === null) return '—';
-  if (h === 0)    return '12 AM';
-  if (h === 12)   return '12 PM';
-  return h < 12 ? `${h} AM` : `${h - 12} PM`;
-}
+const fmtHour = (h: number | null): string => (h === null ? '—' : clockHour(h));
 
 // One number with its label; '—' (no data) is shown muted.
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {

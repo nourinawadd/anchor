@@ -17,7 +17,8 @@ import { TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import { getActivePlan, peekActivePlan, skipBlock, moveBlock, replan, type PlanBlock, type StudyPlan } from '../api/planner';
-import { addDays, shortDay, clock12 } from '../utils/dates';
+import { addDays, shortDay } from '../utils/dates';
+import { clockRange, clockText } from '../utils/clock';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 import { GlassButton } from '../components/Glass';
 
@@ -115,7 +116,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
-      planTime:    clock12(b.startTime),
+      planTime:    clockText(b.startTime),
     });
   };
 
@@ -174,8 +175,8 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
     return (
       <Card key={b.id} flat padding={ui.space.xl} style={[styles.blockCard, b.status === 'SKIPPED' && styles.skipped]}>
         <View style={styles.timeCol}>
-          <Text style={styles.timeStart}>{b.startTime}</Text>
-          <Text style={styles.timeEnd}>{b.endTime}</Text>
+          <Text style={styles.timeStart} numberOfLines={1}>{clockText(b.startTime)}</Text>
+          <Text style={styles.timeEnd} numberOfLines={1}>{clockText(b.endTime)}</Text>
         </View>
         <View style={[styles.colorBar, { backgroundColor: courseColor(b.categoryId, categories) }]} />
         <View style={styles.blockText}>
@@ -331,7 +332,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
         {menuFor && (
           <>
             <Text style={styles.menuMeta}>
-              {shortDay(menuFor.dateStr)} · {menuFor.startTime}–{menuFor.endTime} · {courseName(menuFor.categoryId)}
+              {shortDay(menuFor.dateStr)} · {clockRange(menuFor.startTime, menuFor.endTime)} · {courseName(menuFor.categoryId)}
             </Text>
             <Text style={styles.fieldLabel}>MOVE TO</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
@@ -422,7 +423,7 @@ const styles = StyleSheet.create({
 
   blockCard: { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl },
   skipped:   { opacity: 0.55 },
-  timeCol:   { width: 52, alignItems: 'center' },
+  timeCol:   { width: 68, alignItems: 'center' },
   timeStart: { fontSize: 14, fontWeight: '700', color: C.ink },
   timeEnd:   { fontSize: 11, color: C.textMuted },
   colorBar:  { width: 4, alignSelf: 'stretch', borderRadius: 2 },

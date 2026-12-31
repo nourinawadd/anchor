@@ -22,8 +22,9 @@ import { modeLabel, strikeMessage } from '../utils/focusMode';
 import { apiFetch } from '../api/client';
 import { getCalendar, peekCalendar, deleteTask, type CalendarFeed, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
 import {
-  addDays, weekStartOf, firstOfMonth, lastOfMonth, parseDay, shortDayMonth, dayMonth, fullDay, monthLabel, clock12,
+  addDays, weekStartOf, firstOfMonth, lastOfMonth, parseDay, shortDayMonth, dayMonth, fullDay, monthLabel,
 } from '../utils/dates';
+import { clockRange, clockText } from '../utils/clock';
 import { hLight, hSelection } from '../utils/haptics';
 
 type CalView = 'day' | 'week' | 'month';
@@ -419,7 +420,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
-      planTime:    clock12(b.startTime),
+      planTime:    clockText(b.startTime),
     });
   };
 
@@ -431,7 +432,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       return (
         <ListRow
           key={r.key} first={first} icon="cal" title={e.title}
-          detail={e.allDay ? 'All day' : `${fmtHHMM(e.startDate)}–${fmtHHMM(e.endDate)}`}
+          detail={e.allDay ? 'All day' : clockRange(fmtHHMM(e.startDate), fmtHHMM(e.endDate))}
           end={e.google && <Tag label="Google" accessibilityLabel="Google Calendar event" />}
         />
       );
@@ -442,7 +443,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       return (
         <ListRow
           key={r.key} first={first} icon="cal" title={t.title}
-          detail={t.status === 'DONE' ? 'Done' : t.deadlineTime ? `Due ${t.deadlineTime}` : 'Due'}
+          detail={t.status === 'DONE' ? 'Done' : t.deadlineTime ? `Due ${clockText(t.deadlineTime)}` : 'Due'}
           end={<>
             <Tag label={KIND_LABEL[t.kind]} color="coral" />
             <SmallRound icon="trash" label={`Remove ${t.title}`} onPress={() => removeTask(t)} />
@@ -457,7 +458,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       return (
         <ListRow
           key={r.key} first={first} icon="clock" title={b.taskTitle ?? 'Study'}
-          detail={`Planned, ${b.startTime}, ${b.durationMinutes} min`}
+          detail={`Planned, ${clockText(b.startTime)}, ${b.durationMinutes} min`}
           end={
             startable ? <SmallButton icon="play" label="Start" onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`} />
             : b.status === 'MISSED' ? <Tag label="Missed" color="coral" />
@@ -474,7 +475,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     const scored = s.completed && s.focusScore !== null;
     const detail = [
       `${s.duration} min`,
-      `${s.startTime}${s.endTime ? `–${s.endTime}` : ''}`,
+      s.endTime ? clockRange(s.startTime, s.endTime) : clockText(s.startTime),
       s.breaksTaken > 0 && `${s.breaksTaken} break${s.breaksTaken === 1 ? '' : 's'}`,
       s.focusMode && modeLabel(s.focusMode),
       s.blockedAttempts && `${s.blockedAttempts} blocked attempt${s.blockedAttempts === 1 ? '' : 's'}`,

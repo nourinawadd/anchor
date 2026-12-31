@@ -50,11 +50,3 @@ export const fullDay = (dateStr: string) => {
 /** "16 Nov" */
 export const dayMonth = (dateStr: string) => { const d = parseDay(dateStr); return `${d.getDate()} ${MON[d.getMonth()]}`; };
 export const monthLabel = (y: number, m: number) => `${MONTH_LONG[m]} ${y}`;
-
-/** "16:30" → "4:30 PM" */
-export function clock12(hhmm: string): string {
-  const [h, m] = hhmm.split(':').map(Number);
-  if (!Number.isFinite(h)) return hhmm;
-  const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${hour}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-}

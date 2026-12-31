@@ -42,7 +42,7 @@ import {
 } from 'anchor-screen-time';
 import { getDueCards } from '../api/recall';
 import { initialSessionType, SESSION_TYPE_STORAGE_KEY, type DueCards, type SessionType } from '../utils/recall';
-import { clockTime } from '../utils/hardLock';
+import { clockTime } from '../utils/clock';
 import { getStrikeLockEnd, unlockStrikeWithTag } from '../utils/strikeLock';
 import {
   pickableModes, hardAvailable, modeLabel, DEFAULT_FOCUS_MODE, FOCUS_MODE_STORAGE_KEY, parseFocusMode, shieldsApps,

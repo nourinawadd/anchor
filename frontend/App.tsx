@@ -14,6 +14,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hLight, hMedium, hSelection } from './utils/haptics';
+import { useClockSetting } from './utils/clockSetting';
 import SignUpScreen from './screens/SignUpScreen';
 import LoginScreen from './screens/LoginScreen';
 import VerifyEmailScreen from './screens/VerifyEmailScreen';
@@ -188,6 +189,7 @@ export default function App() {
 
 function Root() {
   const c = useUI();
+  useClockSetting();
   const insets = useSafeAreaInsets();
   const [fontsLoaded, fontError] = useFonts({
     'Rubik-Light':   require('./assets/fonts/Rubik-Light.ttf'),

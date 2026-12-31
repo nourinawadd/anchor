@@ -13,6 +13,7 @@ import { NavProps } from '../App';
 import Card from '../components/Card';
 import { ui, courseColor } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
+import { clockText } from '../utils/clock';
 import { toDateStr } from '../store/sessions';
 import { getDraft, approvePlan, type PlanBlock, type StudyPlan } from '../api/planner';
 import { addDays, shortDay } from '../utils/dates';
@@ -106,8 +107,8 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
     return (
       <Card key={b.id} flat padding={ui.space.xl} style={[styles.blockCard, kept ? styles.blockKept : styles.blockNew]}>
         <View style={styles.timeCol}>
-          <Text style={styles.timeStart}>{b.startTime}</Text>
-          <Text style={styles.timeEnd}>{b.endTime}</Text>
+          <Text style={styles.timeStart} numberOfLines={1}>{clockText(b.startTime)}</Text>
+          <Text style={styles.timeEnd} numberOfLines={1}>{clockText(b.endTime)}</Text>
         </View>
         <View style={[styles.colorBar, { backgroundColor: courseColor(b.categoryId, categories) }]} />
         <View style={styles.blockText}>
@@ -261,7 +262,7 @@ const styles = StyleSheet.create({
   blockCard: { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, borderWidth: 1 },
   blockNew:  { borderColor: C.plan.border, borderStyle: 'dashed' },
   blockKept: { borderColor: C.border },
-  timeCol:   { width: 52, alignItems: 'center' },
+  timeCol:   { width: 68, alignItems: 'center' },
   timeStart: { fontSize: 14, fontWeight: '700', color: C.ink },
   timeEnd:   { fontSize: 11, color: C.textMuted },
   colorBar:  { width: 4, alignSelf: 'stretch', borderRadius: 2 },

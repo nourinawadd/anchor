@@ -89,7 +89,3 @@ export function strikeLockEnd(
 ): number | null {
   return lock && lock.sessionKey === strikeSessionId && lock.endsAtMs > nowMs ? lock.endsAtMs : null;
 }
-
-/** "3:45 PM", in the phone's own format. */
-export const clockTime = (ms: number): string =>
-  new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

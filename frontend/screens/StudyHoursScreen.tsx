@@ -13,6 +13,7 @@ import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
 import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
+import { clockOfMinutes } from '../utils/clock';
 import { getPlannerSettings, savePlannerSettings, type PlannerSettings } from '../api/planner';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 import { GlassButton } from '../components/Glass';
@@ -27,7 +28,6 @@ const defaultRange = (weekday: number) =>
 type Range = { start: number; end: number };
 type Day = { on: boolean; range: Range };
 
-const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const fmtDuration = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}m` : ''}` : `${m} min`);
 
 /** Settings → one row per weekday (days without a window are off). */
@@ -84,7 +84,7 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
       less: () => Math.max(0, limits.breakBetween - 5), more: () => Math.min(60, limits.breakBetween + 5),
     },
     {
-      key: 'noStudyAfter' as const, label: 'No study after', value: hhmm(limits.noStudyAfter),
+      key: 'noStudyAfter' as const, label: 'No study after', value: clockOfMinutes(limits.noStudyAfter),
       less: () => Math.max(60, limits.noStudyAfter - 60), more: () => Math.min(1440, limits.noStudyAfter + 60),
     },
   ];
@@ -167,7 +167,7 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
                     accessibilityHint={d.on ? 'Tap to change' : undefined}
                   >
                     <Text style={[styles.rangeText, !d.on && styles.muted]}>
-                      {d.on ? `${hhmm(d.range.start)} – ${hhmm(d.range.end)}` : 'Off'}
+                      {d.on ? `${clockOfMinutes(d.range.start)} – ${clockOfMinutes(d.range.end)}` : 'Off'}
                     </Text>
                     {d.on && <Ionicons name="chevron-forward" size={14} color={ui.color.textMuted} />}
                   </TouchableOpacity>
@@ -228,7 +228,7 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
                   <GlassButton style={styles.stepBtn} onPress={() => shiftEdit(f, -1)} accessibilityLabel={`Earlier ${f}`}>
                     <Text style={styles.stepBtnText}>−</Text>
                   </GlassButton>
-                  <Text style={styles.stepValue}>{hhmm(edit.range[f])}</Text>
+                  <Text style={styles.stepValue}>{clockOfMinutes(edit.range[f])}</Text>
                   <GlassButton style={styles.stepBtn} onPress={() => shiftEdit(f, 1)} accessibilityLabel={`Later ${f}`}>
                     <Text style={styles.stepBtnText}>+</Text>
                   </GlassButton>

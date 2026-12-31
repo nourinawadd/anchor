@@ -12,15 +12,11 @@ import {
 import { NavProps, UserProfile } from '../App';
 import { ui } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
+import { clockHour } from '../utils/clock';
 import { updateAndSync } from '../utils/userSettings';
 
 const NUDGE_HOURS  = [7, 8, 9, 10, 11, 12];
 const REPORT_HOURS = [17, 18, 19, 20, 21, 22];
-
-function fmtHour(v: number) {
-  const h = v % 12 || 12;
-  return `${h} ${v < 12 ? 'AM' : 'PM'}`;
-}
 
 type Notify = UserProfile['notify'];
 const TYPES: { key: keyof Notify; label: string }[] = [
@@ -78,10 +74,10 @@ export default function NotificationSettingsScreen({ nav }: { nav: NavProps }) {
           {(showNudgeTime || showReportTime) && (
             <SettingsSection label="TIMES">
               {showNudgeTime && (
-                <SettingsRow label="Start nudge time" value={fmtHour(user.nudgeHour)} onPress={() => setSheet('nudge')} />
+                <SettingsRow label="Start nudge time" value={clockHour(user.nudgeHour)} onPress={() => setSheet('nudge')} />
               )}
               {showReportTime && (
-                <SettingsRow label="Evening report time" value={fmtHour(user.reminderHour)} onPress={() => setSheet('report')} />
+                <SettingsRow label="Evening report time" value={clockHour(user.reminderHour)} onPress={() => setSheet('report')} />
               )}
             </SettingsSection>
           )}
@@ -90,12 +86,12 @@ export default function NotificationSettingsScreen({ nav }: { nav: NavProps }) {
 
       <BottomSheet visible={sheet === 'nudge'} onClose={() => setSheet(null)} title="Start nudge time">
         <SheetSubtitle>Morning hour for the daily start nudge.</SheetSubtitle>
-        <ChipRow options={NUDGE_HOURS} active={user.nudgeHour} onSelect={v => save({ nudgeHour: v })} labelOf={fmtHour} />
+        <ChipRow options={NUDGE_HOURS} active={user.nudgeHour} onSelect={v => save({ nudgeHour: v })} labelOf={clockHour} />
       </BottomSheet>
 
       <BottomSheet visible={sheet === 'report'} onClose={() => setSheet(null)} title="Evening report time">
         <SheetSubtitle>Hour for the daily summary and the goal progress nudge.</SheetSubtitle>
-        <ChipRow options={REPORT_HOURS} active={user.reminderHour} onSelect={v => save({ reminderHour: v })} labelOf={fmtHour} />
+        <ChipRow options={REPORT_HOURS} active={user.reminderHour} onSelect={v => save({ reminderHour: v })} labelOf={clockHour} />
       </BottomSheet>
     </View>
   );

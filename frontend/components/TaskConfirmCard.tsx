@@ -9,7 +9,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
 import { GlassButton } from './Glass';
 import { hLight, hSuccess } from '../utils/haptics';
-import { longDay, clock12 } from '../utils/dates';
+import { longDay } from '../utils/dates';
+import { clockText } from '../utils/clock';
 import { createTasks, previewPlan, type DraftTask, type TaskKind } from '../api/planner';
 import type { SessionCategory } from '../store/user';
 
@@ -84,7 +85,7 @@ export default function TaskConfirmCard({ tasks, categories, token, onEdit, onPl
           <View key={i} style={st.task}>
             <Text style={st.taskTitle} numberOfLines={2}>{t.title}</Text>
             <Text style={st.taskMeta}>
-              {KIND_LABEL[t.kind] ?? t.kind} · {longDay(t.deadline)}{t.deadlineTime ? ` · ${clock12(t.deadlineTime)}` : ''}
+              {KIND_LABEL[t.kind] ?? t.kind} · {longDay(t.deadline)}{t.deadlineTime ? ` · ${clockText(t.deadlineTime)}` : ''}
             </Text>
             <Text style={[st.taskMeta, !subject && st.warn]}>
               {subject ?? `Pick a subject${t.courseName ? ` (I read “${t.courseName}”)` : ''}`}

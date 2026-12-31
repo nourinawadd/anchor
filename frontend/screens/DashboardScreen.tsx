@@ -13,7 +13,8 @@ import { streakText, freezeNote, lastFreezeUseDate } from '../utils/streak';
 import { hLight } from '../utils/haptics';
 import { cachedFetch, peekCached } from '../api/client';
 import { getCalendar, peekCalendar, type CalendarFeed, type PlanBlock } from '../api/planner';
-import { addDays, daysBetween, shortDay, shortDayMonth, clock12 } from '../utils/dates';
+import { addDays, daysBetween, shortDay, shortDayMonth } from '../utils/dates';
+import { clockOfMinutes, clockRange, clockText } from '../utils/clock';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -40,8 +41,6 @@ type TodayRow = {
   google?:    boolean;                    // a Google Calendar event
 };
 const ROW_ICON: Record<TodayRow['kind'], IconName> = { event: 'cal', plan: 'clock', due: 'cal', suggested: 'bulb' };
-
-const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 export default function DashboardScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
@@ -81,7 +80,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
-      planTime:    clock12(b.startTime),
+      planTime:    clockText(b.startTime),
     });
   };
 
@@ -90,7 +89,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     const d = new Date(ev.startDate);
     rows.push({
       key: `ev${i}`, min: d.getHours() * 60 + d.getMinutes(), kind: 'event',
-      title: ev.title, meta: `${fmtHHMM(ev.startDate)}–${fmtHHMM(ev.endDate)}`,
+      title: ev.title, meta: clockRange(fmtHHMM(ev.startDate), fmtHHMM(ev.endDate)),
       google: ev.google,
     });
   });
@@ -99,7 +98,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     .forEach(b => rows.push({
       key: `pl${b.id}`, min: b.startMinute, kind: 'plan',
       title: b.taskTitle ?? 'Study',
-      meta: `${b.startTime}–${b.endTime}`,
+      meta: clockRange(b.startTime, b.endTime),
       inProgress: b.status === 'IN_PROGRESS',
       onStart: b.status === 'PLANNED' ? () => startBlock(b) : undefined,
     }));
@@ -112,7 +111,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     rows.push({
       key: `du${nextDue.id}`, min: inDays === 0 ? h * 60 + (m || 0) : 24 * 60,   // later days sort last
       kind: 'due', title: nextDue.title,
-      meta: `${shortDayMonth(nextDue.deadline)}${nextDue.deadlineTime ? `, ${nextDue.deadlineTime}` : ''}`,
+      meta: `${shortDayMonth(nextDue.deadline)}${nextDue.deadlineTime ? `, ${clockText(nextDue.deadlineTime)}` : ''}`,
       when: inDays === 0 ? 'Today' : inDays === 1 ? 'Tomorrow' : `In ${inDays} days`,
     });
   }
@@ -120,12 +119,11 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   const sug = insight?.insight?.suggestedSchedule?.find(s => s.day === weekday);
   if (sug) {
     const cat  = categories.find(c => c.name.toLowerCase() === sug.categoryName.toLowerCase());
-    const start = hhmm(sug.startHour * 60);
-    const time = clock12(start);
+    const time = clockOfMinutes(sug.startHour * 60);
     const name = sug.categoryName || 'Focus';
     rows.push({
       key: 'sug', min: sug.startHour * 60, kind: 'suggested', title: name,
-      meta: `Suggested, ${start}, ${sug.durationMinutes} min`,
+      meta: `Suggested, ${time}, ${sug.durationMinutes} min`,
       onStart: () => {
         hLight();
         nav.navigate('CreateSession', {

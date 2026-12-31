@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { Button, Card, Txt } from '../ui';
-import { clockTime } from '../utils/hardLock';
+import { clockTime } from '../utils/clock';
 import { getStrikeLockEnd, unlockStrikeWithTag } from '../utils/strikeLock';
 import type { NavProps } from '../App';
 

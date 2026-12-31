@@ -21,7 +21,8 @@ import { apiFetch } from '../api/client';
 import { getCalendar, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
 import type { SessionCategory } from '../store/user';
 import { toDateStr } from '../store/sessions';
-import { addDays, longDay, clock12 } from '../utils/dates';
+import { addDays, longDay } from '../utils/dates';
+import { clockText } from '../utils/clock';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 import { GlassButton } from '../components/Glass';
 import { courseForCategory, deleteStudyCourse, type StudyCourse } from '../api/study';
@@ -113,7 +114,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
-      planTime:    clock12(b.startTime),
+      planTime:    clockText(b.startTime),
     });
   };
 
@@ -239,7 +240,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
                   <View style={styles.pillDark}><Text style={styles.pillDarkText}>{KIND_LABEL[t.kind]}</Text></View>
                 </View>
                 <Text style={styles.meta}>
-                  {longDay(t.deadline)}{t.deadlineTime ? ` · ${clock12(t.deadlineTime)}` : ''}
+                  {longDay(t.deadline)}{t.deadlineTime ? ` · ${clockText(t.deadlineTime)}` : ''}
                 </Text>
               </Card>
             ))}
@@ -254,7 +255,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
               <Card key={b.id} flat padding={0} style={styles.blockCard}>
                 <View style={styles.blockText}>
                   <Text style={styles.blockTitle} numberOfLines={1}>{b.taskTitle ?? 'Study'}</Text>
-                  <Text style={styles.meta}>{longDay(b.dateStr)} · {clock12(b.startTime)} · {b.durationMinutes} min</Text>
+                  <Text style={styles.meta}>{longDay(b.dateStr)} · {clockText(b.startTime)} · {b.durationMinutes} min</Text>
                 </View>
                 <GlassButton style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
                   <Ionicons name="play" size={10} color={ui.color.onDark} />
