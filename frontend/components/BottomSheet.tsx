@@ -39,7 +39,7 @@ export default function BottomSheet({ visible, onClose, title, children, lockRef
   useImperativeHandle(lockRef, () => ({
     setLocked: locked => {
       drag.setLocked(locked);
-      scrollRef.current?.setNativeProps({ scrollEnabled: !locked });
+      scrollRef.current?.setNativeProps({ scrollEnabled: !locked && drag.canScroll() });
     },
   }));
 

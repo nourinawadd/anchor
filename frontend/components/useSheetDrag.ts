@@ -3,7 +3,10 @@
 // • Outside the sheet's scroll view (grabber, title, an input row…): a
 //   downward drag moves the sheet (JS PanResponder, taken in the capture
 //   phase so a button under the finger can't keep it).
-// • On the scroll view, iOS: a native scroll view can't hand a drag over to
+// • Everywhere, when the content fits without scrolling (most sheets): the
+//   scroll view is switched off, so the same drag works on the rows too and
+//   the card stays under the finger.
+// • On a scroll view that does scroll, iOS: a native scroll view can't hand a drag over to
 //   JS once it has it, so the scroll view does the work itself. Pulling down
 //   past the top overscrolls it (it always bounces); that overscroll moves
 //   the whole card down, and the scroll view is shifted back up by the same
@@ -11,19 +14,19 @@
 //   it. Letting go far enough, or with a quick flick, closes the sheet. When
 //   the content isn't at the top, the same drag first scrolls it to the top
 //   and then pulls the card, as in iOS.
-// • On the scroll view, Android (no overscroll): the PanResponder takes a
+// • On a scroll view that does scroll, Android (no overscroll): the PanResponder takes a
 //   downward drag while the content is at the top.
 //
 // The card follows the finger; past the threshold it slides away and onClose
 // runs, otherwise it springs back. `backdropOpacity` fades the dim backdrop.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Animated, PanResponder, Dimensions, Keyboard, Platform,
-  type NativeSyntheticEvent, type NativeScrollEvent, type PanResponderGestureState,
+  type LayoutChangeEvent, type NativeSyntheticEvent, type NativeScrollEvent, type PanResponderGestureState,
 } from 'react-native';
 
-const CLOSE_DISTANCE = 120;   // drag distance (outside the scroll view)
-const CLOSE_VELOCITY = 1;     // px/ms flick (outside the scroll view)
+const CLOSE_DISTANCE = 120;   // drag distance; a quarter of the card if that's less
+const CLOSE_VELOCITY = 0.5;   // px/ms flick
 const CLOSE_PULL     = 60;    // overscroll distance (rubber-banded, so shorter)
 const CLOSE_FLICK    = 0.5;   // px/ms downward flick at release, while overscrolled
 const IOS = Platform.OS === 'ios';
@@ -35,8 +38,15 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
   const touchInScroll = useRef(false);
   const closing      = useRef(false);
   const locked       = useRef(false);   // swipe-to-close is off (see setLocked)
+  const cardH        = useRef(0);
+  const viewH        = useRef(0);       // the scroll view and its content
+  const contentH     = useRef(0);
+  const fits         = useRef(false);   // nothing to scroll
+  const [scrolls, setScrolls] = useState(true);
   const onCloseRef   = useRef(onClose);
   onCloseRef.current = onClose;
+  const visibleRef   = useRef(visible);
+  visibleRef.current = visible;
 
   // Fresh position each time the sheet opens.
   useEffect(() => {
@@ -48,12 +58,27 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
     locked.current = false;
   }, [visible, dragY, scrollY]);
 
+  // Only at the top: content that shrinks while scrolled must be able to scroll back.
+  const measure = () => {
+    if (!viewH.current || !contentH.current) return;
+    fits.current = atTop.current && contentH.current <= viewH.current + 1;
+    setScrolls(!fits.current);
+  };
+
   const slideAway = () => {
     if (closing.current) return;
     closing.current = true;
     Keyboard.dismiss();
     Animated.timing(dragY, { toValue: Dimensions.get('window').height, duration: 220, useNativeDriver: true })
-      .start(() => onCloseRef.current());
+      .start(() => {
+        onCloseRef.current();
+        // The screen may refuse while it's busy (a quiz being made): come back up.
+        setTimeout(() => {
+          if (!visibleRef.current || !closing.current) return;
+          closing.current = false;
+          springBack();
+        }, 100);
+      });
   };
   const springBack = () => Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
 
@@ -62,7 +87,7 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
       if (locked.current) return false;
       if (!(g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2)) return false;
       if (!onSheet || !touchInScroll.current) return true;   // header, input row, chips…
-      return !IOS && atTop.current;                           // in the scroll view: Android only
+      return fits.current || (!IOS && atTop.current);
     };
     return PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_e, g) => pullsDown(g),
@@ -70,7 +95,7 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
       onPanResponderGrant: () => Keyboard.dismiss(),
       onPanResponderMove: (_e, g) => dragY.setValue(Math.max(0, g.dy)),
       onPanResponderRelease: (_e, g) => {
-        if (g.dy > CLOSE_DISTANCE || g.vy > CLOSE_VELOCITY) slideAway();
+        if (g.dy > Math.min(CLOSE_DISTANCE, cardH.current / 4 || CLOSE_DISTANCE) || g.vy > CLOSE_VELOCITY) slideAway();
         else springBack();
       },
       onPanResponderTerminationRequest: () => false,
@@ -92,6 +117,7 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
       useNativeDriver: true,
       listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
         atTop.current = e.nativeEvent.contentOffset.y <= 1;
+        if (!fits.current && atTop.current && e.nativeEvent.contentOffset.y >= 0) measure();
       },
     },
   );
@@ -108,21 +134,31 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
   return {
     /** Turns swipe-to-close off while true, e.g. while a wheel in the sheet is held. */
     setLocked: (on: boolean) => { locked.current = on; },
+    /** The content is taller than the sheet, so its scroll view is on. */
+    canScroll: () => !fits.current,
     /** translateY for the card. */
     sheetY,
     backdropOpacity: sheetY.interpolate({ inputRange: [0, 400], outputRange: [1, 0], extrapolate: 'clamp' }),
     /** Grabber / header: a downward drag always moves the card. */
     handleHandlers: handle.panHandlers,
     /** The card itself. */
-    sheetProps: { ...sheet.panHandlers, onTouchEnd: clearTouch, onTouchCancel: clearTouch },
+    sheetProps: {
+      ...sheet.panHandlers,
+      onTouchEnd: clearTouch,
+      onTouchCancel: clearTouch,
+      onLayout: (e: LayoutChangeEvent) => { cardH.current = e.nativeEvent.layout.height; },
+    },
     /** Spread on the sheet's main Animated.ScrollView. */
     scrollProps: {
       onScroll,
       onScrollEndDrag,
       onTouchStart: () => { touchInScroll.current = true; },
+      onLayout: (e: LayoutChangeEvent) => { viewH.current = e.nativeEvent.layout.height; measure(); },
+      onContentSizeChange: (_w: number, h: number) => { contentH.current = h; measure(); },
+      scrollEnabled: scrolls,
       scrollEventThrottle: 16,
       bounces: IOS,
-      alwaysBounceVertical: IOS,   // short content can still be pulled
+      alwaysBounceVertical: IOS,
     },
     /** translateY for the scroll view (keeps its content on the card while overscrolled). */
     scrollShift,

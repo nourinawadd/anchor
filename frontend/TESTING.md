@@ -49,7 +49,7 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Tap the ring: the Time sheet opens with the wheels on the current duration, every time it's opened.
 - [ ] Drag a wheel down slowly and fast: the sheet doesn't move or close. Dragging the title down still closes it.
 - [ ] Done saves the time and is disabled at 0 min. Closing the sheet another way keeps the old time.
-- [ ] Other sheets (Settings, Planner, Study) still scroll and close with a swipe down.
+- [ ] Every other sheet (Settings, Notifications, Memory, Planner, Study, a course, Breaks, Focus mode, Focus Coach) closes with a swipe down that starts anywhere on it. One too tall for the screen scrolls first, and closes from its top.
 - [ ] Session defaults with Pomodoro on: New Session opens on Pomodoro, except when a length is pre-filled.
 
 **Session**
@@ -446,6 +446,7 @@ session counts, and there are no freezes.
 - [ ] While a planned session runs, "Up next" and its Planner row show "Open", which returns to it.
 - [ ] Airplane mode, first open: "Couldn't load your plan. Tap to try again." and "Tasks unavailable" on the tiles. Pulling down once online fixes both.
 - [ ] "Next deadline" on Study and on Home is the same task (Home only looks 14 days ahead).
+- [ ] Swipe down on any part of the octopus's sheet, also on a row and near the bottom: it follows the finger and closes, and no row opens. A short pull springs back. A tap on a row still works.
 - [ ] The octopus on Study and AI Insights: Focus Coach opens the coach, Ask anything opens the chat. Your courses closes the sheet on Study and opens Study from AI Insights.
 - [ ] Plan from a sentence: Continue shows "Reading your tasks…", then the tasks. Add manually opens one empty task.
 - [ ] Check your tasks: taps change the subject and type, the date sheet has no past days, − and + step 15 minutes. A task without a subject or name blocks "Make my plan", and the button says why.
@@ -466,7 +467,7 @@ session counts, and there are no freezes.
 - [ ] While an answer is on its way, three dots rise one after the other in a glass bubble. With Reduce Motion they stay still.
 - [ ] Type with the keyboard open: the input sits right above it and the last message can still be reached.
 - [ ] Thumbs up, then down, then off: the circle follows, and it's still there after reopening the chat.
-- [ ] New quiz: Quiz / Flashcards changes the title and the button; − and + stop at 3 and 15. The sheet can't be closed while it's made.
+- [ ] New quiz: Quiz / Flashcards changes the title and the button; − and + stop at 3 and 15. The sheet can't be closed while it's made: swiped down, it comes back up.
 - [ ] A quiz without a topic, with a weak topic in My memory: back on Quizzes, the note says which one was added.
 - [ ] Take a quiz: Next needs an answer, Previous keeps the answers, Submit needs all of them. 60% or more shows the happy octopus, less the thinking one. Missed questions come first.
 - [ ] Flashcards: a tap changes the words, Next goes back to the question side, the last one says Done. A long answer makes the card taller.
