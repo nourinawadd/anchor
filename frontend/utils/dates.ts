@@ -42,6 +42,11 @@ export const longDay = (dateStr: string) => {
   const d = parseDay(dateStr);
   return `${d.toLocaleDateString('en-US', { weekday: 'long' })}, ${d.getDate()} ${MON[d.getMonth()]}`;
 };
+/** "Monday 28 December" */
+export const fullDay = (dateStr: string) => {
+  const d = parseDay(dateStr);
+  return `${d.toLocaleDateString('en-US', { weekday: 'long' })} ${d.getDate()} ${MONTH_LONG[d.getMonth()]}`;
+};
 /** "16 Nov" */
 export const dayMonth = (dateStr: string) => { const d = parseDay(dateStr); return `${d.getDate()} ${MON[d.getMonth()]}`; };
 export const monthLabel = (y: number, m: number) => `${MONTH_LONG[m]} ${y}`;

@@ -166,13 +166,14 @@ export function computeFocusHours(sessions: SessionRecord[]): string {
   return (mins / 60).toFixed(1);
 }
 
-/** Today's completed focus minutes as a percentage of goalMins (0–100, clamped) */
-export function computeDailyProgress(sessions: SessionRecord[], goalMins: number): number {
-  const today     = toDateStr(new Date());
-  const todayMins = sessions
-    .filter(s => s.completed && s.dateStr === today)
+/** A day's completed focus minutes as a percentage of goalMins (0–100, clamped) */
+export function computeDailyProgress(
+  sessions: SessionRecord[], goalMins: number, dateStr: string = toDateStr(new Date()),
+): number {
+  const mins = sessions
+    .filter(s => s.completed && s.dateStr === dateStr)
     .reduce((acc, s) => acc + s.duration, 0);
-  return Math.min(Math.round((todayMins / Math.max(goalMins, 1)) * 100), 100);
+  return Math.min(Math.round((mins / Math.max(goalMins, 1)) * 100), 100);
 }
 
 /** Average focus score of today's completed sessions (0 if none) */

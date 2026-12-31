@@ -1,10 +1,8 @@
 // Shown while a Hard strike still blocks the apps: until when, and the way out
 // with the NFC tag. Renders nothing the rest of the time.
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
-import Card from './Card';
-import { GlassButton } from './Glass';
-import { colors, fontSize, radii, spacing } from '../constants/theme';
+import { AppState, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Button, Card, Txt } from '../ui';
 import { clockTime } from '../utils/hardLock';
 import { getStrikeLockEnd, unlockStrikeWithTag } from '../utils/strikeLock';
 import type { NavProps } from '../App';
@@ -35,22 +33,19 @@ export default function StrikeLockCard({ nav, style }: { nav: NavProps; style?: 
   };
 
   return (
-    <Card style={style} padding={18}>
-      <Text style={styles.title}>Apps blocked until {clockTime(endsAtMs)}</Text>
-      <Text style={styles.sub}>Your last Hard session ended with a strike. Scan your NFC tag to unblock them now. The strike stays.</Text>
-      <GlassButton style={styles.btn} onPress={unlock} activeOpacity={0.85}>
-        <Text style={styles.btnText}>Unblock with NFC tag</Text>
-      </GlassButton>
+    <Card style={style}>
+      <View style={styles.body}>
+        <View>
+          <Txt t="head17">Apps blocked until {clockTime(endsAtMs)}</Txt>
+          <Txt t="small13" tone="muted" style={styles.sub}>{'Scan your NFC tag to unblock them now.\nThe strike stays.'}</Txt>
+        </View>
+        <Button kind="secondary" height={44} icon="anchor" label="Unblock with NFC tag" onPress={unlock} />
+      </View>
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: fontSize.md, fontWeight: '700', color: colors.ink },
-  sub:   { fontSize: fontSize.sm, color: colors.muted, marginTop: spacing.xs },
-  btn: {
-    backgroundColor: colors.ink, borderRadius: radii.lg,
-    paddingVertical: spacing.md, alignItems: 'center', marginTop: spacing.md,
-  },
-  btnText: { color: colors.white, fontSize: fontSize.md, fontWeight: '700' },
+  body: { paddingTop: 14, paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
+  sub:  { marginTop: 2 },
 });

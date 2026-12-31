@@ -14,6 +14,8 @@ type Props = {
   /** Percent of the daily goal, 0–100. null: a future day or a day with nothing to show (number only). */
   goal: number | null;
   today?: boolean;
+  /** false: today is bold but has no ring, for picking a date. */
+  ring?: boolean;
   selected?: boolean;
   /** Outside the shown month. */
   outside?: boolean;
@@ -22,7 +24,7 @@ type Props = {
   accessibilityLabel?: string;
 };
 
-export function DayDrop({ day, goal, today, selected, outside, size = 48, accessibilityLabel }: Props) {
+export function DayDrop({ day, goal, today, ring = true, selected, outside, size = 48, accessibilityLabel }: Props) {
   const c = useUI();
   const u = size / 56;
   const month = size < 48;
@@ -36,7 +38,7 @@ export function DayDrop({ day, goal, today, selected, outside, size = 48, access
         </View>
       )}
       <Svg style={StyleSheet.absoluteFill} width={size} height={size} viewBox="0 0 56 56" fill="none">
-        {today && <Circle cx={28} cy={28} r={26.5} stroke={c.line} strokeWidth={stroke} />}
+        {today && ring && <Circle cx={28} cy={28} r={26.5} stroke={c.line} strokeWidth={stroke} />}
         {selected && <Circle cx={28} cy={28} r={24} fill={c.dark} />}
         {v === 0 && <Circle cx={28} cy={28} r={22} fill={c.dayFill} />}
         {v !== null && (v > 0

@@ -49,19 +49,19 @@ export function SmallButton({ label, onPress, kind = 'dark', icon, busy, disable
 }
 
 /** Blue words that do something: Open calendar, Forgot password? */
-export function LinkButton({ label, onPress, tone = 'link', disabled }: { label: string; onPress: () => void; tone?: 'link' | 'ink' | 'danger'; disabled?: boolean }) {
+export function LinkButton({ label, onPress, tone = 'link', disabled, accessibilityLabel }: { label: string; onPress: () => void; tone?: 'link' | 'ink' | 'danger'; disabled?: boolean; accessibilityLabel?: string }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} hitSlop={13} accessibilityRole="button" style={({ pressed }) => press(pressed, disabled)}>
+    <Pressable onPress={onPress} disabled={disabled} hitSlop={13} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} style={({ pressed }) => press(pressed, disabled)}>
       <Txt t="label13" tone={tone} style={{ textDecorationLine: 'underline' }}>{label}</Txt>
     </Pressable>
   );
 }
 
 /** The 44 pt glass circle in a header: back, close, add, settings. */
-export function RoundButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+export function RoundButton({ icon, label, onPress, disabled }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
   const c = useUI();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [s.round, { borderColor: c.line, backgroundColor: c.glass, boxShadow: gloss(c) }, press(pressed)]}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} style={({ pressed }) => [s.round, { borderColor: c.line, backgroundColor: c.glass, boxShadow: gloss(c) }, press(pressed, disabled)]}>
       <Icon name={icon} size={20} />
     </Pressable>
   );

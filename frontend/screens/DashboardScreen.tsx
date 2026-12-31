@@ -1,25 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
-import Card from '../components/Card';
 import StrikeLockCard from '../components/StrikeLockCard';
-import SectionLabel from '../components/SectionLabel';
-import { colors, spacing, fontSize, radii, ui, courseColor } from '../constants/theme';
-import { TAB_BAR_SPACE } from '../ui';
+import {
+  Card, DayDrop, GUTTER, Iceberg, Lantern, LinkButton, Row, Section, SmallButton, Stars, TabHeader, Tag, Txt, Water,
+  TAB_BAR_SPACE, useUI, type IconName, type Star,
+} from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { computeDailyProgress, toDateStr, fmtHHMM } from '../store/sessions';
-import { unitWord, freezeNote, lastFreezeUseDate } from '../utils/streak';
-import { hMedium, hLight } from '../utils/haptics';
+import { streakText, freezeNote, lastFreezeUseDate } from '../utils/streak';
+import { hLight } from '../utils/haptics';
 import { cachedFetch, peekCached } from '../api/client';
 import { getCalendar, peekCalendar, type CalendarFeed, type PlanBlock } from '../api/planner';
-import { addDays, shortDay, clock12 } from '../utils/dates';
+import { addDays, daysBetween, shortDay, shortDayMonth, clock12 } from '../utils/dates';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
-import GoogleBadge from '../components/GoogleBadge';
-import { GlassButton, Glass } from '../components/Glass';
 
-const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// Night only, in the goal card. From design/layout/BarHome.txt.
+const GOAL_STARS: Star[] = [
+  [294, 34, 3], [93, 49, 2], [225, 56, 1], [240, 11, 1], [129, 40, 2], [258, 45, 3], [332, 15, 1], [229, 27, 2],
+];
 const DEADLINE_DAYS = 14;   // how far ahead "next deadline" looks
 
 // The parts of GET /ai/insights the TODAY list uses (suggestedSchedule.day is
@@ -33,18 +34,20 @@ type TodayRow = {
   kind:  'event' | 'plan' | 'due' | 'suggested';
   title: string;
   meta:  string;
-  dot:   string;
+  when?: string;                          // a deadline: "Today", "Tomorrow", "In 3 days"
   onStart?:   () => void;
   inProgress?: boolean;
-  google?:    boolean;                    // a Google Calendar event: "G" badge
+  google?:    boolean;                    // a Google Calendar event
 };
+const ROW_ICON: Record<TodayRow['kind'], IconName> = { event: 'cal', plan: 'clock', due: 'cal', suggested: 'bulb' };
 
-const hhmm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
+const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 export default function DashboardScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const { sessions, user } = nav;
-  const focusDay = `FOCUS ${DAYS[new Date().getDay()]}`;
+  const insets = useSafeAreaInsets();
+  const c = useUI();
 
   // ── Today's Schedule (from iOS Calendar, if sync enabled) ───────────────────
   const [todayEvents, setTodayEvents] = useState<CalendarEvent[] | null>(null);
@@ -87,7 +90,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     const d = new Date(ev.startDate);
     rows.push({
       key: `ev${i}`, min: d.getHours() * 60 + d.getMinutes(), kind: 'event',
-      title: ev.title, meta: `${fmtHHMM(ev.startDate)}–${fmtHHMM(ev.endDate)}`, dot: ui.color.textMuted,
+      title: ev.title, meta: `${fmtHHMM(ev.startDate)}–${fmtHHMM(ev.endDate)}`,
       google: ev.google,
     });
   });
@@ -96,8 +99,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     .forEach(b => rows.push({
       key: `pl${b.id}`, min: b.startMinute, kind: 'plan',
       title: b.taskTitle ?? 'Study',
-      meta: `Planned by AI · ${clock12(b.startTime)} · ${b.durationMinutes} min`,
-      dot: courseColor(b.categoryId, categories),
+      meta: `${b.startTime}–${b.endTime}`,
       inProgress: b.status === 'IN_PROGRESS',
       onStart: b.status === 'PLANNED' ? () => startBlock(b) : undefined,
     }));
@@ -106,23 +108,24 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
     .sort((a, b) => (a.deadline + (a.deadlineTime ?? '~')).localeCompare(b.deadline + (b.deadlineTime ?? '~')))[0];
   if (nextDue) {
     const [h, m] = (nextDue.deadlineTime ?? '23:59').split(':').map(Number);
-    const isToday = nextDue.deadline === today;
+    const inDays = daysBetween(today, nextDue.deadline);
     rows.push({
-      key: `du${nextDue.id}`, min: isToday ? h * 60 + (m || 0) : 24 * 60,   // later days sort last
-      kind: 'due', title: nextDue.title, dot: courseColor(nextDue.categoryId, categories),
-      meta: `Due ${isToday ? 'today' : shortDay(nextDue.deadline)}${nextDue.deadlineTime ? ` · ${clock12(nextDue.deadlineTime)}` : ''}`,
+      key: `du${nextDue.id}`, min: inDays === 0 ? h * 60 + (m || 0) : 24 * 60,   // later days sort last
+      kind: 'due', title: nextDue.title,
+      meta: `${shortDayMonth(nextDue.deadline)}${nextDue.deadlineTime ? `, ${nextDue.deadlineTime}` : ''}`,
+      when: inDays === 0 ? 'Today' : inDays === 1 ? 'Tomorrow' : `In ${inDays} days`,
     });
   }
   const weekday = new Date().toLocaleDateString('en-US', { weekday: 'long' });
   const sug = insight?.insight?.suggestedSchedule?.find(s => s.day === weekday);
   if (sug) {
     const cat  = categories.find(c => c.name.toLowerCase() === sug.categoryName.toLowerCase());
-    const time = clock12(hhmm(sug.startHour * 60));
+    const start = hhmm(sug.startHour * 60);
+    const time = clock12(start);
     const name = sug.categoryName || 'Focus';
     rows.push({
       key: 'sug', min: sug.startHour * 60, kind: 'suggested', title: name,
-      meta: `Suggested · ${time} · ${sug.durationMinutes} min`,
-      dot: cat ? courseColor(cat.id, categories) : ui.color.textMuted,
+      meta: `Suggested, ${start}, ${sug.durationMinutes} min`,
       onStart: () => {
         hLight();
         nav.navigate('CreateSession', {
@@ -137,7 +140,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   }
   // TODO(routines): recurring routines don't exist yet. When they do, push
   // today's occurrences here as rows ({ kind: 'routine', min, title, meta,
-  // onStart }) with their own row style, before the sort below.
+  // onStart }) with their own icon, before the sort below.
   rows.sort((a, b) => a.min - b.min);
 
   // ── Focus Streak (docs/gamification.md §1) ──────────────────────────────────
@@ -165,177 +168,133 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   }, [focusStreak]);
 
   // ── Live stats from shared session store ────────────────────────────────────
-  const dailyPct  = computeDailyProgress(sessions, user.dailyGoalMinutes);
   const todayMins = sessions.filter(s => s.completed && s.dateStr === today).reduce((a, s) => a + s.duration, 0);
+  // The last seven days, today last.
+  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
+    .map(day => ({ day, goal: computeDailyProgress(sessions, user.dailyGoalMinutes, day) }));
 
   return (
-    <View style={styles.root}>
-      <ScrollView style={styles.screen} contentContainerStyle={[styles.container, { paddingHorizontal: spacing.xl + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
+      showsVerticalScrollIndicator={false}
+    >
+      <TabHeader
+        small={`Focus ${DAYS[new Date().getDay()]}`}
+        title="Dashboard"
+        onBack={nav.canGoBack ? nav.goBack : undefined}
+        top={insets.top}
+      />
 
-      {/* ── Header ────────────────────────────────────────────────────────── */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          {nav.canGoBack && <HeaderLeft nav={nav} style={styles.menuBtn} size={26} color={colors.ink} />}
-          <View>
-            <Text style={styles.focusDay}>{focusDay}</Text>
-            <Text style={styles.dashTitle}>Dashboard</Text>
-          </View>
+      <View style={styles.column}>
+        {/* ── The last seven days ──────────────────────────────────────────── */}
+        <View style={styles.week}>
+          {week.map(({ day, goal }) => {
+            const isToday = day === today;
+            const label = shortDay(day);   // "Wed 23"
+            return (
+              <View key={day} style={styles.weekDay} accessible accessibilityLabel={`${label}, ${goal}% of goal`}>
+                {isToday
+                  ? <Txt t="tab12" allowFontScaling={false} numberOfLines={1} style={styles.weekToday}>Today</Txt>
+                  : <Txt t="tiny12" tone="muted" allowFontScaling={false} numberOfLines={1}>{label.split(' ')[0]}</Txt>}
+                <DayDrop day={Number(day.slice(8))} goal={goal} today={isToday} size={48} />
+              </View>
+            );
+          })}
         </View>
-      </View>
 
-      {/* ── Apps still blocked after a Hard strike ─────────────────────────── */}
-      <StrikeLockCard nav={nav} style={styles.mb14} />
+        {/* ── Apps still blocked after a Hard strike ───────────────────────── */}
+        <StrikeLockCard nav={nav} />
 
-      {/* ── Streak Card (dark) ─────────────────────────────────────────────── */}
-      <Card dark style={styles.scoreCard} padding={22}>
-        <SectionLabel noTopMargin style={styles.scoreLabelOverride}>Current Streak</SectionLabel>
-        <View style={styles.streakRow}>
-          <Text style={styles.scoreValue}>
-            {streak ?? '—'}{streak !== null && <Text style={styles.scoreMax}> {unitWord(streak, streakUnit)}</Text>}
-          </Text>
-          <View style={styles.streakRight}>
+        {/* ── Streak ───────────────────────────────────────────────────────── */}
+        <Card>
+          <View style={styles.streak}>
+            <Lantern size={62} />
+            <View style={styles.grow}>
+              <Txt t="label13">Current streak</Txt>
+              <Txt t="title26" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+                {streak === null ? '—' : streakText(streak, streakUnit)}
+              </Txt>
+            </View>
             {freezes > 0 && (
               <View
                 style={styles.freezes}
                 accessible
                 accessibilityLabel={`${freezes} streak ${freezes === 1 ? 'freeze' : 'freezes'}`}
               >
-                {Array.from({ length: freezes }, (_, i) => (
-                  <Ionicons key={i} name="snow-outline" size={15} color={colors.mutedLight} />
-                ))}
+                <View style={styles.icebergs}>
+                  {Array.from({ length: freezes }, (_, i) => <Iceberg key={i} size={40} />)}
+                </View>
+                <Txt t="tiny12" tone="muted">{freezes} {freezes === 1 ? 'freeze' : 'freezes'}</Txt>
               </View>
             )}
-            <Ionicons name="flame" size={34} color={colors.yellow} style={styles.streakFlame} />
           </View>
-        </View>
-        {freezeMsg && <Text style={styles.freezeNote}>{freezeMsg}</Text>}
-      </Card>
+          {freezeMsg && (
+            <View style={[styles.freezeNote, { borderTopColor: c.hair }]}>
+              <Txt t="small13" tone="muted">{freezeMsg}</Txt>
+            </View>
+          )}
+        </Card>
 
-      {/* ── Daily Goal Progress ───────────────────────────────────────────── */}
-      <Card style={styles.mb14} padding={18}>
-        <View style={styles.goalHeader}>
-          <SectionLabel noTopMargin>Today's Goal</SectionLabel>
-          <Text style={styles.goalPct}>{dailyPct}%</Text>
-        </View>
-        <Text style={styles.goalSub}>
-          {todayMins} / {user.dailyGoalMinutes} min focused today
-        </Text>
-        <View style={styles.goalTrack}>
-          <View style={[styles.goalFill, { width: `${dailyPct}%` as any }]} />
-        </View>
-      </Card>
+        {/* ── Today's goal. The water is always the same height. ───────────── */}
+        <Card>
+          <Stars at={GOAL_STARS} />
+          <View style={styles.goal}>
+            <Water tall={84} boat={0.497} size={74} style={styles.goalWater} />
+            <View style={styles.goalText} accessible>
+              <Txt t="label13" style={styles.goalLabel}>Today's goal</Txt>
+              <Txt t="number40">{todayMins}</Txt>
+              <Txt t="body14" style={styles.goalOf}>of {user.dailyGoalMinutes} min</Txt>
+            </View>
+          </View>
+        </Card>
 
-      {/* ── TODAY: calendar events, plan blocks, next deadline, AI suggestion ── */}
-      <Card style={styles.mb14} padding={18}>
-        <SectionLabel noTopMargin>Today</SectionLabel>
-        {rows.length === 0 ? (
-          <Text style={styles.todayEmpty}>Nothing scheduled today.</Text>
-        ) : (
-          <View style={styles.todayList}>
-            {rows.map(r => (
-              <Glass
+        {/* ── Today: calendar events, plan blocks, next deadline, AI suggestion ── */}
+        <Section title="Today" end={<LinkButton label="Open calendar" onPress={() => nav.navigate('History')} />}>
+          <Card>
+            {rows.length === 0 ? (
+              <View style={styles.empty}><Txt t="body14" tone="muted">Nothing scheduled today.</Txt></View>
+            ) : rows.map((r, i) => (
+              <Row
                 key={r.key}
-                style={[styles.row,
-                  r.kind === 'plan' ? styles.rowPlan
-                  : r.kind === 'due' ? styles.rowDue
-                  : r.kind === 'suggested' ? styles.rowSuggested
-                  : styles.rowEvent]}
-              >
-                <View style={styles.rowText}>
-                  <View style={styles.rowTitleLine}>
-                    <View style={[styles.rowDot, { backgroundColor: r.dot }]} />
-                    <Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text>
-                    {r.google && <GoogleBadge />}
-                  </View>
-                  <Text style={styles.rowMeta} numberOfLines={1}>{r.meta}</Text>
-                </View>
-                {r.onStart && (
-                  <GlassButton style={styles.rowStart} onPress={r.onStart} accessibilityLabel={`Start ${r.title}`}>
-                    <Ionicons name="play" size={10} color={ui.color.onDark} />
-                    <Text style={styles.rowStartText}>Start</Text>
-                  </GlassButton>
-                )}
-                {r.inProgress && (
-                  <View style={[styles.pill, { backgroundColor: ui.color.plan.bg }]}>
-                    <Text style={[styles.pillText, { color: ui.color.plan.text }]}>In progress</Text>
-                  </View>
-                )}
-              </Glass>
+                first={i === 0}
+                icon={ROW_ICON[r.kind]}
+                title={r.title}
+                detail={r.meta}
+                end={<>
+                  {r.google && <Tag label="Google" color="sea" accessibilityLabel="Google Calendar event" />}
+                  {r.when && <Txt t="small13" tone="muted">{r.when}</Txt>}
+                  {r.onStart && <SmallButton icon="play" label="Start" onPress={r.onStart} accessibilityLabel={`Start ${r.title}`} />}
+                  {r.inProgress && <Tag label="In progress" color="foam" />}
+                </>}
+              />
             ))}
-          </View>
-        )}
-        <TouchableOpacity style={styles.openCal} onPress={() => nav.navigate('History')} activeOpacity={0.7}>
-          <Text style={styles.openCalText}>Open Calendar ›</Text>
-        </TouchableOpacity>
-      </Card>
-
-
-      {/* ── Start CTA ─────────────────────────────────────────────────────── */}
-      <GlassButton style={styles.startBtn} activeOpacity={0.8} onPress={() => { hMedium(); nav.navigate('CreateSession'); }}>
-        <Text style={styles.startBtnText}>Start Focus Session</Text>
-      </GlassButton>
-
-      </ScrollView>
-    </View>
+          </Card>
+        </Section>
+      </View>
+    </ScrollView>
   );
 }
 
-
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: 'transparent' },
-  screen:     { flex: 1, backgroundColor: 'transparent' },
-  container:  { padding: spacing.xl, paddingTop: Platform.OS === 'ios' ? 78 : 58 },
+  screen: { flex: 1 },
+  column: { paddingTop: 16, paddingHorizontal: GUTTER, gap: 14 },
+  grow:   { flex: 1, minWidth: 0 },
 
-  header:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: spacing.xl },
-  headerLeft: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  menuBtn:   { width: 38, height: 38, marginLeft: -6, marginTop: -6, justifyContent: 'center', alignItems: 'center' },
-  focusDay:  { fontSize: fontSize.xs, fontWeight: '600', color: colors.muted, letterSpacing: 1.5, marginBottom: 2 },
-  dashTitle: { fontSize: fontSize.xxxl, fontWeight: 'bold', color: colors.ink },
+  week:      { flexDirection: 'row', justifyContent: 'space-between' },
+  weekDay:   { alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
+  weekToday: { lineHeight: 16 },
 
-  scoreCard:          { marginBottom: 14 },
-  scoreLabelOverride: { color: colors.mutedLight, marginBottom: spacing.sm },
-  scoreValue: { color: colors.white, fontSize: fontSize.display, fontWeight: 'bold' },
-  scoreMax:   { fontSize: fontSize.xl, color: '#C3CAD4', fontWeight: 'normal' },
-  streakRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  streakFlame: { marginBottom: 4 },
-  streakRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  freezes:     { flexDirection: 'row', alignItems: 'center', gap: 3, opacity: 0.8 },
-  freezeNote:  { fontSize: fontSize.sm, color: colors.mutedLight, marginTop: spacing.sm },
+  streak:     { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 10, paddingRight: 16, paddingBottom: 10, paddingLeft: 12 },
+  freezes:    { alignItems: 'center' },
+  icebergs:   { flexDirection: 'row', gap: 2 },
+  freezeNote: { paddingTop: 9, paddingHorizontal: 16, paddingBottom: 10, borderTopWidth: 1 },
 
-  mb14: { marginBottom: 14 },
+  goal:      { height: 150 },
+  goalWater: { position: 'absolute', left: 0, bottom: 0 },
+  goalText:  { paddingVertical: 14, paddingHorizontal: 16 },
+  goalLabel: { lineHeight: 19 },
+  goalOf:    { lineHeight: 20, marginTop: 26 },
 
-  goalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  goalPct:    { fontSize: fontSize.lg, fontWeight: '700', color: colors.ink },
-  goalSub:    { fontSize: fontSize.sm, color: colors.muted, marginBottom: spacing.sm },
-  goalTrack:  { height: 6, backgroundColor: colors.border, borderRadius: 3, overflow: 'hidden' },
-  goalFill:   { height: 6, backgroundColor: colors.ink, borderRadius: 3 },
-
-  // TODAY rows: same shapes and colours as the Calendar screen's rows.
-  todayEmpty:   { fontSize: fontSize.sm, color: colors.muted },
-  todayList:    { gap: ui.space.md },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl,
-    borderRadius: ui.radius.xl, borderWidth: 1,
-  },
-  rowEvent:     { backgroundColor: ui.color.neutral.bg, borderColor: ui.color.neutral.bg },
-  rowPlan:      { backgroundColor: ui.color.surface, borderColor: ui.color.plan.border, borderStyle: 'dashed' },
-  rowDue:       { backgroundColor: ui.color.due.bg, borderColor: ui.color.due.border },
-  rowSuggested: { backgroundColor: ui.color.surface, borderColor: ui.color.neutral.text, borderStyle: 'dashed' },
-  rowText:      { flex: 1, minWidth: 0 },
-  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm },
-  rowDot:       { width: 8, height: 8, borderRadius: 4 },
-  rowTitle:     { ...ui.type.itemTitle, color: ui.color.ink, flexShrink: 1 },
-  rowMeta:      { ...ui.type.caption, color: ui.color.textMuted, marginTop: 3 },
-  rowStart: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: ui.color.inkStrong,
-  },
-  rowStartText: { fontSize: 12, fontWeight: '600', color: ui.color.onDark },
-  pill:         { paddingVertical: 4, paddingHorizontal: 9, borderRadius: ui.radius.pill },
-  pillText:     { fontSize: 11, fontWeight: '700' },
-  openCal:      { alignSelf: 'flex-end', marginTop: spacing.md, paddingVertical: 4 },
-  openCalText:  { fontSize: fontSize.sm, fontWeight: '600', color: colors.ink },
-  startBtn: { backgroundColor: colors.ink, borderRadius: radii.md, paddingVertical: 18, alignItems: 'center', marginTop: 4 },
-  startBtnText: { color: colors.white, fontSize: fontSize.lg - 1, fontWeight: '600' },
+  empty: { minHeight: 56, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 16 },
 });

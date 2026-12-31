@@ -27,13 +27,16 @@ export function Section({ title, end, foot, gap = 8, children }: { title?: strin
 
 type RowProps = {
   title: string; detail?: string; icon?: IconName; lead?: React.ReactNode; end?: React.ReactNode; first?: boolean;
-  onPress?: () => void; tone?: 'ink' | 'danger'; accessibilityLabel?: string;
+  onPress?: () => void; onLongPress?: () => void; tone?: 'ink' | 'danger'; accessibilityLabel?: string; accessibilityHint?: string;
 };
-/** A 56 pt row in a card: something on a list. The first row has no line above it. */
-export function Row({ title, detail, icon, lead, end, first, onPress, tone = 'ink', accessibilityLabel }: RowProps) {
-  const c = useUI();
+/**
+ * A 56 pt row in a card: something on a list. The first row has no line above it.
+ * A row that does nothing itself isn't one VoiceOver element, so the button in its `end` can be reached.
+ */
+export function Row({ title, detail, icon, lead, end, first, onPress, onLongPress, tone = 'ink', accessibilityLabel, accessibilityHint }: RowProps) {
+  const c = useUI(), touch = !!(onPress || onLongPress);
   return (
-    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} style={({ pressed }) => [s.row, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} disabled={!touch} accessible={touch || !!accessibilityLabel} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} style={({ pressed }) => [s.row, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
       {lead ?? (icon && <View style={s.mark}><Icon name={icon} size={20} weight={1.6} /></View>)}
       <View style={s.grow}>
         <Txt t="body15" tone={tone} numberOfLines={1}>{title}</Txt>
@@ -76,10 +79,10 @@ export function LetterTile({ letter, color, size = 38 }: { letter: string; color
 }
 
 /** 24 pt label: Quiz, Google, In progress. In a column, give its parent alignItems: 'flex-start'. */
-export function Tag({ label, icon, color }: { label: string; icon?: IconName; color?: BadgeColor }) {
+export function Tag({ label, icon, color, accessibilityLabel }: { label: string; icon?: IconName; color?: BadgeColor; accessibilityLabel?: string }) {
   const c = useUI(), fg = color ? c.badge[color].fg : c.ink;
   return (
-    <View style={[s.tag, { borderColor: color ? c.hair : c.line, backgroundColor: color ? c.badge[color].bg : c.solid }]}>
+    <View accessible accessibilityLabel={accessibilityLabel ?? label} style={[s.tag, { borderColor: color ? c.hair : c.line, backgroundColor: color ? c.badge[color].bg : c.solid }]}>
       {icon && <Icon name={icon} size={13} color={fg} />}
       <Txt t="tiny12" style={{ color: fg }} numberOfLines={1}>{label}</Txt>
     </View>
@@ -128,10 +131,11 @@ export function Bubble({ mine, children }: { mine?: boolean; children: React.Rea
   return <View style={[mine ? s.mine : s.theirs, { borderColor: c.line, backgroundColor: mine ? c.water : c.glass }]}>{typeof children === 'string' ? <Txt t="body15" style={mine ? null : { lineHeight: 21 }}>{children}</Txt> : children}</View>;
 }
 
-/** Header of one of the five tabs. `top` is the safe area's top inset: the design is drawn for 47. */
-export function TabHeader({ title, small, right, top }: { title: string; small?: string; right?: React.ReactNode; top: number }) {
+/** Header of one of the five tabs. `top` is the safe area's top inset: the design is drawn for 47. `onBack` only when another screen opened this one. */
+export function TabHeader({ title, small, right, onBack, top }: { title: string; small?: string; right?: React.ReactNode; onBack?: () => void; top: number }) {
   return (
     <View style={{ paddingTop: top + 13, paddingHorizontal: GUTTER, flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+      {onBack && <RoundButton icon="back" label="Back" onPress={onBack} />}
       <View style={{ flex: 1 }}>{!!small && <Txt t="body14" tone="muted" style={{ lineHeight: 20 }}>{small}</Txt>}<Txt t="title30" accessibilityRole="header">{title}</Txt></View>
       {right}
     </View>

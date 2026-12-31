@@ -1,16 +1,14 @@
-// "Add to calendar" bottom sheet from the "AI Insights + Study" design:
+// "Add to calendar" bottom sheet:
 // pick a type (quiz / exam / assignment / custom), a course and a date, then add it as
 // a study task (POST /planner/tasks). Used by the Calendar and AI Insights.
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { ui } from '../constants/theme';
+import { Alert, StyleSheet, View } from 'react-native';
+import { Button, Field, Pick, Section, SmallRound, Txt } from '../ui';
 import BottomSheet from './BottomSheet';
 import { MonthGrid, type DayMarks } from './CalendarGrid';
 import { createTasks, DEFAULT_TASK_MINUTES, type StudyTask, type TaskKind } from '../api/planner';
-import { addDays, parseDay, monthLabel, shortDayMonth } from '../utils/dates';
+import { addDays, parseDay, monthLabel, dayMonth } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
-import { GlassButton } from './Glass';
 
 // "Custom" has no kind of its own: it's saved as a STUDY task under the name typed.
 type TypeId = 'QUIZ' | 'EXAM' | 'ASSIGNMENT' | 'CUSTOM';
@@ -92,129 +90,75 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
     }
   };
 
-  const chip = (on: boolean) => [styles.chip, on && styles.chipOn];
-  const chipText = (on: boolean) => [styles.chipText, on && styles.chipTextOn];
+  const what = custom ? title || 'custom' : type.label.toLowerCase();
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Add to calendar">
-            <View>
-              <Text style={styles.fieldLabel}>TYPE</Text>
-              <View style={styles.chipRow}>
-                {TYPES.map(o => (
-                  <GlassButton key={o.id} style={chip(o.id === typeId)} onPress={() => { hSelection(); setTypeId(o.id); }}>
-                    <Text style={chipText(o.id === typeId)}>{o.label}</Text>
-                  </GlassButton>
-                ))}
+      <Section title="Type">
+        <View style={styles.types}>
+          {TYPES.map(o => (
+            <Pick key={o.id} label={o.label} on={o.id === typeId} onPress={() => { hSelection(); setTypeId(o.id); }} />
+          ))}
+        </View>
+      </Section>
+      {custom && (
+        <Field
+          label="Name"
+          value={name}
+          onChangeText={setName}
+          placeholder="e.g. Lab report or Presentation"
+          maxLength={80}
+          returnKeyType="done"
+          autoFocus
+        />
+      )}
+
+      <Section title="Course">
+        {categories.length === 0 ? (
+          <Txt t="small13" tone="muted">Add a category on New Session first, then add its quizzes and exams here.</Txt>
+        ) : (
+          <View style={styles.courses}>
+            {categories.map(o => (
+              <View key={o.id} style={styles.course}>
+                <Pick label={o.name} on={o.id === courseId} onPress={() => { hSelection(); setCourseId(o.id); }} />
               </View>
-              {custom && (
-                <TextInput
-                  style={styles.input}
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Name, e.g. Lab report or Presentation"
-                  placeholderTextColor={ui.color.textDisabled}
-                  maxLength={80}
-                  returnKeyType="done"
-                  autoFocus
-                />
-              )}
-            </View>
+            ))}
+          </View>
+        )}
+      </Section>
 
-            <View>
-              <Text style={styles.fieldLabel}>COURSE</Text>
-              {categories.length === 0 ? (
-                <Text style={styles.hint}>Add a category on New Session first, then add its quizzes and exams here.</Text>
-              ) : (
-                <View style={styles.chipRow}>
-                  {categories.map(c => (
-                    <GlassButton key={c.id} style={chip(c.id === courseId)} onPress={() => { hSelection(); setCourseId(c.id); }}>
-                      <Text style={chipText(c.id === courseId)}>{c.name}</Text>
-                    </GlassButton>
-                  ))}
-                </View>
-              )}
-            </View>
+      <Section title="Date" gap={4}>
+        <View style={styles.monthNav}>
+          <SmallRound icon="back" label="Previous month" onPress={() => shiftMonth(-1)} disabled={atFirstMonth} />
+          <Txt t="body15" center style={styles.month}>{monthLabel(view.y, view.m)}</Txt>
+          <SmallRound icon="next" label="Next month" onPress={() => shiftMonth(1)} />
+        </View>
+        <MonthGrid
+          year={view.y}
+          month={view.m}
+          today={today}
+          selected={date}
+          minDate={today}
+          marks={marks}
+          onPick={d => { hSelection(); setDate(d); }}
+        />
+      </Section>
 
-            <View>
-              <View style={styles.dateHead}>
-                <Text style={styles.fieldLabel}>
-                  DATE · <Text style={styles.fieldValue}>{shortDayMonth(date)}</Text>
-                </Text>
-                <View style={styles.monthNav}>
-                  <GlassButton
-                    style={[styles.roundBtn, atFirstMonth && styles.roundBtnOff]}
-                    onPress={() => shiftMonth(-1)}
-                    disabled={atFirstMonth}
-                    accessibilityLabel="Previous month"
-                  >
-                    <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
-                  </GlassButton>
-                  <Text style={styles.monthText}>{monthLabel(view.y, view.m)}</Text>
-                  <GlassButton style={styles.roundBtn} onPress={() => shiftMonth(1)} accessibilityLabel="Next month">
-                    <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-                  </GlassButton>
-                </View>
-              </View>
-              <MonthGrid
-                year={view.y}
-                month={view.m}
-                today={today}
-                selected={date}
-                minDate={today}
-                marks={marks}
-                onPick={d => { hSelection(); setDate(d); }}
-              />
-            </View>
-
-            <Text style={styles.hint}>Update your study plan afterwards to fit study time in before it.</Text>
-
-            <GlassButton
-              style={[styles.addBtn, !canAdd && styles.addBtnOff]}
-              onPress={() => { hLight(); add(); }}
-              disabled={!canAdd}
-              activeOpacity={0.85}
-            >
-              {busy
-                ? <ActivityIndicator color={ui.color.onDark} />
-                : <Text style={styles.addBtnText} numberOfLines={1}>Add {title || 'custom'} · {shortDayMonth(date)}</Text>}
-            </GlassButton>
+      <Button
+        label={`Add ${what}, ${dayMonth(date)}`}
+        onPress={() => { hLight(); add(); }}
+        busy={busy}
+        disabled={!canAdd && !busy}
+      />
     </BottomSheet>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  fieldLabel: { fontSize: 12, fontWeight: '600', color: C.textMuted, marginBottom: ui.space.md },
-  fieldValue: { color: C.ink },
-  chipRow:    { flexDirection: 'row', flexWrap: 'wrap', gap: ui.space.md },
-  chip: {
-    height: 38, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.border, backgroundColor: C.surface, justifyContent: 'center',
-  },
-  chipOn:     { backgroundColor: C.inkStrong, borderColor: C.inkStrong },
-  chipText:   { ...ui.type.buttonSm, color: C.ink },
-  chipTextOn: { color: C.onDark },
-  input: {
-    height: 44, marginTop: ui.space.md, paddingHorizontal: ui.space.xl,
-    borderRadius: ui.radius.lg, borderWidth: 1, borderColor: C.border,
-    backgroundColor: C.surfaceSunk, color: C.ink, fontSize: 15,
-  },
-
-  dateHead:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  monthNav:   { flexDirection: 'row', alignItems: 'center', gap: ui.space.xxs, marginBottom: ui.space.sm },
-  monthText:  { minWidth: 116, textAlign: 'center', ...ui.type.buttonSm, color: C.ink },
-  roundBtn: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: C.ground,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  roundBtnOff: { opacity: 0.4 },
-
-  hint:       { ...ui.type.caption, color: C.textMuted },
-  addBtn: {
-    height: 52, borderRadius: ui.radius.xl, backgroundColor: C.inkStrong,
-    alignItems: 'center', justifyContent: 'center', paddingHorizontal: ui.space.l3,
-  },
-  addBtnOff:  { opacity: 0.5 },
-  addBtnText: { ...ui.type.button, color: C.onDark },
+  types: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  // Two equal columns, 8 apart.
+  courses: { flexDirection: 'row', flexWrap: 'wrap', margin: -4 },
+  course:  { width: '50%', padding: 4 },
+  monthNav: { flexDirection: 'row', alignItems: 'center' },
+  month:    { flex: 1 },
 });
