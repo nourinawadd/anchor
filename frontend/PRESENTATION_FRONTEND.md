@@ -27,7 +27,7 @@
 
 ```
 App.tsx ──┬── screens/      (18 UI screens)
-          ├── components/   (Card, Drawer, Timer…)
+          ├── components/   (Card, BottomSheet, Timer…)
           ├── store/        (data models & helpers)
           ├── api/client.ts (one HTTP wrapper + auth)
           └── modules/      (custom native Swift code)

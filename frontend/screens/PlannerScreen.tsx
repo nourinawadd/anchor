@@ -13,6 +13,7 @@ import { NavProps } from '../App';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
 import { ui, courseColor } from '../constants/theme';
+import { TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import { getActivePlan, peekActivePlan, skipBlock, moveBlock, replan, type PlanBlock, type StudyPlan } from '../api/planner';
@@ -225,7 +226,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding, paddingBottom: TAB_BAR_SPACE + 60 + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />}
       >
@@ -381,7 +382,7 @@ const styles = StyleSheet.create({
   headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...ui.type.title, color: C.ink },
 
-  body:    { paddingBottom: 120, gap: ui.space.lg },
+  body:    { gap: ui.space.lg },
   spinner: { paddingVertical: ui.space.l6 },
 
   toast:     { paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.lg, backgroundColor: C.success.bg },
@@ -455,8 +456,8 @@ const styles = StyleSheet.create({
   },
   emptyText: { ...ui.type.bodySm, color: C.textMuted, textAlign: 'center' },
 
-  bottomBar:       { position: 'absolute', left: ui.space.l3, right: ui.space.l3, bottom: ui.space.l6 },
-  bottomBarRaised: { bottom: ui.space.l6 + 76 },   // above the session pill
+  bottomBar:       { position: 'absolute', left: ui.space.l3, right: ui.space.l3, bottom: 122 },
+  bottomBarRaised: { bottom: 122 + 60 },   // above the session pill
   planBtn: {
     height: 52, borderRadius: ui.radius.xl, backgroundColor: C.inkStrong,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.md,

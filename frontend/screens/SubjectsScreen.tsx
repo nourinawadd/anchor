@@ -14,6 +14,7 @@ import { NavProps } from '../App';
 import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
 import { ui, courseColor } from '../constants/theme';
+import { Card as InkCard, Icon, Row, TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch } from '../api/client';
 import { listTasks, type StudyTask, type TaskKind } from '../api/planner';
@@ -109,10 +110,14 @@ export default function SubjectsScreen({ nav }: { nav: NavProps }) {
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />}
       >
+        <InkCard>
+          <Row first icon="cal" title="Study Planner" end={<Icon name="next" size={16} />} onPress={() => { hLight(); nav.navigate('Planner'); }} />
+        </InkCard>
+
         <Text style={styles.subtitle}>
           {categories.length} of {MAX_COURSES} courses
         </Text>
@@ -207,7 +212,7 @@ const styles = StyleSheet.create({
   headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...ui.type.title, color: C.ink },
 
-  body:     { paddingBottom: 32, gap: ui.space.lg },
+  body:     { gap: ui.space.lg },
   subtitle: { ...ui.type.bodySm, color: C.textMuted, paddingHorizontal: ui.space.xs, paddingBottom: ui.space.xs },
 
   courseCard:   { flexDirection: 'row', alignItems: 'center', gap: ui.space.xxl, borderRadius: ui.radius.xxl },

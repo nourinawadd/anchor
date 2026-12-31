@@ -4,6 +4,7 @@ import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
 import { colors, fontSize, spacing, radii } from '../constants/theme';
+import { TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { cachedFetch, peekCached } from '../api/client';
 import { GlassButton } from '../components/Glass';
@@ -170,7 +171,7 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
         ))}
       </View>
 
-      <ScrollView contentContainerStyle={[s.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[s.container, { paddingHorizontal: spacing.xl + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]} showsVerticalScrollIndicator={false}>
 
         {/* The selected period at a glance */}
         <View style={s.row}>

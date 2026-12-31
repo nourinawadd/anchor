@@ -16,6 +16,7 @@ import {
 } from '../components/SettingsList';
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
+import { TAB_BAR_SPACE } from '../ui';
 import { isPadDevice, useResponsive } from '../utils/responsive';
 import { clearTemptations } from '../utils/temptationStore';
 import { apiFetch } from '../api/client';
@@ -190,7 +191,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={s.root}>
       <ScrollView
-        contentContainerStyle={[s.container, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[s.container, { paddingHorizontal: ui.space.l3 + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={s.header}>
@@ -532,7 +533,7 @@ const C = ui.color;
 
 const s = StyleSheet.create({
   root:      { flex: 1, backgroundColor: 'transparent' },
-  container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 48, gap: ui.space.lg },
+  container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, gap: ui.space.lg },
   header:    { flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, marginBottom: ui.space.lg },
   headerBtn: { width: 40, height: 40, justifyContent: 'center' },
   title:     { fontSize: 26, fontWeight: '700', color: C.ink },

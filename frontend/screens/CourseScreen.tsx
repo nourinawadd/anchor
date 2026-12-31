@@ -100,7 +100,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
 
   // The course was deleted (here or elsewhere): back to the list.
   useEffect(() => {
-    if (!course) nav.backTo('Subjects');
+    if (!course) nav.backTo('Study');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course]);
 

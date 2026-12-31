@@ -9,16 +9,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ui } from '../constants/theme';
+import { SheetHead, Txt, useSheetFrame, useUI } from '../ui';
 import {
   startCoachConversation, sendCoachMessage, rateCoachMessage,
   type CoachMessage, type CoachAssistantMessage,
 } from '../api/coach';
 import { hLight, hSelection } from '../utils/haptics';
 import { useSheetDrag } from './useSheetDrag';
-import { GlassButton, GlassFill, glassAvailable } from './Glass';
-
-// The sheet is glass tinted with the sheet white (see BottomSheet).
-const SHEET_GLASS = 0.82;
+import { GlassButton } from './Glass';
 
 const SUGGESTIONS = [
   'Why was my focus low this week?',
@@ -40,6 +38,8 @@ type Props = {
 };
 
 export default function FocusCoachSheet({ visible, onClose, token }: Props) {
+  const c = useUI();
+  const frame = useSheetFrame();
   const [convoId, setConvoId] = useState<string | null>(null);
   const [thread,  setThread]  = useState<ThreadItem[]>([]);
   const [draft,   setDraft]   = useState('');
@@ -160,25 +160,12 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.wrap}>
-        <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
+        <Animated.View style={[styles.scrim, { backgroundColor: c.scrim, opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <Animated.View style={[styles.dragWrap, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
-        <KeyboardAvoidingView style={[styles.sheet, glassAvailable() && styles.sheetGlass]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <GlassFill color={C.surface} alpha={SHEET_GLASS} radius={styles.sheetRadius} />
-          <View {...drag.handleHandlers}>
-          <View style={styles.grabber} />
-          <View style={styles.header}>
-            <View style={styles.headerIcon}>
-              <Ionicons name="sparkles" size={17} color={ui.color.accent} />
-            </View>
-            <View style={styles.headerText}>
-              <Text style={styles.headerTitle}>Focus Coach</Text>
-              <Text style={styles.headerSub}>Answers use your focus data only</Text>
-            </View>
-            <GlassButton style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close coach">
-              <Ionicons name="close" size={18} color={ui.color.ink} />
-            </GlassButton>
-          </View>
-          </View>
+        <KeyboardAvoidingView style={[frame, styles.sheet]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <SheetHead title="Focus Coach" onClose={onClose} closeLabel="Close coach" handle={drag.handleHandlers}>
+            <Txt t="small13" tone="muted" style={{ marginTop: -4 }}>Answers use your focus data only</Txt>
+          </SheetHead>
 
           <Animated.ScrollView
             ref={scrollRef}
@@ -247,29 +234,9 @@ const C = ui.color;
 
 const styles = StyleSheet.create({
   wrap:  { flex: 1, justifyContent: 'flex-end' },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: C.scrim },
+  scrim: { ...StyleSheet.absoluteFillObject },
   dragWrap: { flex: 1 },
-  sheet: {
-    flex: 1, marginTop: Platform.OS === 'ios' ? 96 : 64, backgroundColor: C.surface,
-    borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet,
-  },
-  sheetGlass:  { backgroundColor: 'transparent' },   // iOS 26: the GlassFill draws the surface
-  sheetRadius: { borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet },
-  grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: C.border, alignSelf: 'center', marginTop: ui.space.lg },
-
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
-    paddingTop: ui.space.lg, paddingHorizontal: ui.space.l5, paddingBottom: ui.space.xl,
-    borderBottomWidth: 1, borderBottomColor: C.track,
-  },
-  headerIcon:  { width: 40, height: 40, borderRadius: ui.radius.md, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
-  headerText:  { flex: 1 },
-  headerTitle: { fontSize: 16, fontWeight: '700', color: C.ink },
-  headerSub:   { ...ui.type.caption, color: C.textMuted },
-  closeBtn: {
-    width: 40, height: 40, borderRadius: 20, backgroundColor: C.ground,
-    alignItems: 'center', justifyContent: 'center',
-  },
+  sheet: { flex: 1, marginTop: Platform.OS === 'ios' ? 96 : 64 },
 
   thread:     { flex: 1 },
   threadBody: { paddingVertical: ui.space.l3, paddingHorizontal: ui.space.l5, gap: ui.space.lg },

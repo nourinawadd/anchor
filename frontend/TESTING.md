@@ -49,7 +49,7 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Tap the ring: the Time sheet opens with the wheels on the current duration, every time it's opened.
 - [ ] Drag a wheel down slowly and fast: the sheet doesn't move or close. Dragging the title down still closes it.
 - [ ] Done saves the time and is disabled at 0 min. Closing the sheet another way keeps the old time.
-- [ ] Other sheets (Settings, Planner, Subjects) still scroll and close with a swipe down.
+- [ ] Other sheets (Settings, Planner, Study) still scroll and close with a swipe down.
 - [ ] Session defaults with Pomodoro on: New Session opens on Pomodoro, except when a length is pre-filled.
 
 **Session**
@@ -95,7 +95,7 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 
 ## 8. Cross-cutting
 - [ ] No console/red-box errors during any flow.
-- [ ] Screen transitions (fade animations) and the drawer overlay behave on all listed screens.
+- [ ] Screen transitions (slides) and the bottom bar behave on all listed screens.
 - [ ] Backgrounding the app mid-session and returning keeps the timer state sane.
 
 ## 9. Custom Breaks (Countdown only)
@@ -381,7 +381,7 @@ session counts, and there are no freezes.
 - [ ] A new account in the Americas: the first evening session counts for that local day (not the next UTC day).
 
 **Milestones and Profile**
-- [ ] Drawer → tap the name: the Profile opens (avatar, name, email, member since). Change password, sign out and delete account are only in Settings.
+- [ ] Profile tab: the Profile opens (avatar, name, email, member since). Change password, sign out and delete account are only in Settings.
 - [ ] Sessions and Total focus count completed sessions only; they match `GET /api/user/stats`, including accounts with more than 100 sessions.
 - [ ] Best streak and the streak card match `GET /api/streak` (`longest`, `current`, `freezes`).
 - [ ] An account with old history: the first Profile visit shows past milestones as earned, and no session summary announces them.

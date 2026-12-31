@@ -116,7 +116,7 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
     switch (a.type) {
       case 'OPEN_PLAN':  nav.navigate('Planner'); return;
       case 'START_PLAN': nav.navigate('PlanInput'); return;
-      case 'OPEN_STUDY': nav.navigate('Subjects'); return;
+      case 'OPEN_STUDY': nav.navigate('Study'); return;
     }
     setActing(key);
     try {
@@ -125,7 +125,7 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
         nav.navigate('PlanPreview');
       } else if (a.type === 'OPEN_COURSE') {
         const cat = await categoryOf(a.courseId);
-        if (cat) nav.navigate('Course', { courseId: cat }); else nav.navigate('Subjects');
+        if (cat) nav.navigate('Course', { courseId: cat }); else nav.navigate('Study');
       } else if (a.type === 'START_QUIZ') {
         const { set } = await createSet(a.courseId, { kind: 'quiz', ...(a.topic ? { topic: a.topic } : {}) }, nav.token);
         const cat = await categoryOf(a.courseId);
@@ -170,7 +170,7 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
     hLight();
     const cat = studyCourseId ? await categoryOf(studyCourseId).catch(() => null) : null;
     if (cat) { setCourseTab(cat, 'materials'); nav.navigate('Course', { courseId: cat }); }
-    else nav.navigate('Subjects');
+    else nav.navigate('Study');
   };
 
   const renderPart = (p: AssistantPart, i: number) => {

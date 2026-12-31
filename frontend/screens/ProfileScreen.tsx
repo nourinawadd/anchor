@@ -1,7 +1,7 @@
 // frontend/screens/ProfileScreen.tsx
 // The Profile (docs/gamification.md, "Build decisions → Profile"): who the
 // user is, their lifetime stats, the Focus Streak and every milestone. Opened
-// from the name at the top of the drawer. Account actions (change password,
+// from the Profile tab. Account actions (change password,
 // sign out, delete account) stay in Settings, so nothing appears twice.
 //
 // Every number comes from the server (GET /user/stats, GET /milestones): the
@@ -22,6 +22,7 @@ import RecallStatsCard from '../components/recall/RecallStatsCard';
 import { getRecallStats, peekRecallStats } from '../api/recall';
 import { cachedFetch, peekCached } from '../api/client';
 import { ui } from '../constants/theme';
+import { Card as InkCard, Icon, Row, RoundButton, TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { whenFlushed } from '../utils/pendingEnds';
 import { isFocusStreak, streakText } from '../utils/streak';
@@ -98,13 +99,14 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={s.root}>
       <ScrollView
-        contentContainerStyle={[s.container, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[s.container, { paddingHorizontal: ui.space.l3 + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.inkStrong} />}
       >
         <View style={s.header}>
-          <HeaderLeft nav={nav} style={s.headerBtn} size={24} />
-          <Text style={s.title}>Profile</Text>
+          {nav.canGoBack && <HeaderLeft nav={nav} style={s.headerBtn} size={24} />}
+          <Text style={[s.title, { flex: 1 }]}>Profile</Text>
+          <RoundButton icon="gear" label="Settings" onPress={() => nav.navigate('Settings')} />
         </View>
 
         {/* ── Who ─────────────────────────────────────────────────────────── */}
@@ -116,6 +118,11 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
           {user.email ? <Text style={s.email} numberOfLines={1}>{user.email}</Text> : null}
           {memberSince && <Text style={s.memberSince}>Member since {memberSince}</Text>}
         </View>
+
+        <InkCard>
+          <Row first icon="chart" title="Analytics" end={<Icon name="next" size={16} />} onPress={() => nav.navigate('Analytics')} />
+          <Row icon="bulb" title="AI Insights" end={<Icon name="next" size={16} />} onPress={() => nav.navigate('AIInsights')} />
+        </InkCard>
 
         {/* ── Loading / error (nothing to show yet) ───────────────────────── */}
         {!hasData && loading && (
@@ -248,7 +255,7 @@ function MilestoneRow({ m }: { m: Milestone }) {
 
 const s = StyleSheet.create({
   root:      { flex: 1, backgroundColor: 'transparent' },
-  container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 120, gap: ui.space.l3 },
+  container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, gap: ui.space.l3 },
   header:    { flexDirection: 'row', alignItems: 'center', gap: ui.space.xs },
   headerBtn: { width: 40, height: 40, justifyContent: 'center' },
   title:     { fontSize: 26, fontWeight: '700', color: C.ink },

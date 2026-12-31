@@ -18,6 +18,7 @@ import GoogleBadge from '../components/GoogleBadge';
 import { getEvents, type CalendarEvent } from '../utils/calendar';
 import { WeekdayHeader, DayRow, MonthGrid, CalendarLegend, type DayMarks } from '../components/CalendarGrid';
 import { ui, courseColor } from '../constants/theme';
+import { TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr, normalizeBreakFields, type SessionRecord } from '../store/sessions';
 import { modeLabel, strikeMessage } from '../utils/focusMode';
@@ -615,7 +616,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       >
       <Animated.View style={[styles.swipeArea, { transform: [{ translateX: slideX }] }]}>
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => setOpenRow(null)}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setEventsTick(t => t + 1); }} tintColor={ui.color.inkStrong} />}
@@ -663,8 +664,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       </Animated.View>
 
       {undoFor && (
-        // Above the floating session pill when a session is running.
-        <Glass style={[styles.toast, { bottom: (Platform.OS === 'ios' ? 34 : 20) + (nav.hasLiveSession ? 64 : 0) }]}>
+        // Above the bottom bar, and the session pill when a session is running.
+        <Glass style={[styles.toast, { bottom: 122 + (nav.hasLiveSession ? 60 : 0) }]}>
           <Text style={styles.toastText}>
             {undoFor.length === 1 ? 'Session deleted' : `${undoFor.length} sessions deleted`}
           </Text>
@@ -718,7 +719,7 @@ const styles = StyleSheet.create({
   segText:   { fontSize: 14, fontWeight: '600', color: C.textMuted },
   segTextOn: { color: C.ink },
 
-  body: { paddingTop: ui.space.xl, paddingBottom: 40, gap: ui.space.lg },
+  body: { paddingTop: ui.space.xl, gap: ui.space.lg },
 
   // One white card: radius 16, padding 12 vertical / 10 horizontal.
   calCard:  { borderRadius: ui.radius.xl, paddingVertical: ui.space.xl, paddingHorizontal: ui.space.lg },

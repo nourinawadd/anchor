@@ -7,6 +7,7 @@ import Card from '../components/Card';
 import StrikeLockCard from '../components/StrikeLockCard';
 import SectionLabel from '../components/SectionLabel';
 import { colors, spacing, fontSize, radii, ui, courseColor } from '../constants/theme';
+import { TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { computeDailyProgress, toDateStr, fmtHHMM } from '../store/sessions';
 import { unitWord, freezeNote, lastFreezeUseDate } from '../utils/streak';
@@ -169,12 +170,12 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
 
   return (
     <View style={styles.root}>
-      <ScrollView style={styles.screen} contentContainerStyle={[styles.container, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.screen} contentContainerStyle={[styles.container, { paddingHorizontal: spacing.xl + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]} showsVerticalScrollIndicator={false}>
 
       {/* ── Header ────────────────────────────────────────────────────────── */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <HeaderLeft nav={nav} style={styles.menuBtn} size={26} color={colors.ink} />
+          {nav.canGoBack && <HeaderLeft nav={nav} style={styles.menuBtn} size={26} color={colors.ink} />}
           <View>
             <Text style={styles.focusDay}>{focusDay}</Text>
             <Text style={styles.dashTitle}>Dashboard</Text>
@@ -283,7 +284,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: 'transparent' },
   screen:     { flex: 1, backgroundColor: 'transparent' },
-  container:  { padding: spacing.xl, paddingTop: Platform.OS === 'ios' ? 78 : 58, paddingBottom: 52 },
+  container:  { padding: spacing.xl, paddingTop: Platform.OS === 'ios' ? 78 : 58 },
 
   header:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: spacing.xl },
   headerLeft: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },

@@ -1,30 +1,30 @@
 // The left header button: ‹ back when there's a screen to go back to in the
-// navigation history, ☰ (opens the drawer) otherwise.
+// navigation history, otherwise an empty space of the same size, so the rest of
+// the header stays in its place.
 import React from 'react';
-import { TouchableOpacity, type StyleProp, type ViewStyle } from 'react-native';
+import { TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { NavProps } from '../App';
 import { ui } from '../constants/theme';
 
 type Props = {
-  nav: Pick<NavProps, 'canGoBack' | 'goBack' | 'openDrawer'>;
+  nav: Pick<NavProps, 'canGoBack' | 'goBack'>;
   style?: StyleProp<ViewStyle>;
-  /** Icon size; the chevron is drawn 2 px smaller so both look the same weight. */
   size?: number;
   color?: string;
 };
 
 export default function HeaderLeft({ nav, style, size = 22, color = ui.color.ink }: Props) {
-  const back = nav.canGoBack;
+  if (!nav.canGoBack) return <View style={style} />;
   return (
     <TouchableOpacity
       style={style}
-      onPress={back ? nav.goBack : nav.openDrawer}
+      onPress={nav.goBack}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={back ? 'Back' : 'Open menu'}
+      accessibilityLabel="Back"
     >
-      <Ionicons name={back ? 'chevron-back' : 'menu'} size={back ? size - 2 : size} color={color} />
+      <Ionicons name="chevron-back" size={size - 2} color={color} />
     </TouchableOpacity>
   );
 }

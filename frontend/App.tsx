@@ -12,8 +12,8 @@ import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { hLight } from './utils/haptics';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { hLight, hMedium, hSelection } from './utils/haptics';
 import SignUpScreen from './screens/SignUpScreen';
 import LoginScreen from './screens/LoginScreen';
 import VerifyEmailScreen from './screens/VerifyEmailScreen';
@@ -46,10 +46,11 @@ import PlanPreviewScreen from './screens/PlanPreviewScreen';
 import StudyHoursScreen from './screens/StudyHoursScreen';
 import PresenceTestScreen from './screens/PresenceTestScreen';
 import { initPresenceRecorder } from './utils/presenceRecorder';
-import ComingSoonScreen from './screens/ComingSoonScreen';
 import NFCSetupScreen from './screens/NFCSetupScreen';
-import Drawer from './components/Drawer';
-import { Backdrop, MotionProvider, ThemeProvider, useUI } from './ui';
+import {
+  Backdrop, MotionProvider, SplashScene, TabBar, ThemeProvider, WaveCurtain, useUI,
+  type TabId, type WaveCurtainHandle,
+} from './ui';
 import Gallery from './ui/Gallery';
 import { apiFetch, loadTokens, logout as clearAuth, setOnAuthExpired, clearApiCache } from './api/client';
 import { registerForPush, unregisterPush, cancelLegacyDailyNudge, cancelSessionAlert } from './notifications';
@@ -72,7 +73,8 @@ import { endActivity as endLiveActivity } from 'anchor-live-activity';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
-// The launch screen stays up until the fonts and the saved sign-in are loaded.
+// The launch screen stays up until the opening scene is drawn (or, without the
+// scene, until the fonts and the saved sign-in are loaded).
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export type ScreenName =
@@ -81,14 +83,14 @@ export type ScreenName =
   | 'Dashboard' | 'Profile' | 'Settings' | 'ChangePassword' | 'NotificationSettings'
   | 'CreateSession' | 'NFCScan' | 'ActiveSession' | 'SessionComplete'
   | 'History' | 'Analytics' | 'AIInsights' | 'NFCSetup'
-  | 'Subjects' | 'Course' | 'CourseChat' | 'Quiz' | 'Memory' | 'Assistant'
+  | 'Study' | 'Milestones' | 'Course' | 'CourseChat' | 'Quiz' | 'Memory' | 'Assistant'
   | 'Planner' | 'PlanInput' | 'PlanReview' | 'PlanPreview' | 'StudyHours'
   | 'PresenceTest' | 'UiParts';   // development builds only (Settings → Developer)
 
 export type NavParams = Record<string, string>;
 type NavEntry = { screen: ScreenName; params: NavParams };
 export type NavProps = {
-  /** Pushes (resets from the drawer or auth screens; replaces the same screen). */
+  /** Pushes (resets from or to the auth screens; replaces the same screen). */
   navigate:         (screen: ScreenName, params?: NavParams) => void;
   /** Replaces the top history entry. */
   replace:          (screen: ScreenName, params?: NavParams) => void;
@@ -101,7 +103,8 @@ export type NavProps = {
   /** There's a screen below this one in the history. */
   canGoBack:        boolean;
   params:           NavParams;
-  openDrawer:       () => void;
+  /** Runs the big wave; `covered` changes the screen while nothing of it can be seen. */
+  waveTo:           (covered: () => void | Promise<void>) => Promise<void>;
   sessions:         SessionRecord[];
   addSession:       (s: SessionRecord) => void;
   deleteSession:    (id: string) => void;
@@ -144,8 +147,19 @@ const ORPHAN_SUMMARY_KEY = '@anchor:orphanSummaryShown';
 
 export type { SessionRecord, UserProfile, UserTag };
 
-const COMING_SOON: ScreenName[] = [];
-const NO_DRAWER:   ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'ForgotPassword', 'ChangePassword', 'OnboardingScreenTime', 'OnboardingCalendar', 'NFCScan', 'ActiveSession', 'SessionComplete'];
+// The screens with the bottom bar, and the tab that is on there. Not here = no bar.
+const TAB_OF: Partial<Record<ScreenName, TabId>> = {
+  Dashboard: 'home',
+  History: 'calendar',
+  Study: 'study', Planner: 'study',
+  Profile: 'profile', Milestones: 'profile', Analytics: 'profile', AIInsights: 'profile', Settings: 'profile',
+};
+// The first screen of each tab.
+const TAB_SCREEN: Record<Exclude<TabId, 'start'>, ScreenName> = {
+  home: 'Dashboard', calendar: 'History', study: 'Study', profile: 'Profile',
+};
+// The assistant button sits at the right of these.
+const ASSISTANT_BUTTON: ScreenName[] = ['Study', 'AIInsights'];
 const DARK_STATUS: ScreenName[] = ['Onboarding', 'ActiveSession'];
 // Entering or leaving these resets the history.
 const AUTH: ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'ForgotPassword', 'OnboardingScreenTime', 'OnboardingCalendar'];
@@ -153,6 +167,7 @@ const AUTH: ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'For
 const SESSION_SETUP: ScreenName[] = ['CreateSession', 'NFCScan', 'SessionComplete', 'ActiveSession'];
 const MAX_STACK = 20;
 const SLIDE_MS = 220;
+const BAR_AWAY = 120;   // how far the bottom bar moves down, plus the bottom inset
 
 // TEMP — set to true to always open on the intro onboarding while developing.
 // Resets the "seen" flag and ignores the saved session. Flip back to false
@@ -173,6 +188,7 @@ export default function App() {
 
 function Root() {
   const c = useUI();
+  const insets = useSafeAreaInsets();
   const [fontsLoaded, fontError] = useFonts({
     'Rubik-Light':   require('./assets/fonts/Rubik-Light.ttf'),
     'Rubik-Regular': require('./assets/fonts/Rubik-Regular.ttf'),
@@ -180,7 +196,6 @@ function Root() {
   });
   const [current,    setCurrent]    = useState<ScreenName>('SignUp');
   const [params,     setParams]     = useState<NavParams>({});
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [sessions,   setSessions]   = useState<SessionRecord[]>([]);
   const [user,       setUser]       = useState<UserProfile>(DEFAULT_USER);
   const [userTags,   setUserTags]   = useState<UserTag[]>([]);
@@ -200,8 +215,36 @@ function Root() {
   const paramsRef      = useRef<NavParams>({});
   const currentRef     = useRef(current);
   useEffect(() => { currentRef.current = current; }, [current]);
-  const drawerOpenRef  = useRef(drawerOpen);
-  useEffect(() => { drawerOpenRef.current = drawerOpen; }, [drawerOpen]);
+
+  // ── Opening scene ──
+  // Plays over everything on a cold start. Not when a notification tap or the
+  // open-session link started the app.
+  const [scene, setScene] = useState<'wait' | 'play' | 'done'>('wait');
+  const sceneOpacity = useRef(new Animated.Value(1)).current;
+  const sceneEnding  = useRef(false);
+  useEffect(() => {
+    Linking.getInitialURL().catch(() => null).then(url => {
+      let tapped = false;
+      try { tapped = !!Notifications.getLastNotificationResponse(); } catch { /* not available */ }
+      setScene(tapped || sceneEnding.current || isOpenSessionUrl(url) ? 'done' : 'play');
+    });
+  }, []);
+  const finishScene = useCallback(() => {
+    if (sceneEnding.current) return;
+    sceneEnding.current = true;
+    Animated.timing(sceneOpacity, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => setScene('done'));
+  }, [sceneOpacity]);
+  // A session that is still running, or one that just ended, comes first.
+  useEffect(() => {
+    if (scene === 'play' && (current === 'ActiveSession' || current === 'SessionComplete')) finishScene();
+  }, [scene, current, finishScene]);
+
+  // ── The wave at the end of a session ──
+  const waveRef = useRef<WaveCurtainHandle>(null);
+  const waveTo  = useCallback(async (covered: () => void | Promise<void>) => {
+    if (waveRef.current) await waveRef.current.run(covered);
+    else await covered();
+  }, []);
 
   // Token persistence lives in api/client (it owns the access+refresh pair and
   // the rotation logic). App only mirrors the access token into state to gate
@@ -258,6 +301,12 @@ function Root() {
   // own params snapshot, so going back restores exactly what that screen had
   // (a later screen's params never leak back into it).
   const slideX   = useRef(new Animated.Value(0)).current;   // screen layer offset, for push/back slides
+  // The bottom bar's offset: 0 = in place, barAway = out of view below the edge.
+  const barAway    = BAR_AWAY + insets.bottom;
+  const barAwayRef = useRef(barAway);
+  barAwayRef.current = barAway;
+  const barY     = useRef(new Animated.Value(barAway)).current;
+  const [barTab, setBarTab] = useState<TabId>('home');   // kept while the bar slides away
   const stackRef = useRef<NavEntry[]>([{ screen: 'SignUp', params: {} }]);
   const [canGoBack, setCanGoBack] = useState(false);
   const navSeq   = useRef(0);
@@ -271,8 +320,9 @@ function Root() {
     // Same for breakPlan: a plan from an earlier session must never carry
     // into a new session that has no breaks. It's cleared when setting up a
     // session and when entering it (CreateSession / NFCScan pass it again).
-    const prev = paramsRef.current;
-    let base = prev;
+    // `from` (who opened the screen) is only ever about the screen it was passed to.
+    const { from: _openedBy, ...prev } = paramsRef.current;
+    let base: NavParams = prev;
     // Same for planBlockId / riskPredictionId (they'd link a later session to
     // the wrong block or prediction), for nfcTag (only a session started by a
     // scan has one: NFCScan passes it again), and for Create Session's
@@ -321,17 +371,23 @@ function Root() {
     setParams(top.params);
     setCurrent(top.screen);
     setCanGoBack(s.length > 1);
-    setDrawerOpen(false);
   }, []);
 
   // 'push' slides the new screen in from the right, 'back' slides the current
-  // one out to the right; 'swap' (drawer, resets, replace) is instant.
+  // one out to the right; 'swap' (tabs, resets, replace) is instant.
+  // The bottom bar comes or goes together with the slide.
   // Transforms only — animating opacity over a Card breaks its blur.
   const transition = useCallback((stack: NavEntry[], kind: 'push' | 'back' | 'swap') => {
     const seq = ++navSeq.current;
     slideX.stopAnimation();
     stackRef.current = stack;   // right away, so a second back pops the next entry
     const width = Dimensions.get('window').width;
+    const tab   = TAB_OF[stack[stack.length - 1].screen];
+    const barTo = tab ? 0 : barAwayRef.current;
+    if (tab) setBarTab(tab);
+    barY.stopAnimation();
+    if (kind === 'swap') barY.setValue(barTo);
+    else Animated.timing(barY, { toValue: barTo, duration: SLIDE_MS, useNativeDriver: true }).start();
     if (kind === 'back') {
       Animated.timing(slideX, { toValue: width, duration: SLIDE_MS, useNativeDriver: true }).start(() => {
         if (seq !== navSeq.current) return;   // superseded by a newer navigation
@@ -346,18 +402,17 @@ function Root() {
       slideX.setValue(0);
       show(stack);
     }
-  }, [slideX, show]);
+  }, [slideX, barY, show]);
 
   /**
-   * Opening from the Drawer ({ from: 'drawer' }) and entering or leaving the
-   * auth / onboarding screens reset the history; navigating to the screen
-   * already on top replaces it; anything else pushes.
+   * Entering or leaving the auth / onboarding screens resets the history;
+   * navigating to the screen already on top replaces it; anything else pushes.
    */
   const navigate = useCallback((screen: ScreenName, p?: NavParams) => {
     const stack = stackRef.current;
     const from  = currentRef.current;
     const entry = { screen, params: paramsFor(screen, p) };
-    if (p?.from === 'drawer' || AUTH.includes(screen) || AUTH.includes(from)) {
+    if (AUTH.includes(screen) || AUTH.includes(from)) {
       transition([entry], 'swap');
     } else if (screen === from) {
       transition([...stack.slice(0, -1), entry], 'swap');
@@ -400,8 +455,19 @@ function Root() {
     transition([...stack.slice(0, i), { screen, params: p ? { ...target.params, ...p } : target.params }], 'back');
   }, [navigate, transition]);
 
-  // Swipe from the left edge: back when there's history, otherwise opens the
-  // drawer. The thin strip on the left claims the gesture only once it's a
+  // The bottom bar. A tab opens its first screen; on that screen already, its
+  // tap does nothing. Start is pushed, so back returns to the tab it came from.
+  const onTab = useCallback((id: TabId) => {
+    const from = currentRef.current;
+    if (!TAB_OF[from]) return;   // the bar is on its way out
+    if (id === 'start') { hMedium(); navigate('CreateSession'); return; }
+    if (from === TAB_SCREEN[id]) return;
+    hSelection();
+    reset(TAB_SCREEN[id]);
+  }, [navigate, reset]);
+
+  // Swipe from the left edge: back when there's history, otherwise nothing.
+  // The thin strip on the left claims the gesture only once it's a
   // clear rightward drag (so vertical scrolls and taps pass straight through
   // to the screen underneath).
   const edgeSwipe = useRef(
@@ -410,24 +476,20 @@ function Root() {
       onMoveShouldSetPanResponder: (_e, g) =>
         g.dx > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
       onPanResponderRelease: (_e, g) => {
-        if (g.dx > 45 && g.vx >= 0) {
+        if (g.dx > 45 && g.vx >= 0 && stackRef.current.length > 1) {
           hLight();
-          if (stackRef.current.length > 1) goBack();
-          else setDrawerOpen(true);
+          goBack();
         }
       },
       onPanResponderTerminationRequest: () => true,
     }),
   ).current;
 
-  // Android hardware back: closes the drawer if it's open, then the same as
-  // the edge swipe. On a screen with neither (sign-in, onboarding) the system
-  // handles it.
+  // Android hardware back: the same as the edge swipe. With nothing to go back
+  // to, the system handles it.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (drawerOpenRef.current) { setDrawerOpen(false); return true; }
       if (stackRef.current.length > 1) { goBack(); return true; }
-      if (!NO_DRAWER.includes(currentRef.current)) { setDrawerOpen(true); return true; }
       return false;
     });
     return () => sub.remove();
@@ -449,7 +511,6 @@ function Root() {
     liveSessionRef.current = null;
     setLiveSession(null);
     setLiveInfo(null);
-    setDrawerOpen(false);
     clearApiCache();
     reset('Login');
   }, [reset]);
@@ -489,6 +550,7 @@ function Root() {
       (Notifications as any).addNotificationResponseListener;
 
     const sub = addNotificationResponseListener?.(() => {
+      finishScene();
       if (liveSessionRef.current) {
         if (currentRef.current !== 'ActiveSession') navigate('ActiveSession');
         return;
@@ -496,7 +558,7 @@ function Root() {
       reset('Dashboard');
     });
     return () => sub?.remove?.();
-  }, [navigate, reset]);
+  }, [navigate, reset, finishScene]);
 
   // ── Focus Streak ──
   // The server decides it (docs/gamification.md); the app never counts it.
@@ -915,7 +977,7 @@ function Root() {
     backTo,
     canGoBack,
     params,
-    openDrawer:       () => setDrawerOpen(true),
+    waveTo,
     sessions,
     addSession,
     deleteSession,
@@ -938,19 +1000,24 @@ function Root() {
   };
 
   // If the fonts fail to load, the app goes on with the system font.
-  const ready = hydrated && (fontsLoaded || !!fontError);
-  useEffect(() => { if (ready) SplashScreen.hideAsync().catch(() => {}); }, [ready]);
-  if (!ready) return null;
+  const fontsReady = fontsLoaded || !!fontError;
+  // With the scene, its first layout takes the launch screen away (below).
+  const plain = hydrated && fontsReady && scene === 'done';
+  useEffect(() => { if (plain) SplashScreen.hideAsync().catch(() => {}); }, [plain]);
+  if (!fontsReady || scene === 'wait') return null;
+
+  const barOn = !!TAB_OF[current];
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg.top }}>
-      <StatusBar style={c.night || DARK_STATUS.includes(current) ? 'light' : 'dark'} />
+      <StatusBar style={c.night || (scene === 'done' && DARK_STATUS.includes(current)) ? 'light' : 'dark'} />
 
       {/* Shared background behind every screen, in day or night colours.
           Screens with a backdrop of their own (sign-in, onboarding, the running
           session) cover it. */}
       <Backdrop />
 
+      {hydrated && <>
       <Animated.View style={{ flex: 1, transform: [{ translateX: slideX }] }}>
         {current === 'Onboarding'      && <OnboardingScreen nav={nav} />}
         {current === 'SignUp'          && <SignUpScreen nav={nav} />}
@@ -962,6 +1029,7 @@ function Root() {
         {current === 'OnboardingCalendar'      && <OnboardingCalendarScreen nav={nav} />}
         {current === 'Dashboard'       && <DashboardScreen nav={nav} />}
         {current === 'Profile'         && <ProfileScreen nav={nav} />}
+        {current === 'Milestones'      && <ProfileScreen nav={nav} />}
         {current === 'Settings'        && <SettingsScreen nav={nav} />}
         {current === 'NotificationSettings' && <NotificationSettingsScreen nav={nav} />}
         {current === 'CreateSession'   && <CreateSessionScreen nav={nav} />}
@@ -980,7 +1048,7 @@ function Root() {
         {current === 'History'         && <HistoryScreen nav={nav} />}
         {current === 'Analytics'       && <AnalyticsScreen nav={nav} />}
         {current === 'AIInsights'      && <AIInsightsScreen nav={nav} />}
-        {current === 'Subjects'        && <SubjectsScreen nav={nav} />}
+        {current === 'Study'           && <SubjectsScreen nav={nav} />}
         {current === 'Course'          && <CourseScreen nav={nav} />}
         {current === 'CourseChat'      && <CourseChatScreen nav={nav} />}
         {current === 'Quiz'            && <QuizScreen nav={nav} />}
@@ -994,28 +1062,45 @@ function Root() {
         {__DEV__ && current === 'PresenceTest' && <PresenceTestScreen nav={nav} />}
         {__DEV__ && current === 'UiParts' && <Gallery onClose={goBack} />}
         {current === 'NFCSetup'        && <NFCSetupScreen nav={nav} />}
-        {COMING_SOON.includes(current) && <ComingSoonScreen nav={nav} screen={current} />}
       </Animated.View>
 
-      {(canGoBack || !NO_DRAWER.includes(current)) && !drawerOpen && (
+      {canGoBack && (
         <View
           {...edgeSwipe.panHandlers}
           style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 24 }}
         />
       )}
 
-      {/* Way back to a session running in the background (under the drawer). */}
+      <Animated.View
+        style={[StyleSheet.absoluteFill, { transform: [{ translateY: barY }] }]}
+        pointerEvents="box-none"
+        accessibilityElementsHidden={!barOn}
+        importantForAccessibility={barOn ? 'auto' : 'no-hide-descendants'}
+      >
+        <TabBar active={barTab} onPress={onTab} bottom={insets.bottom} />
+      </Animated.View>
+
+      {/* Way back to a session running in the background. */}
       {liveSession && current !== 'ActiveSession' && (
-        <SessionPill info={liveInfo} onPress={() => { hLight(); navigate('ActiveSession'); }} />
+        <SessionPill
+          info={liveInfo}
+          aboveBar={barOn}
+          besideAssistant={ASSISTANT_BUTTON.includes(current)}
+          onPress={() => { hLight(); navigate('ActiveSession'); }}
+        />
       )}
 
-      {!NO_DRAWER.includes(current) && (
-        <Drawer
-          isOpen={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
-          currentScreen={current}
-          nav={nav}
-        />
+      <WaveCurtain ref={waveRef} />
+      </>}
+
+      {scene === 'play' && (
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { opacity: sceneOpacity }]}
+          accessibilityViewIsModal
+          onLayout={() => { SplashScreen.hideAsync().catch(() => {}); }}
+        >
+          <SplashScene ready={hydrated} onDone={finishScene} />
+        </Animated.View>
       )}
     </View>
   );

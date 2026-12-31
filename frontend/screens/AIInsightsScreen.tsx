@@ -21,6 +21,7 @@ import FocusCoachSheet from '../components/FocusCoachSheet';
 import { NavProps } from '../App';
 import { apiFetch, cachedFetch, peekCached } from '../api/client';
 import { ui } from '../constants/theme';
+import { TAB_BAR_SPACE } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import { addDays, shortDay } from '../utils/dates';
@@ -87,7 +88,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     setChooserOpen(false);
     if (kind === 'coach') setTimeout(() => setCoachOpen(true), 350);
     else if (kind === 'assistant') nav.navigate('Assistant');
-    else nav.navigate('Subjects');
+    else nav.navigate('Study');
   };
 
   const name    = nav.user.name !== 'User' ? nav.user.name : (nav.params.name ?? 'User');
@@ -213,7 +214,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     <View style={styles.screen}>
       {header}
       <ScrollView
-        contentContainerStyle={[styles.container, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[styles.container, { paddingHorizontal: ui.space.l3 + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={ui.color.inkStrong} />}
       >
@@ -337,10 +338,10 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
         )}
       </ScrollView>
 
-      {/* Assistant chooser (Focus Coach / Subject Assistant). Sits above the
-          session pill when a session is running. */}
+      {/* Assistant chooser (Focus Coach / Subject Assistant). Sits above
+          the bottom bar; the session pill leaves room for it. */}
       <GlassButton
-        style={[styles.fab, nav.hasLiveSession && styles.fabRaised]}
+        style={styles.fab}
         onPress={() => setChooserOpen(true)}
         activeOpacity={0.85}
         accessibilityLabel="Open assistant"
@@ -365,7 +366,7 @@ const C = ui.color;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: 'transparent' },
-  container:   { paddingTop: 0, paddingBottom: 120, gap: ui.space.xl },
+  container:   { paddingTop: 0, gap: ui.space.xl },
   loadingFill: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   loadingText: { ...ui.type.bodySm, marginTop: ui.space.md, color: C.textMuted },
 
@@ -453,12 +454,11 @@ const styles = StyleSheet.create({
 
   // Floating assistant button
   fab: {
-    position: 'absolute', right: ui.space.l5, bottom: ui.space.l7,
+    position: 'absolute', right: ui.space.l5, bottom: 122,
     width: 60, height: 60, borderRadius: 30, backgroundColor: C.inkStrong,
     alignItems: 'center', justifyContent: 'center',
     ...ui.shadow.fab,
   },
-  fabRaised: { bottom: ui.space.l7 + 76 },
   fabBadge: {
     position: 'absolute', top: 6, right: 6, width: 14, height: 14, borderRadius: 7,
     backgroundColor: C.accent, borderWidth: 2, borderColor: C.inkStrong,

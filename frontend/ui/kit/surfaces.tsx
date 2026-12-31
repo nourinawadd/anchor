@@ -149,16 +149,34 @@ export function SubHeader({ title, small, right, onBack, icon = 'back', label = 
   );
 }
 
-/** The inside of a bottom sheet: frame, handle, title, close. The sliding, dragging and keyboard stay in components/BottomSheet.tsx. */
-export function SheetSurface({ title, onClose, bottom, handle, children }: { title?: string; onClose: () => void; bottom: number; handle?: object; children: React.ReactNode }) {
+/** The frame of a bottom sheet: colours, outline, top corners. At most 640 wide, centred. */
+export function useSheetFrame(): ViewStyle {
+  const c = useUI();
+  const wide = useWindowDimensions().width > 640;
+  return { ...s.sheet, borderColor: c.line, backgroundColor: c.sheet, ...(wide && { width: 640, marginHorizontal: 0, alignSelf: 'center' }) };
+}
+
+/** The top of a sheet: handle, title, close. `handle` takes the drag handlers; `children` go under the title. */
+export function SheetHead({ title, onClose, closeLabel = 'Close', handle, children }: { title?: string; onClose: () => void; closeLabel?: string; handle?: object; children?: React.ReactNode }) {
   const c = useUI();
   return (
-    <View style={[s.sheet, { borderColor: c.line, backgroundColor: c.sheet, paddingBottom: Math.max(34, bottom + 12) }]}>
-      <View {...handle}>
-        <View style={[s.handle, { backgroundColor: c.hair }]} />
-        <View style={s.sheetHead}><Txt t="sheet22" accessibilityRole="header" style={{ flex: 1 }}>{title}</Txt><SmallRound icon="x" label="Close" onPress={onClose} /></View>
-      </View>
-      <View style={{ gap: 16, paddingTop: 8 }}>{children}</View>
+    <View style={s.sheetTop} {...handle}>
+      <View style={[s.handle, { backgroundColor: c.hair }]} />
+      <View style={s.sheetHead}><Txt t="sheet22" accessibilityRole="header" style={{ flex: 1 }}>{title}</Txt><SmallRound icon="x" label={closeLabel} onPress={onClose} /></View>
+      {children}
+    </View>
+  );
+}
+
+/** Around the content of a sheet. `bottom` is the safe area's bottom inset. */
+export const sheetBody = (bottom: number): ViewStyle => ({ gap: 16, paddingTop: 8, paddingHorizontal: GUTTER, paddingBottom: Math.max(34, bottom + 12) });
+
+/** A whole bottom sheet that doesn't move. The sliding, dragging and keyboard are in components/BottomSheet.tsx. */
+export function SheetSurface({ title, onClose, bottom, handle, children }: { title?: string; onClose: () => void; bottom: number; handle?: object; children: React.ReactNode }) {
+  return (
+    <View style={useSheetFrame()}>
+      <SheetHead title={title} onClose={onClose} handle={handle} />
+      <View style={sheetBody(bottom)}>{children}</View>
     </View>
   );
 }
@@ -214,7 +232,8 @@ const s = StyleSheet.create({
   stat: { flex: 1, paddingTop: 11, paddingBottom: 10, paddingHorizontal: 6, alignItems: 'center' },
   mine: { alignSelf: 'flex-end', maxWidth: 270, paddingVertical: 10, paddingHorizontal: 14, borderWidth: 1, borderRadius: 18, borderBottomRightRadius: 6 },
   theirs: { alignSelf: 'stretch', marginRight: 24, paddingVertical: 12, paddingHorizontal: 14, borderWidth: 1, borderRadius: 18, borderBottomLeftRadius: 6, gap: 10 },
-  sheet: { marginHorizontal: -1, marginBottom: -1, paddingTop: 10, paddingHorizontal: 20, borderWidth: 1, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  sheet: { marginHorizontal: -1, marginBottom: -1, borderWidth: 1, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
+  sheetTop: { paddingTop: 10, paddingHorizontal: GUTTER },
   handle: { alignSelf: 'center', width: 40, height: 4, marginBottom: 10, borderRadius: 2 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', minHeight: 44, marginRight: -6 },
   dialog: { marginHorizontal: 28, paddingTop: 24, paddingHorizontal: 20, paddingBottom: 20, borderWidth: 1, borderRadius: 26, gap: 14 },
