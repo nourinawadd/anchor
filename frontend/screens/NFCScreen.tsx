@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
@@ -11,11 +11,13 @@ import {
 type Phase = 'scanning' | 'success' | 'error' | 'unregistered';
 
 const START_DELAY_MS = 900;   // "Tag connected!" shows this long before the session starts
+const SMALL_PHONE = 750;      // shorter than this, the smaller tag leaves room for the words
 const FAILED = 'Something went wrong. Hold the tag still at the top of your iPhone and try again.';
 
 export default function NFCScreen({ nav }: { nav: NavProps }) {
   const c = useUI();
   const { top, bottom } = useSafeAreaInsets();
+  const small = useWindowDimensions().height < SMALL_PHONE;
   const [phase,   setPhase]   = useState<Phase>('scanning');
   const [tagId,   setTagId]   = useState('');
   const [tagName, setTagName] = useState('');
@@ -91,10 +93,13 @@ export default function NFCScreen({ nav }: { nav: NavProps }) {
         </Pressable>
       )}
 
-      <View pointerEvents="box-none" style={[styles.body, { top: top + 43, bottom: buttons ? 120 : 0 }]}>
+      {/* iOS covers the lower half with its own NFC sheet while it scans, and for
+          a moment after. So everything starts at the top, not in the middle as
+          on the boards, and stays at the same place in every phase. */}
+      <View pointerEvents="box-none" style={[styles.body, { top: top + 20 }]}>
         {phase === 'scanning' && (
           <>
-            <View style={styles.pulse}><ScanPulse /></View>
+            <View style={styles.pulse}><ScanPulse compact={small} /></View>
             <Txt t="title26" center numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} accessibilityRole="header" style={styles.hold}>
               Hold NFC tag to phone
             </Txt>
@@ -162,14 +167,13 @@ const styles = StyleSheet.create({
   back:    { position: 'absolute', left: 10, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.7 },
   body: {
-    position: 'absolute', left: 0, right: 0, paddingHorizontal: 32, paddingBottom: 24,
-    alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', left: 0, right: 0, paddingHorizontal: 32, alignItems: 'center',
   },
 
-  pulse:      { marginBottom: 56 },
+  pulse:      { marginBottom: 20 },
   hold:       { lineHeight: 31 },
-  holdText:   { marginTop: 12, maxWidth: 310 },
-  status:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 28 },
+  holdText:   { marginTop: 8, maxWidth: 310 },
+  status:     { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
   dot:        { width: 8, height: 8, borderRadius: 4 },
   statusText: { lineHeight: 19 },
 

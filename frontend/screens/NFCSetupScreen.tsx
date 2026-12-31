@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps, UserTag } from '../App';
 import Card from '../components/Card';
 import { apiFetch } from '../api/client';
@@ -20,6 +21,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const [scanPhase, setScanPhase]   = useState<ScanPhase>('idle');
   const [scannedUid, setScannedUid] = useState('');
+  const { top: safeTop } = useSafeAreaInsets();
   const [labelInput, setLabelInput] = useState('');
   const [nfcReady,   setNfcReady]   = useState(false);
 
@@ -241,8 +243,9 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
       </View>
 
       {/* Scan / Name modal (register a new tag) */}
+      {/* At the top: iOS covers the lower half with its own NFC sheet. */}
       <Modal visible={scanPhase !== 'idle'} transparent animationType="fade">
-        <View style={s.modalOverlay}>
+        <View style={[s.modalOverlay, scanPhase === 'scanning' && { justifyContent: 'flex-start', paddingTop: safeTop + 12 }]}>
           <View style={s.modalCard}>
             {scanPhase === 'scanning' && (
               <>
