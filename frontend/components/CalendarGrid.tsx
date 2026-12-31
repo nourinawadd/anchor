@@ -3,8 +3,8 @@
 // week / month rows, and the legend.
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { DayDrop, Txt, useUI } from '../ui';
-import { firstOfMonth, lastOfMonth, addDays, parseDay, longDay, weekStartOf, WEEK_START_DAY } from '../utils/dates';
+import { DayDrop, SmallRound, Txt, useUI } from '../ui';
+import { firstOfMonth, lastOfMonth, addDays, monthLabel, parseDay, longDay, weekStartOf, WEEK_START_DAY } from '../utils/dates';
 
 export type DayMarks = { due?: boolean; plan?: boolean };
 
@@ -127,6 +127,29 @@ export function MonthGrid({ year, month, ...rest }: MonthGridProps) {
   );
 }
 
+export type MonthView = { y: number; m: number };   // m: 0–11
+/** The month a day is in. */
+export const monthOf = (dateStr: string): MonthView => { const d = parseDay(dateStr); return { y: d.getFullYear(), m: d.getMonth() }; };
+
+/** Pick a day, today or later, in a sheet: the month with an arrow on each side, and its grid. */
+export function MonthPicker({ view, onView, today, selected, marks, onPick }: {
+  view: MonthView; onView: (view: MonthView) => void;
+  today: string; selected: string; marks?: (dateStr: string) => DayMarks; onPick: (dateStr: string) => void;
+}) {
+  const first = monthOf(today);   // months before it have nothing to pick
+  const shift = (n: number) => onView(monthOf(firstOfMonth(view.y, view.m + n)));
+  return (
+    <View style={styles.picker}>
+      <View style={styles.pickerNav}>
+        <SmallRound icon="back" label="Previous month" onPress={() => shift(-1)} disabled={view.y === first.y && view.m === first.m} />
+        <Txt t="body15" center style={styles.letter}>{monthLabel(view.y, view.m)}</Txt>
+        <SmallRound icon="next" label="Next month" onPress={() => shift(1)} />
+      </View>
+      <MonthGrid year={view.y} month={view.m} today={today} selected={selected} minDate={today} marks={marks} onPick={onPick} />
+    </View>
+  );
+}
+
 /** What the water and the dots mean, shown under the calendar card. */
 export function CalendarLegend() {
   const c = useUI();
@@ -149,6 +172,9 @@ export function CalendarLegend() {
 }
 
 const styles = StyleSheet.create({
+  picker:    { gap: 4 },
+  pickerNav: { flexDirection: 'row', alignItems: 'center' },
+
   grid:   { gap: 3 },
   row:    { flexDirection: 'row' },
   letter: { flex: 1 },

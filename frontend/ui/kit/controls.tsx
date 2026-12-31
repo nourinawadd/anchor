@@ -18,25 +18,38 @@ const look = (c: Palette, kind: Kind) => ({
 
 type ButtonProps = {
   label: string; onPress: () => void; kind?: Kind; icon?: IconName; busy?: boolean; disabled?: boolean;
+  /** Words next to the spinner while busy: Making your plan… */
+  busyLabel?: string;
   /** 48 for the main button of a screen, 44 for a pair inside a card or the sign-in providers. */
   height?: 48 | 44; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
 };
 /** Full width, 1 pt outline, 3 pt offset shadow. */
-export function Button({ label, onPress, kind = 'primary', icon, busy, disabled, height = 48, accessibilityLabel, style }: ButtonProps) {
+export function Button({ label, onPress, kind = 'primary', icon, busy, busyLabel, disabled, height = 48, accessibilityLabel, style }: ButtonProps) {
   const c = useUI(), l = look(c, kind);
   return (
     <Pressable
-      onPress={onPress} disabled={disabled || busy} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
+      onPress={onPress} disabled={disabled || busy} accessibilityRole="button" accessibilityLabel={(busy && busyLabel) || (accessibilityLabel ?? label)}
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       style={({ pressed }) => [s.button, { height, borderRadius: height === 44 ? radius.field : radius.button, borderColor: c.line, backgroundColor: l.bg, boxShadow: lift(c) }, press(pressed, disabled), style]}
     >
-      {busy ? <ActivityIndicator color={l.fg} /> : <>{icon && <Icon name={icon} size={18} color={l.fg} />}<Txt t="strong15" style={{ color: l.fg }} numberOfLines={1}>{label}</Txt></>}
+      {busy ? <><ActivityIndicator color={l.fg} />{busyLabel && <Txt t="strong15" style={{ color: l.fg }} numberOfLines={1}>{busyLabel}</Txt>}</> : <>{icon && <Icon name={icon} size={18} color={l.fg} />}<Txt t="strong15" style={{ color: l.fg }} numberOfLines={1}>{label}</Txt></>}
+    </Pressable>
+  );
+}
+
+/** 52 pt, dashed outline, no fill: adds one more to a list. Add a course, Add task. */
+export function AddButton({ label, onPress, disabled, corner = radius.card }: { label: string; onPress: () => void; disabled?: boolean; corner?: number }) {
+  const c = useUI();
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} style={({ pressed }) => [s.add, { borderColor: c.line, borderRadius: corner }, press(pressed, disabled)]}>
+      <Icon name="plus" size={18} />
+      <Txt t="strong15" numberOfLines={1}>{label}</Txt>
     </Pressable>
   );
 }
 
 /** The 34 pt pill inside a row: Start, Try again. Reaches 44 pt with hitSlop. */
-export function SmallButton({ label, onPress, kind = 'dark', icon, busy, disabled, accessibilityLabel }: Omit<ButtonProps, 'height' | 'style'>) {
+export function SmallButton({ label, onPress, kind = 'dark', icon, busy, disabled, accessibilityLabel }: Omit<ButtonProps, 'height' | 'style' | 'busyLabel'>) {
   const c = useUI(), l = look(c, kind);
   return (
     <Pressable
@@ -177,6 +190,7 @@ export const Composer = React.forwardRef<TextInput, TextInputProps & { onSend: (
 
 const s = StyleSheet.create({
   button: { borderWidth: 1, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  add: { height: 52, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   small: { height: 34, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   round: { width: 44, height: 44, borderWidth: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   lifted: { width: 48, height: 48, borderRadius: 24 },

@@ -34,7 +34,7 @@ import SessionCompleteScreen from './screens/SessionCompleteScreen';
 import HistoryScreen from './screens/HistoryScreen';
 import AnalyticsScreen from './screens/AnalyticsScreen';
 import AIInsightsScreen from './screens/AIInsightsScreen';
-import SubjectsScreen from './screens/SubjectsScreen';
+import StudyScreen from './screens/StudyScreen';
 import CourseScreen from './screens/CourseScreen';
 import CourseChatScreen from './screens/CourseChatScreen';
 import QuizScreen from './screens/QuizScreen';
@@ -1047,7 +1047,7 @@ function Root() {
         {current === 'History'         && <HistoryScreen nav={nav} />}
         {current === 'Analytics'       && <AnalyticsScreen nav={nav} />}
         {current === 'AIInsights'      && <AIInsightsScreen nav={nav} />}
-        {current === 'Study'           && <SubjectsScreen nav={nav} />}
+        {current === 'Study'           && <StudyScreen nav={nav} />}
         {current === 'Course'          && <CourseScreen nav={nav} />}
         {current === 'CourseChat'      && <CourseChatScreen nav={nav} />}
         {current === 'Quiz'            && <QuizScreen nav={nav} />}

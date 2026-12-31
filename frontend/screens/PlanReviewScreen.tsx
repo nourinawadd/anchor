@@ -1,29 +1,28 @@
 // frontend/screens/PlanReviewScreen.tsx
-// Screen P3 of the "AI Insights + Study" design: step 2 of 3 — check the
-// tasks the AI read (or add them by hand), then "Make my plan":
-// POST /planner/tasks, then POST /planner/preview → the draft (P4).
-// With reviewMode=saved (from P4's "Edit tasks") it edits the user's open
+// Step 2 of 3 of "Plan my study": check the tasks the AI read (or add them by
+// hand), then "Make my plan": POST /planner/tasks, then POST /planner/preview →
+// the draft (PlanPreview).
+// With reviewMode=saved (from PlanPreview's "Edit tasks") it edits the user's open
 // tasks instead: changed ones are PATCHed, removed ones deleted, new ones added.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Platform, Alert,
-  ActivityIndicator, KeyboardAvoidingView,
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
+import BottomBar from '../components/BottomBar';
 import BottomSheet from '../components/BottomSheet';
-import { MonthGrid } from '../components/CalendarGrid';
-import { ui } from '../constants/theme';
+import { MonthPicker, monthOf } from '../components/CalendarGrid';
+import { AddButton, Button, Card, GUTTER, Icon, Note, Pick, SmallRound, SubHeader, Txt, type as text, useUI } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import {
   createTasks, previewPlan, listTasks, updateTask, deleteTask, DEFAULT_TASK_MINUTES,
   type DraftTask, type TaskKind, type NewTask, type StudyTask,
 } from '../api/planner';
-import { addDays, parseDay, monthLabel, shortDayMonth } from '../utils/dates';
+import { addDays, shortDayMonth } from '../utils/dates';
+import { formatMinutes } from '../utils/sessionSetup';
 import { hLight, hSelection } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
 
 const KINDS: { kind: TaskKind; label: string }[] = [
   { kind: 'EXAM', label: 'Exam' }, { kind: 'QUIZ', label: 'Quiz' },
@@ -36,7 +35,7 @@ const STEP_MIN = 15;
 const MIN_MIN  = 15;
 const MAX_MIN  = 6000;
 
-type Card = DraftTask & {
+type TaskCard = DraftTask & {
   key: string;
   source: 'AI' | 'MANUAL';
   timeTouched: boolean;   // hides "Suggested, change if needed" once edited
@@ -46,14 +45,14 @@ type Card = DraftTask & {
 };
 
 /** The fields the server stores, for diffing a saved task. */
-const fieldsOf = (c: Card): NewTask => ({
+const fieldsOf = (c: TaskCard): NewTask => ({
   title: c.title.trim(), categoryId: c.categoryId ?? '', kind: c.kind,
   deadline: c.deadline, deadlineTime: c.deadlineTime, difficulty: c.difficulty,
   estimatedMinutes: c.estimatedMinutes,
 });
 
-const cardFromTask = (t: StudyTask): Card => {
-  const card: Card = {
+const cardFromTask = (t: StudyTask): TaskCard => {
+  const card: TaskCard = {
     key: `s${t.id}`, id: t.id,
     title: t.title, kind: t.kind, deadline: t.deadline, deadlineTime: t.deadlineTime,
     difficulty: t.difficulty, estimatedMinutes: t.estimatedMinutes,
@@ -63,18 +62,18 @@ const cardFromTask = (t: StudyTask): Card => {
   return { ...card, orig: fieldsOf(card) };
 };
 
-const fmtTime = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}m` : ''}` : `${m} min`);
-
 function parseJSON<T>(raw: string | undefined, fallback: T): T {
   try { return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
 }
 
 export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
+  const colors = useUI();
+  const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const categories = nav.user.categories ?? [];
   const today = toDateStr(new Date());
 
-  const blankCard = (): Card => ({
+  const blankCard = (): TaskCard => ({
     key: `c${Date.now()}${Math.random()}`,
     title: '', kind: 'EXAM', deadline: addDays(today, 1), deadlineTime: null,
     difficulty: 2, estimatedMinutes: DEFAULT_TASK_MINUTES.EXAM,
@@ -86,7 +85,7 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
 
   // From P2: the AI's draft tasks (or none for "Add manually"), its questions and notice.
   // In saved mode the cards load from the server below.
-  const [cards, setCards] = useState<Card[]>(() => {
+  const [cards, setCards] = useState<TaskCard[]>(() => {
     if (savedMode) return [];
     const drafts = parseJSON<DraftTask[]>(nav.params.draftTasks, []);
     if (drafts.length === 0) return [blankCard()];
@@ -122,19 +121,19 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
   const [busy,      setBusy]      = useState(false);
   const [savedOnce, setSavedOnce] = useState(false);   // tasks saved; a retry only rebuilds the plan
   const [dateFor,   setDateFor]   = useState<string | null>(null);
-  const [view,      setView]      = useState({ y: 0, m: 0 });
+  const [view,      setView]      = useState(() => monthOf(today));
 
-  const update = (key: string, patch: Partial<Card>) =>
+  const update = (key: string, patch: Partial<TaskCard>) =>
     setCards(cs => cs.map(c => (c.key === key ? { ...c, ...patch, error: undefined } : c)));
 
-  const cycleSubject = (c: Card) => {
+  const cycleSubject = (c: TaskCard) => {
     if (categories.length === 0) return;
     hSelection();
     const i = categories.findIndex(x => x.id === c.categoryId);
     update(c.key, { categoryId: categories[(i + 1) % categories.length].id });
   };
 
-  const cycleKind = (c: Card) => {
+  const cycleKind = (c: TaskCard) => {
     hSelection();
     const i = KINDS.findIndex(k => k.kind === c.kind);
     const next = KINDS[(i + 1) % KINDS.length].kind;
@@ -145,20 +144,19 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
     });
   };
 
-  const stepTime = (c: Card, dir: 1 | -1) => {
+  const stepTime = (c: TaskCard, dir: 1 | -1) => {
     hSelection();
     const next = Math.min(MAX_MIN, Math.max(MIN_MIN, c.estimatedMinutes + dir * STEP_MIN));
     update(c.key, { estimatedMinutes: next, timeTouched: true });
   };
 
-  const openDate = (c: Card) => {
+  const openDate = (c: TaskCard) => {
     hLight();
-    const d = parseDay(c.deadline);
-    setView({ y: d.getFullYear(), m: d.getMonth() });
+    setView(monthOf(c.deadline));
     setDateFor(c.key);
   };
 
-  const removeCard = (c: Card) => {
+  const removeCard = (c: TaskCard) => {
     hLight();
     setCards(cs => cs.filter(x => x.key !== c.key));
     if (c.id) setRemovedIds(ids => [...ids, c.id!]);   // deleted on "Make my plan"
@@ -246,187 +244,160 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
   };
 
   const dateCard = cards.find(c => c.key === dateFor) ?? null;
-  const t = parseDay(today);
-  const atFirstMonth = view.y === t.getFullYear() && view.m === t.getMonth();
 
-  const renderCard = (c: Card) => {
+  const renderCard = (c: TaskCard) => {
     const subject = categories.find(x => x.id === c.categoryId);
     const missing = !subject;
-    const note = c.error
-      ? { text: c.error, danger: true }
-      : missing
-      ? { text: c.courseName ? `The AI read "${c.courseName}" — pick a subject.` : 'Pick a subject.', danger: true }
-      : c.estimateSource === 'default' && !c.timeTouched
-      ? { text: 'Suggested study time, change if needed.', danger: false }
-      : null;
+    const error = c.error
+      ?? (missing ? (c.courseName ? `The AI read “${c.courseName}”. Pick a subject.` : 'Pick a subject.') : null);
     return (
-      <View key={c.key} style={[styles.card, (missing || c.error) && styles.cardError]}>
-        <View style={styles.cardTop}>
-          <TextInput
-            style={styles.titleInput}
-            value={c.title}
-            onChangeText={v => update(c.key, { title: v })}
-            placeholder="Task name, e.g. Physics quiz"
-            placeholderTextColor={ui.color.textMuted}
-            maxLength={100}
-            multiline
-            accessibilityLabel="Task name"
-          />
-          <GlassButton style={styles.removeBtn} onPress={() => removeCard(c)} accessibilityLabel={`Remove ${c.title || 'task'}`}>
-            <Ionicons name="close" size={14} color={ui.color.textMuted} />
-          </GlassButton>
-        </View>
+      <Card key={c.key} style={error ? { borderColor: colors.danger } : undefined}>
+        <View style={styles.task}>
+          <View style={styles.taskTop}>
+            <TextInput
+              style={[text.body16, styles.name, { color: colors.ink }]}
+              value={c.title}
+              onChangeText={v => update(c.key, { title: v })}
+              placeholder="Task name, e.g. Physics quiz"
+              placeholderTextColor={colors.muted}
+              keyboardAppearance={colors.night ? 'dark' : 'light'}
+              selectionColor={colors.primary}
+              maxFontSizeMultiplier={1.3}
+              maxLength={100}
+              multiline
+              accessibilityLabel="Task name"
+            />
+            <SmallRound icon="x" label={`Remove ${c.title || 'task'}`} onPress={() => removeCard(c)} />
+          </View>
 
-        <View style={styles.grid}>
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>SUBJECT</Text>
-            <GlassButton
-              style={[styles.box, missing && styles.boxError]}
+          <View style={styles.pair}>
+            <Value
+              label="Subject"
+              value={subject?.name ?? (categories.length ? 'Pick one' : 'No subjects')}
+              error={missing}
               onPress={() => cycleSubject(c)}
               accessibilityLabel="Change subject"
               accessibilityHint="Tap to go to the next subject"
-            >
-              <Text style={[styles.boxText, missing && styles.boxTextError]} numberOfLines={1}>
-                {subject?.name ?? (categories.length ? 'Pick one' : 'No subjects')}
-              </Text>
-            </GlassButton>
+            />
+            <Value
+              label="Type"
+              value={KINDS.find(k => k.kind === c.kind)!.label}
+              onPress={() => cycleKind(c)}
+              accessibilityLabel="Change type"
+            />
           </View>
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>TYPE</Text>
-            <GlassButton style={styles.box} onPress={() => cycleKind(c)} accessibilityLabel="Change type">
-              <Text style={styles.boxText}>{KINDS.find(k => k.kind === c.kind)!.label}</Text>
-            </GlassButton>
-          </View>
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>DEADLINE</Text>
-            <GlassButton style={styles.box} onPress={() => openDate(c)} accessibilityLabel="Change deadline">
-              <Text style={styles.boxText}>{shortDayMonth(c.deadline)}</Text>
-            </GlassButton>
-          </View>
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>STUDY TIME</Text>
-            <View style={[styles.box, styles.stepBox]}>
-              <GlassButton style={styles.stepBtn} onPress={() => stepTime(c, -1)} disabled={c.estimatedMinutes <= MIN_MIN} accessibilityLabel="Less time">
-                <Text style={styles.stepBtnText}>−</Text>
-              </GlassButton>
-              <Text style={styles.stepValue}>{fmtTime(c.estimatedMinutes)}</Text>
-              <GlassButton style={styles.stepBtn} onPress={() => stepTime(c, 1)} disabled={c.estimatedMinutes >= MAX_MIN} accessibilityLabel="More time">
-                <Text style={styles.stepBtnText}>+</Text>
-              </GlassButton>
+          <View style={styles.pair}>
+            <Value label="Deadline" value={shortDayMonth(c.deadline)} onPress={() => openDate(c)} accessibilityLabel="Change deadline" />
+            <View style={styles.field}>
+              <Txt t="tiny12" tone="muted">Study time</Txt>
+              <View style={[styles.box, styles.time, { borderColor: colors.line, backgroundColor: colors.solid }]}>
+                <TimeStep icon="minus" label="Less time" onPress={() => stepTime(c, -1)} disabled={c.estimatedMinutes <= MIN_MIN} />
+                <Txt t="body14" center numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={styles.timeText}>
+                  {formatMinutes(c.estimatedMinutes)}
+                </Txt>
+                <TimeStep icon="plus" label="More time" onPress={() => stepTime(c, 1)} disabled={c.estimatedMinutes >= MAX_MIN} />
+              </View>
             </View>
           </View>
-        </View>
 
-        <View>
-          <Text style={styles.fieldLabel}>DIFFICULTY</Text>
-          <View style={styles.levels}>
-            {LEVELS.map(l => {
-              const on = c.difficulty === l.value;
-              return (
-                <GlassButton
+          <View style={styles.difficulty}>
+            <Txt t="tiny12" tone="muted">Difficulty</Txt>
+            <View style={styles.levels}>
+              {LEVELS.map(l => (
+                <Pick
                   key={l.value}
-                  style={[styles.level, on && styles.levelOn]}
+                  label={l.label}
+                  on={c.difficulty === l.value}
                   onPress={() => { hSelection(); update(c.key, { difficulty: l.value }); }}
-                  accessibilityState={{ selected: on }}
-                >
-                  <Text style={[styles.levelText, on && styles.levelTextOn]}>{l.label}</Text>
-                </GlassButton>
-              );
-            })}
+                  style={styles.level}
+                />
+              ))}
+            </View>
           </View>
-        </View>
 
-        {note && <Text style={[styles.note, note.danger && styles.noteDanger]}>{note.text}</Text>}
-      </View>
+          {error
+            ? <Txt t="small13" tone="danger">{error}</Txt>
+            : c.estimateSource === 'default' && !c.timeTouched && (
+              <Txt t="tiny12" tone="muted">Suggested study time, change if needed.</Txt>
+            )}
+        </View>
+      </Card>
     );
   };
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
-        <Text style={styles.headerTitle}>{savedMode ? 'Edit your tasks' : 'Check your tasks'}</Text>
-      </View>
-
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: 12 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.step}>STEP 2 OF 3</Text>
+        <SubHeader small="Step 2 of 3" title={savedMode ? 'Edit your tasks' : 'Check your tasks'} onBack={nav.goBack} top={top} />
+        <View style={styles.column}>
+          {!!notice && <Note icon="info">{notice}</Note>}
+          {questions.map((q, i) => <Note key={i} icon="bulb" tone="sea">{q}</Note>)}
 
-        {!!notice && (
-          <View style={styles.hint}>
-            <Ionicons name="information-circle-outline" size={16} color={ui.color.due.mark} />
-            <Text style={styles.hintText}>{notice}</Text>
-          </View>
-        )}
-        {questions.map((q, i) => (
-          <View key={i} style={styles.hint}>
-            <Ionicons name="sparkles" size={15} color={ui.color.due.mark} />
-            <Text style={styles.hintText}>{q}</Text>
-          </View>
-        ))}
+          {loadingSaved && <ActivityIndicator color={colors.muted} style={styles.loading} />}
+          {cards.map(renderCard)}
 
-        {loadingSaved && <ActivityIndicator color={ui.color.textMuted} style={styles.loading} />}
-        {cards.map(renderCard)}
-
-        <TouchableOpacity style={styles.addBtn} onPress={addCard} disabled={busy}>
-          <Text style={styles.addBtnText}>+ Add task</Text>
-        </TouchableOpacity>
+          <AddButton label="Add task" onPress={addCard} disabled={busy} corner={18} />
+        </View>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingHorizontal: ui.space.l3 + sidePadding }]}>
-        <GlassButton
-          style={[styles.makeBtn, (blocked || busy) && styles.makeBtnOff]}
-          onPress={makePlan}
-          disabled={blocked || busy}
-          activeOpacity={0.85}
-        >
-          {busy ? (
-            <>
-              <ActivityIndicator color={ui.color.onDark} />
-              <Text style={styles.makeBtnText}>Making your plan…</Text>
-            </>
-          ) : (
-            <Text style={styles.makeBtnText}>{makeLabel}</Text>
-          )}
-        </GlassButton>
-      </View>
+      <BottomBar>
+        <Button label={makeLabel} onPress={makePlan} busy={busy} busyLabel="Making your plan…" disabled={blocked} />
+      </BottomBar>
 
       <BottomSheet visible={!!dateCard} onClose={() => setDateFor(null)} title="Deadline">
         {dateCard && (
-          <>
-            <View style={styles.monthNav}>
-              <GlassButton
-                style={[styles.roundBtn, atFirstMonth && styles.roundBtnOff]}
-                onPress={() => setView(v => { const d = new Date(v.y, v.m - 1, 1); return { y: d.getFullYear(), m: d.getMonth() }; })}
-                disabled={atFirstMonth}
-                accessibilityLabel="Previous month"
-              >
-                <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
-              </GlassButton>
-              <Text style={styles.monthText}>{monthLabel(view.y, view.m)}</Text>
-              <GlassButton
-                style={styles.roundBtn}
-                onPress={() => setView(v => { const d = new Date(v.y, v.m + 1, 1); return { y: d.getFullYear(), m: d.getMonth() }; })}
-                accessibilityLabel="Next month"
-              >
-                <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-              </GlassButton>
-            </View>
-            <MonthGrid
-              year={view.y}
-              month={view.m}
-              today={today}
-              selected={dateCard.deadline}
-              minDate={today}
-              onPick={d => { hSelection(); update(dateCard.key, { deadline: d }); setDateFor(null); }}
-            />
-          </>
+          <MonthPicker
+            view={view}
+            onView={v => { hSelection(); setView(v); }}
+            today={today}
+            selected={dateCard.deadline}
+            onPick={d => { hSelection(); update(dateCard.key, { deadline: d }); setDateFor(null); }}
+          />
         )}
       </BottomSheet>
     </KeyboardAvoidingView>
+  );
+}
+
+/** A value of a task in a 44 pt box, with its name over it. A tap changes it. */
+function Value({ label, value, error, onPress, accessibilityLabel, accessibilityHint }: {
+  label: string; value: string; error?: boolean; onPress: () => void; accessibilityLabel: string; accessibilityHint?: string;
+}) {
+  const c = useUI();
+  return (
+    <View style={styles.field}>
+      <Txt t="tiny12" tone="muted">{label}</Txt>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityValue={{ text: value }}
+        accessibilityHint={accessibilityHint}
+        style={({ pressed }) => [styles.box, styles.value, { borderColor: error ? c.danger : c.line, backgroundColor: c.solid, opacity: pressed ? 0.8 : 1 }]}
+      >
+        <Txt t="body14" tone={error ? 'danger' : 'ink'} numberOfLines={1}>{value}</Txt>
+      </Pressable>
+    </View>
+  );
+}
+
+function TimeStep({ icon, label, onPress, disabled }: { icon: 'minus' | 'plus'; label: string; onPress: () => void; disabled: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={{ top: 1, bottom: 1, left: 2, right: 2 }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [styles.step, { opacity: disabled ? 0.45 : pressed ? 0.7 : 1 }]}
+    >
+      <Icon name={icon} size={15} />
+    </Pressable>
   );
 }
 
@@ -438,92 +409,25 @@ function sentence(s: string): string {
   return /[.!?]$/.test(out) ? out : `${out}.`;
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
+  screen:  { flex: 1 },
+  column:  { paddingTop: 16, paddingHorizontal: GUTTER, gap: 14 },
+  loading: { paddingVertical: 24 },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-  },
-  headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...ui.type.title, color: C.ink },
+  task:    { gap: 12, paddingTop: 8, paddingHorizontal: 16, paddingBottom: 16 },
+  taskTop: { flexDirection: 'row', alignItems: 'center', marginRight: -8 },
+  // Grows with a long name; one line is 44 high.
+  name:    { flex: 1, minHeight: 44, paddingTop: 11, paddingBottom: 11, paddingHorizontal: 0 },
 
-  body: { paddingBottom: ui.space.l3, gap: ui.space.lg },
-  step: { fontSize: 12, fontWeight: '600', color: C.textMuted, paddingHorizontal: ui.space.xs },
-  loading: { paddingVertical: ui.space.l6 },
+  pair:  { flexDirection: 'row', gap: 10 },
+  field: { flex: 1, minWidth: 0, gap: 4 },
+  box:   { height: 44, borderWidth: 1, borderRadius: 12 },
+  value: { paddingHorizontal: 12, justifyContent: 'center' },
+  time:     { flexDirection: 'row', alignItems: 'center' },
+  timeText: { flex: 1 },
+  step:     { width: 40, height: 42, alignItems: 'center', justifyContent: 'center' },
 
-  hint: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.md,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl,
-    borderRadius: ui.radius.lg, backgroundColor: C.due.bg,
-  },
-  hintText: { ...ui.type.bodySm, flex: 1, color: C.due.text },
-
-  card: {
-    backgroundColor: C.surface, borderRadius: ui.radius.xxl, padding: ui.space.xxl, gap: ui.space.xl,
-    borderWidth: 1.5, borderColor: C.surface,
-  },
-  cardError:  { borderColor: C.danger.border },
-  cardTop:    { flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.md },
-  titleInput: { flex: 1, fontSize: 15, fontWeight: '700', lineHeight: 20, color: C.ink, padding: 0, minHeight: 22 },
-  removeBtn: {
-    width: 30, height: 30, borderRadius: 15, backgroundColor: C.ground,
-    alignItems: 'center', justifyContent: 'center',
-  },
-
-  grid:       { flexDirection: 'row', flexWrap: 'wrap', gap: ui.space.lg },
-  field:      { width: '47.5%', flexGrow: 1 },
-  fieldLabel: { fontSize: 11, fontWeight: '600', color: C.textMuted, marginBottom: ui.space.xs },
-  box: {
-    height: 38, borderRadius: ui.radius.sm, borderWidth: 1, borderColor: C.border,
-    justifyContent: 'center', paddingHorizontal: ui.space.lg, backgroundColor: C.surface,
-  },
-  boxError:     { backgroundColor: C.danger.bg, borderColor: C.danger.border },
-  boxText:      { fontSize: 13, fontWeight: '600', color: C.ink },
-  boxTextError: { color: C.danger.text },
-  stepBox:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: ui.space.xs },
-  stepBtn: {
-    width: 30, height: 30, borderRadius: ui.radius.xs, backgroundColor: C.ground,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  stepBtnText: { fontSize: 16, fontWeight: '700', color: C.ink },
-  stepValue:   { fontSize: 13, fontWeight: '700', color: C.ink },
-
-  levels:      { flexDirection: 'row', gap: ui.space.sm },
-  level: {
-    flex: 1, height: 34, borderRadius: ui.radius.sm, borderWidth: 1, borderColor: C.border,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface,
-  },
-  levelOn:     { backgroundColor: C.inkStrong, borderColor: C.inkStrong },
-  levelText:   { fontSize: 12, fontWeight: '600', color: C.ink },
-  levelTextOn: { color: C.onDark },
-
-  note:       { fontSize: 12, color: C.textMuted },
-  noteDanger: { color: C.danger.text },
-
-  addBtn: {
-    height: 48, borderRadius: ui.radius.lg, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.textSubtle,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  addBtnText: { fontSize: 14, fontWeight: '600', color: C.ink },
-
-  footer:  { paddingTop: ui.space.md, paddingBottom: Platform.OS === 'ios' ? 28 : ui.space.l6 },
-  makeBtn: {
-    height: 52, borderRadius: ui.radius.xl, backgroundColor: C.inkStrong,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.md,
-  },
-  makeBtnOff:  { backgroundColor: C.textSubtle },
-  makeBtnText: { ...ui.type.button, color: C.onDark },
-
-  monthNav:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  monthText:  { ...ui.type.buttonSm, color: C.ink },
-  roundBtn: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: C.ground,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  roundBtnOff: { opacity: 0.4 },
+  difficulty: { gap: 4 },
+  levels:     { flexDirection: 'row', gap: 8 },
+  level:      { flex: 1, paddingHorizontal: 4 },
 });

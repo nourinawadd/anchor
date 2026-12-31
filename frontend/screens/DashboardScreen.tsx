@@ -14,6 +14,8 @@ import { hLight } from '../utils/haptics';
 import { cachedFetch, peekCached } from '../api/client';
 import { getCalendar, peekCalendar, type CalendarFeed, type PlanBlock } from '../api/planner';
 import { addDays, daysBetween, shortDay, shortDayMonth } from '../utils/dates';
+import { dueWords, nextDeadline } from '../utils/plan';
+import { blockSessionParams } from '../utils/planBlock';
 import { clockOfMinutes, clockRange, clockText } from '../utils/clock';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
 
@@ -75,13 +77,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
 
   const startBlock = (b: PlanBlock) => {
     hLight();
-    nav.navigate('CreateSession', {
-      categoryId:  b.categoryId,
-      customName:  b.taskTitle ?? 'Study',
-      minutes:     String(b.durationMinutes),
-      planBlockId: b.id,
-      planTime:    clockText(b.startTime),
-    });
+    nav.navigate('CreateSession', blockSessionParams(b));
   };
 
   const rows: TodayRow[] = [];
@@ -102,9 +98,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
       inProgress: b.status === 'IN_PROGRESS',
       onStart: b.status === 'PLANNED' ? () => startBlock(b) : undefined,
     }));
-  const nextDue = (feed?.deadlines ?? [])
-    .filter(t => t.status === 'OPEN' && t.deadline >= today)
-    .sort((a, b) => (a.deadline + (a.deadlineTime ?? '~')).localeCompare(b.deadline + (b.deadlineTime ?? '~')))[0];
+  const nextDue = nextDeadline(feed?.deadlines ?? [], today);
   if (nextDue) {
     const [h, m] = (nextDue.deadlineTime ?? '23:59').split(':').map(Number);
     const inDays = daysBetween(today, nextDue.deadline);
@@ -112,7 +106,7 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
       key: `du${nextDue.id}`, min: inDays === 0 ? h * 60 + (m || 0) : 24 * 60,   // later days sort last
       kind: 'due', title: nextDue.title,
       meta: `${shortDayMonth(nextDue.deadline)}${nextDue.deadlineTime ? `, ${clockText(nextDue.deadlineTime)}` : ''}`,
-      when: inDays === 0 ? 'Today' : inDays === 1 ? 'Tomorrow' : `In ${inDays} days`,
+      when: dueWords(inDays),
     });
   }
   const weekday = new Date().toLocaleDateString('en-US', { weekday: 'long' });

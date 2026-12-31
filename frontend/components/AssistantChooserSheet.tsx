@@ -1,14 +1,18 @@
-// Screen 3 of the "AI Insights + Study" design: "How can I help?" — pick the
-// Focus Coach (your focus data) or the Subject Assistant (your courses).
+// "How can I help?": the Focus Coach (your focus data), your courses, or the
+// assistant that answers about everything.
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { ui } from '../constants/theme';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Card, Icon, Txt, useUI, type IconName } from '../ui';
 import BottomSheet from './BottomSheet';
 import { hLight } from '../utils/haptics';
-import { GlassButton } from './Glass';
 
 export type AssistantKind = 'coach' | 'subjects' | 'assistant';
+
+const OPTIONS: { kind: AssistantKind; icon: IconName; title: string; detail: string }[] = [
+  { kind: 'coach',     icon: 'bulb', title: 'Focus Coach',  detail: 'Your focus, habits and these insights' },
+  { kind: 'subjects',  icon: 'book', title: 'Your courses', detail: 'Chats and materials for each course' },
+  { kind: 'assistant', icon: 'chat', title: 'Ask anything', detail: 'Plans, deadlines, focus and notes in one chat' },
+];
 
 type Props = {
   visible: boolean;
@@ -17,61 +21,32 @@ type Props = {
 };
 
 export default function AssistantChooserSheet({ visible, onClose, onPick }: Props) {
-  const pick = (k: AssistantKind) => { hLight(); onPick(k); };
-
+  const c = useUI();
   return (
     <BottomSheet visible={visible} onClose={onClose} title="How can I help?">
-      <GlassButton style={[styles.option, styles.optionDark]} onPress={() => pick('coach')} activeOpacity={0.85}>
-        <View style={[styles.icon, styles.iconDark]}>
-          <Ionicons name="sparkles" size={21} color={ui.color.accent} />
-        </View>
-        <View style={styles.text}>
-          <Text style={[styles.optionTitle, styles.onDark]}>Focus Coach</Text>
-          <Text style={[styles.optionSub, styles.onDarkMuted]}>Ask about your focus, habits and these insights</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={ui.color.onDark} />
-      </GlassButton>
-
-      <GlassButton style={[styles.option, styles.optionLight]} onPress={() => pick('subjects')} activeOpacity={0.85}>
-        <View style={[styles.icon, styles.iconLight]}>
-          <Ionicons name="book-outline" size={21} color={ui.color.plan.text} />
-        </View>
-        <View style={styles.text}>
-          <Text style={styles.optionTitle}>Subject Assistant</Text>
-          <Text style={styles.optionSub}>Chats and materials for each of your courses</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={ui.color.ink} />
-      </GlassButton>
-
-      <GlassButton style={[styles.option, styles.optionLight]} onPress={() => pick('assistant')} activeOpacity={0.85}>
-        <View style={[styles.icon, styles.iconLight]}>
-          <Ionicons name="chatbubbles-outline" size={21} color={ui.color.plan.text} />
-        </View>
-        <View style={styles.text}>
-          <Text style={styles.optionTitle}>Ask anything</Text>
-          <Text style={styles.optionSub}>Plans, deadlines, focus and your notes in one chat</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={ui.color.ink} />
-      </GlassButton>
+      <Card>
+        {OPTIONS.map((o, i) => (
+          <Pressable
+            key={o.kind}
+            onPress={() => { hLight(); onPick(o.kind); }}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.option, i > 0 && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}
+          >
+            <View style={styles.icon}><Icon name={o.icon} size={20} weight={1.6} /></View>
+            <View style={styles.text}>
+              <Txt t="body15">{o.title}</Txt>
+              <Txt t="tiny12" tone="muted">{o.detail}</Txt>
+            </View>
+            <Icon name="next" size={16} />
+          </Pressable>
+        ))}
+      </Card>
     </BottomSheet>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xxl,
-    padding: ui.space.l3, borderRadius: ui.radius.xxl,
-  },
-  optionDark:  { backgroundColor: C.inkStrong },
-  optionLight: { backgroundColor: C.surface, borderWidth: 1, borderColor: C.track },
-  icon:        { width: 48, height: 48, borderRadius: ui.radius.lg, alignItems: 'center', justifyContent: 'center' },
-  iconDark:    { backgroundColor: C.inkRaised },
-  iconLight:   { backgroundColor: C.plan.bg },
-  text:        { flex: 1 },
-  optionTitle: { fontSize: 16, fontWeight: '700', color: C.ink },
-  optionSub:   { ...ui.type.bodySm, color: C.textMuted, marginTop: 3 },
-  onDark:      { color: C.onDark },
-  onDarkMuted: { color: C.onDarkMuted },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 64, paddingVertical: 4, paddingHorizontal: 16 },
+  icon:   { width: 24, alignItems: 'center' },
+  text:   { flex: 1, minWidth: 0 },
 });

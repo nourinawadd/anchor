@@ -9,7 +9,7 @@ The backend is in `main` (PRs #12, #14):
 This file maps **which existing screens to connect, what each shows, and which endpoint each action calls.**
 
 Most screens already exist and say *"coming soon"*:
-- `SubjectsScreen`
+- `StudyScreen` (the Study tab; it replaced `SubjectsScreen`)
 - `CourseScreen` (Chats / Materials / Quizzes tabs)
 - `CourseChatScreen`
 
@@ -30,7 +30,7 @@ All calls go through `apiFetch` in `frontend/api/client.ts`, with paths relative
 | 5 | **new** `QuizScreen.tsx` | Take a quiz, get it scored, see the results (§5) | medium |
 | 6 | Assistant chat (AI Insights) | Handle study answers, the new actions, the nudges, and an "Add to calendar" confirm card (§6) | medium |
 | 7 | **new** `MemoryScreen.tsx` + Settings or Profile entry | "My memory": on/off switch, list, edit, delete (§7) | small |
-| 8 | `SubjectsScreen.tsx` | Remove the "coming soon" text; optionally show file and page counts per course (§1) | tiny |
+| 8 | `StudyScreen.tsx` | Done: remove the "coming soon" text; optionally show file and page counts per course (§1) | tiny |
 
 ---
 
@@ -48,7 +48,7 @@ course = { id, name, categoryId, createdAt, materialCount, pageCount }
 
 In `CourseScreen` and `CourseChatScreen`: on mount, call it with `nav.params.courseId` (the category id) and keep `course.id` as **`studyCourseId`** for every call below. Call it **once per screen open**, not before every request.
 
-`SubjectsScreen` can show `materialCount` and `pageCount` per course ("2 files · 30 pages") by calling it per category, or `GET /study/courses` (which lists `categoryId` for each course).
+`StudyScreen` can show `materialCount` and `pageCount` per course ("2 files · 30 pages") by calling it per category, or `GET /study/courses` (which lists `categoryId` for each course).
 
 ---
 
@@ -190,7 +190,7 @@ type Message = {
 code: … | 'FOCUS_RISK' | 'WEAK_TOPIC'
 
 // new actions
-| { type: 'OPEN_STUDY' }                                     // → SubjectsScreen
+| { type: 'OPEN_STUDY' }                                     // → StudyScreen
 | { type: 'OPEN_COURSE'; courseId: string }                  // → CourseScreen for that course*
 | { type: 'START_QUIZ'; courseId: string; topic: string | null }  // → POST study-sets { kind: 'quiz', topic } → QuizScreen
 ```

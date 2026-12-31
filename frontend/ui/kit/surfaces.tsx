@@ -27,13 +27,15 @@ export function Section({ title, end, foot, gap = 8, children }: { title?: strin
 
 type RowProps = {
   title: string; detail?: string; icon?: IconName; lead?: React.ReactNode; end?: React.ReactNode; first?: boolean;
+  /** Under the detail: a Tag, when there is no room for it at the end. */
+  under?: React.ReactNode;
   onPress?: () => void; onLongPress?: () => void; tone?: 'ink' | 'danger'; accessibilityLabel?: string; accessibilityHint?: string;
 };
 /**
  * A 56 pt row in a card: something on a list. The first row has no line above it.
  * A row that does nothing itself isn't one VoiceOver element, so the button in its `end` can be reached.
  */
-export function Row({ title, detail, icon, lead, end, first, onPress, onLongPress, tone = 'ink', accessibilityLabel, accessibilityHint }: RowProps) {
+export function Row({ title, detail, icon, lead, end, under, first, onPress, onLongPress, tone = 'ink', accessibilityLabel, accessibilityHint }: RowProps) {
   const c = useUI(), touch = !!(onPress || onLongPress);
   return (
     <Pressable onPress={onPress} onLongPress={onLongPress} disabled={!touch} accessible={touch || !!accessibilityLabel} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} style={({ pressed }) => [s.row, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
@@ -41,6 +43,7 @@ export function Row({ title, detail, icon, lead, end, first, onPress, onLongPres
       <View style={s.grow}>
         <Txt t="body15" tone={tone} numberOfLines={1}>{title}</Txt>
         {!!detail && <Txt t="small13" tone="muted" numberOfLines={2}>{detail}</Txt>}
+        {under && <View style={s.under}>{under}</View>}
       </View>
       {end}
     </Pressable>
@@ -137,10 +140,10 @@ export function Bubble({ mine, children }: { mine?: boolean; children: React.Rea
   return <View style={[mine ? s.mine : s.theirs, { borderColor: c.line, backgroundColor: mine ? c.water : c.glass }]}>{typeof children === 'string' ? <Txt t="body15" style={mine ? null : { lineHeight: 21 }}>{children}</Txt> : children}</View>;
 }
 
-/** Header of one of the five tabs. `top` is the safe area's top inset: the design is drawn for 47. `onBack` only when another screen opened this one. */
-export function TabHeader({ title, small, right, onBack, top }: { title: string; small?: string; right?: React.ReactNode; onBack?: () => void; top: number }) {
+/** Header of one of the five tabs. `top` is the safe area's top inset: the design is drawn for 47. `onBack` only when another screen opened this one. `center`: the button at the right is level with the title. */
+export function TabHeader({ title, small, right, onBack, center, top }: { title: string; small?: string; right?: React.ReactNode; onBack?: () => void; center?: boolean; top: number }) {
   return (
-    <View style={{ paddingTop: top + 13, paddingHorizontal: GUTTER, flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+    <View style={{ paddingTop: top + 13, paddingHorizontal: GUTTER, flexDirection: 'row', alignItems: center ? 'center' : 'flex-end', gap: 12 }}>
       {onBack && <RoundButton icon="back" label="Back" onPress={onBack} />}
       <View style={{ flex: 1 }}>{!!small && <Txt t="body14" tone="muted" style={{ lineHeight: 20 }}>{small}</Txt>}<Txt t="title30" accessibilityRole="header">{title}</Txt></View>
       {right}
@@ -148,9 +151,9 @@ export function TabHeader({ title, small, right, onBack, top }: { title: string;
   );
 }
 
-/** Header of a screen you reach from another: round back button, then the title under it. `inline` puts the title next to the button. */
-export function SubHeader({ title, small, right, onBack, icon = 'back', label = 'Back', inline, top }: { title: string; small?: string; right?: React.ReactNode; onBack: () => void; icon?: IconName; label?: string; inline?: boolean; top: number }) {
-  const name = <Txt t="title26" accessibilityRole="header" numberOfLines={inline ? 1 : 2} style={inline && { flex: 1 }}>{title}</Txt>;
+/** Header of a screen you reach from another: round back button, then the title under it. `inline` puts the title next to the button; `big` is for a screen with the bottom bar. */
+export function SubHeader({ title, small, right, onBack, icon = 'back', label = 'Back', inline, big, top }: { title: string; small?: string; right?: React.ReactNode; onBack: () => void; icon?: IconName; label?: string; inline?: boolean; big?: boolean; top: number }) {
+  const name = <Txt t={big ? 'title30' : 'title26'} accessibilityRole="header" numberOfLines={inline ? 1 : 2} style={inline && { flex: 1 }}>{title}</Txt>;
   return (
     <View style={{ paddingTop: top + 9, paddingHorizontal: GUTTER }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: inline ? 12 : 8, minHeight: 44 }}><RoundButton icon={icon} label={label} onPress={onBack} />{inline ? name : <View style={{ flex: 1 }} />}{right}</View>
@@ -235,6 +238,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8, paddingHorizontal: 16 },
   setting: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 4, paddingHorizontal: 16 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 52, paddingVertical: 2, paddingLeft: 16, paddingRight: 8 },
+  under: { flexDirection: 'row', marginTop: 4 },
   mark: { width: 24, alignItems: 'center' }, grow: { flex: 1, minWidth: 0 },
   tile: { borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 24, paddingHorizontal: 9, borderWidth: 1, borderRadius: 999 },

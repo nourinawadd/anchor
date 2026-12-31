@@ -16,8 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
 import Card from '../components/Card';
 import PillBadge from '../components/PillBadge';
-import AssistantChooserSheet, { type AssistantKind } from '../components/AssistantChooserSheet';
-import FocusCoachSheet from '../components/FocusCoachSheet';
+import AssistantButton from '../components/AssistantButton';
 import { NavProps } from '../App';
 import { apiFetch, cachedFetch, peekCached } from '../api/client';
 import { ui } from '../constants/theme';
@@ -79,17 +78,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     cached && !cached.insight && cached.sessionCount != null
       ? { count: cached.sessionCount, needed: cached.sessionsNeeded ?? 3 } : null,
   );
-  const [chooserOpen, setChooserOpen] = useState(false);
-  const [coachOpen, setCoachOpen] = useState(false);
-
-  // iOS can't present a sheet while another is still closing, so the next one
-  // opens once the chooser has gone.
-  const pickAssistant = (kind: AssistantKind) => {
-    setChooserOpen(false);
-    if (kind === 'coach') setTimeout(() => setCoachOpen(true), 350);
-    else if (kind === 'assistant') nav.navigate('Assistant');
-    else nav.navigate('Study');
-  };
 
   const name    = nav.user.name !== 'User' ? nav.user.name : (nav.params.name ?? 'User');
   const initial = name.charAt(0).toUpperCase();
@@ -338,26 +326,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
         )}
       </ScrollView>
 
-      {/* Assistant chooser (Focus Coach / Subject Assistant). Sits above
-          the bottom bar; the session pill leaves room for it. */}
-      <GlassButton
-        style={styles.fab}
-        onPress={() => setChooserOpen(true)}
-        activeOpacity={0.85}
-        accessibilityLabel="Open assistant"
-      >
-        <Ionicons name="chatbubble-outline" size={25} color={ui.color.onDark} />
-        <View style={styles.fabBadge} />
-      </GlassButton>
-
-      <AssistantChooserSheet
-        visible={chooserOpen}
-        onClose={() => setChooserOpen(false)}
-        onPick={pickAssistant}
-      />
-
-      {/* The conversation stays while this screen is open; reopening continues it. */}
-      <FocusCoachSheet visible={coachOpen} onClose={() => setCoachOpen(false)} token={nav.token} />
+      <AssistantButton nav={nav} />
     </View>
   );
 }
@@ -451,16 +420,4 @@ const styles = StyleSheet.create({
     paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xl,
   },
   staleText:   { ...ui.type.caption, flex: 1, color: C.due.text, lineHeight: 17 },
-
-  // Floating assistant button
-  fab: {
-    position: 'absolute', right: ui.space.l5, bottom: 122,
-    width: 60, height: 60, borderRadius: 30, backgroundColor: C.inkStrong,
-    alignItems: 'center', justifyContent: 'center',
-    ...ui.shadow.fab,
-  },
-  fabBadge: {
-    position: 'absolute', top: 6, right: 6, width: 14, height: 14, borderRadius: 7,
-    backgroundColor: C.accent, borderWidth: 2, borderColor: C.inkStrong,
-  },
 });

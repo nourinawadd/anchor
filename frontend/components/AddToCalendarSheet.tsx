@@ -3,11 +3,11 @@
 // a study task (POST /planner/tasks). Used by the Calendar and AI Insights.
 import React, { useEffect, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { Button, Field, Pick, Section, SmallRound, Txt } from '../ui';
+import { Button, Field, Pick, Section, Txt } from '../ui';
 import BottomSheet from './BottomSheet';
-import { MonthGrid, type DayMarks } from './CalendarGrid';
+import { MonthPicker, monthOf, type DayMarks } from './CalendarGrid';
 import { createTasks, DEFAULT_TASK_MINUTES, type StudyTask, type TaskKind } from '../api/planner';
-import { addDays, parseDay, monthLabel, dayMonth } from '../utils/dates';
+import { addDays, dayMonth } from '../utils/dates';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
 
 // "Custom" has no kind of its own: it's saved as a STUDY task under the name typed.
@@ -34,19 +34,18 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
   const [name,     setName]     = useState('');
   const [courseId, setCourseId] = useState<string | null>(categories[0]?.id ?? null);
   const [date,     setDate]     = useState(addDays(today, 1));
-  const [view,     setView]     = useState(() => { const d = parseDay(addDays(today, 1)); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const [view,     setView]     = useState(() => monthOf(addDays(today, 1)));
   const [busy,     setBusy]     = useState(false);
 
   // Fresh form each time it opens.
   useEffect(() => {
     if (!visible) return;
     const tomorrow = addDays(today, 1);
-    const d = parseDay(tomorrow);
     setTypeId('QUIZ');
     setName('');
     setCourseId(categories[0]?.id ?? null);
     setDate(tomorrow);
-    setView({ y: d.getFullYear(), m: d.getMonth() });
+    setView(monthOf(tomorrow));
     setBusy(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
@@ -59,14 +58,6 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
     ? name.trim()
     : course ? `${course.name} ${type.label.toLowerCase()}` : type.label;
   const canAdd   = !!course && !busy && title.length > 0;
-
-  // Months before the current one have nothing to pick.
-  const t = parseDay(today);
-  const atFirstMonth = view.y === t.getFullYear() && view.m === t.getMonth();
-  const shiftMonth = (n: number) => {
-    hSelection();
-    setView(v => { const d = new Date(v.y, v.m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
-  };
 
   const add = async () => {
     if (!course || !canAdd) return;
@@ -128,17 +119,11 @@ export default function AddToCalendarSheet({ visible, onClose, onAdded, token, c
       </Section>
 
       <Section title="Date" gap={4}>
-        <View style={styles.monthNav}>
-          <SmallRound icon="back" label="Previous month" onPress={() => shiftMonth(-1)} disabled={atFirstMonth} />
-          <Txt t="body15" center style={styles.month}>{monthLabel(view.y, view.m)}</Txt>
-          <SmallRound icon="next" label="Next month" onPress={() => shiftMonth(1)} />
-        </View>
-        <MonthGrid
-          year={view.y}
-          month={view.m}
+        <MonthPicker
+          view={view}
+          onView={v => { hSelection(); setView(v); }}
           today={today}
           selected={date}
-          minDate={today}
           marks={marks}
           onPick={d => { hSelection(); setDate(d); }}
         />
@@ -159,6 +144,4 @@ const styles = StyleSheet.create({
   // Two equal columns, 8 apart.
   courses: { flexDirection: 'row', flexWrap: 'wrap', margin: -4 },
   course:  { width: '50%', padding: 4 },
-  monthNav: { flexDirection: 'row', alignItems: 'center' },
-  month:    { flex: 1 },
 });

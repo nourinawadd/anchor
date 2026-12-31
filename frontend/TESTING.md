@@ -437,6 +437,25 @@ session counts, and there are no freezes.
 - [ ] Each Focus Mode, Pomodoro, Custom Breaks, a Planner session and the Live Activity (Lock Screen, Dynamic Island, Watch) work as in sections 9, 11 and 12.
 - [ ] Sign out and in as another account: the Dashboard never shows the previous account's streak.
 
+## 14. Study and the planner (`StudyScreen`, `PlannerScreen`, `PlanInputScreen`, `PlanReviewScreen`, `PlanPreviewScreen`, `StudyHoursScreen`)
+(automated: `utils/plan.test.ts` covers the next block, what is left and the next deadline)
+- [ ] Study with no course: the sentence and "Add a course". One course: one wide tile. Two: side by side. Three: the third under them, and no "Add a course".
+- [ ] Add a course: the keyboard doesn't cover the button, and the new tile shows at once. The count says "1 of 3", "2 of 3".
+- [ ] No plan: "No study plan yet", no Start and no "Open plan". Every session done or skipped: "Nothing left to study" and "Open plan".
+- [ ] With a plan: "Up next" is the same session as the first one left on the Planner. Start opens New Session filled in with it.
+- [ ] While a planned session runs, "Up next" and its Planner row show "Open", which returns to it.
+- [ ] Airplane mode, first open: "Couldn't load your plan. Tap to try again." and "Tasks unavailable" on the tiles. Pulling down once online fixes both.
+- [ ] "Next deadline" on Study and on Home is the same task (Home only looks 14 days ahead).
+- [ ] The octopus on Study and AI Insights: Focus Coach opens the coach, Ask anything opens the chat. Your courses closes the sheet on Study and opens Study from AI Insights.
+- [ ] Plan from a sentence: Continue shows "Reading your tasks…", then the tasks. Add manually opens one empty task.
+- [ ] Check your tasks: taps change the subject and type, the date sheet has no past days, − and + step 15 minutes. A task without a subject or name blocks "Make my plan", and the button says why.
+- [ ] Edit tasks from the draft opens the saved tasks, and Make my plan returns to the new draft. Approve returns to the Planner with "Plan saved".
+- [ ] Move and skip a session: it gets the tag Moved or Skipped. Moving it into the past or over another one shows why it can't.
+- [ ] A missed session: the "See updated plan" note opens a new draft; "Not now" hides it.
+- [ ] Study hours: opened from Study, Save returns to Study; opened from the Planner, it returns there. All days off: Save is off.
+- [ ] A phone set to 12-hour time: the hours, the rows and the move sheet show AM and PM, and nothing is cut off.
+- [ ] The assistant's "Do you want me to add this?": Add saves the task, Edit opens it in Check your tasks.
+
 ---
 
 ## Results
@@ -456,5 +475,6 @@ session counts, and there are no freezes.
 | 11. Live Activity/Watch |          |        |       |              |       |
 | 12. Focus Modes         |          |        |       |              |       |
 | 13. Gamification        |          |        |       |              |       |
+| 14. Study & planner     |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________

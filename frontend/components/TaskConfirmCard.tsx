@@ -1,21 +1,17 @@
 // frontend/components/TaskConfirmCard.tsx
 // The assistant read tasks from a message ("I have a quiz Friday at 8 pm").
-// They're NOT saved until the student taps Add to calendar — the AI can
-// misread a date, and this confirmation is a product requirement
-// (docs/study-frontend.md §6). Edit opens the usual review screen instead.
+// They're NOT saved until the student taps Add: the AI can misread a date, and
+// this confirmation is a product requirement (docs/study-frontend.md §6).
+// Edit opens the usual review screen instead.
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { ui } from '../constants/theme';
-import { GlassButton } from './Glass';
+import { StyleSheet, View } from 'react-native';
+import { Bubble, Button, Txt, useUI } from '../ui';
 import { hLight, hSuccess } from '../utils/haptics';
-import { longDay } from '../utils/dates';
+import { fullDay } from '../utils/dates';
 import { clockText } from '../utils/clock';
-import { createTasks, previewPlan, type DraftTask, type TaskKind } from '../api/planner';
+import { KIND_LABEL } from '../utils/plan';
+import { createTasks, previewPlan, type DraftTask } from '../api/planner';
 import type { SessionCategory } from '../store/user';
-
-const C = ui.color;
-const KIND_LABEL: Record<TaskKind, string> = { EXAM: 'Exam', QUIZ: 'Quiz', ASSIGNMENT: 'Assignment', STUDY: 'Study' };
 
 type Props = {
   tasks: DraftTask[];
@@ -27,10 +23,11 @@ type Props = {
 };
 
 export default function TaskConfirmCard({ tasks, categories, token, onEdit, onPlanReady, onAuthError }: Props) {
+  const c = useUI();
   const [state, setState] = useState<'idle' | 'saving' | 'added' | 'planning'>('idle');
   const [error, setError] = useState<string | null>(null);
 
-  const nameOf = (id: string | null) => categories.find(c => c.id === id)?.name ?? null;
+  const nameOf = (id: string | null) => categories.find(x => x.id === id)?.name ?? null;
   const missingSubject = tasks.some(t => !t.categoryId || !nameOf(t.categoryId));
 
   const add = async () => {
@@ -72,86 +69,55 @@ export default function TaskConfirmCard({ tasks, categories, token, onEdit, onPl
     }
   };
 
+  const added = state === 'added' || state === 'planning';
+  const one = tasks.length === 1;
+
   return (
-    <View style={st.card}>
-      <View style={st.top}>
-        <Ionicons name="calendar-outline" size={16} color={C.plan.text} />
-        <Text style={st.title}>{state === 'added' || state === 'planning' ? 'Added to your calendar' : 'Add to your calendar?'}</Text>
+    <Bubble>
+      <Txt t="body15" style={st.ask}>
+        {added ? 'Added to your calendar' : `Do you want me to add ${one ? 'this' : 'these'}?`}
+      </Txt>
+
+      <View style={[st.frame, { borderColor: c.line, backgroundColor: c.glass }]}>
+        {tasks.map((t, i) => {
+          const subject = nameOf(t.categoryId);
+          return (
+            <View key={i}>
+              <Txt t="body15" numberOfLines={2}>{t.title}</Txt>
+              <Txt t="small13" tone="muted">
+                {KIND_LABEL[t.kind] ?? t.kind}, {fullDay(t.deadline)}{t.deadlineTime ? `, ${clockText(t.deadlineTime)}` : ''}
+              </Txt>
+              <Txt t="small13" tone={subject ? 'muted' : 'danger'}>
+                {subject ?? `Pick a subject${t.courseName ? ` (I read “${t.courseName}”)` : ''}`}
+              </Txt>
+            </View>
+          );
+        })}
+
+        {error && <Txt t="small13" tone="danger">{error}</Txt>}
+
+        {added ? (
+          <>
+            <Txt t="body15">Want a study plan for {one ? 'it' : 'them'}?</Txt>
+            <Button height={44} label="Make a study plan" onPress={makePlan} busy={state === 'planning'} />
+          </>
+        ) : (
+          <>
+            {missingSubject && <Txt t="small13" tone="muted">Pick a subject for each task in Edit before adding.</Txt>}
+            <View style={st.pair}>
+              <Button height={44} kind="secondary" label="Edit" onPress={() => { hLight(); onEdit(); }} disabled={state === 'saving'} style={st.half} />
+              <Button height={44} label="Add" accessibilityLabel="Add to calendar" onPress={add} busy={state === 'saving'} disabled={missingSubject} style={st.half} />
+            </View>
+          </>
+        )}
       </View>
-
-      {tasks.map((t, i) => {
-        const subject = nameOf(t.categoryId);
-        return (
-          <View key={i} style={st.task}>
-            <Text style={st.taskTitle} numberOfLines={2}>{t.title}</Text>
-            <Text style={st.taskMeta}>
-              {KIND_LABEL[t.kind] ?? t.kind} · {longDay(t.deadline)}{t.deadlineTime ? ` · ${clockText(t.deadlineTime)}` : ''}
-            </Text>
-            <Text style={[st.taskMeta, !subject && st.warn]}>
-              {subject ?? `Pick a subject${t.courseName ? ` (I read “${t.courseName}”)` : ''}`}
-            </Text>
-          </View>
-        );
-      })}
-
-      {error && <Text style={st.error}>{error}</Text>}
-
-      {state === 'added' || state === 'planning' ? (
-        <>
-          <Text style={st.ask}>Want a study plan for {tasks.length === 1 ? 'it' : 'them'}?</Text>
-          <GlassButton style={st.primary} onPress={makePlan} disabled={state === 'planning'}>
-            {state === 'planning' ? <ActivityIndicator color={C.onDark} /> : <Text style={st.primaryText}>Make a study plan</Text>}
-          </GlassButton>
-        </>
-      ) : (
-        <>
-          {missingSubject && <Text style={st.hint}>Pick a subject for each task in Edit before adding.</Text>}
-          <View style={st.row}>
-            <TouchableOpacity style={st.outline} onPress={() => { hLight(); onEdit(); }} disabled={state === 'saving'}>
-              <Text style={st.outlineText}>Edit</Text>
-            </TouchableOpacity>
-            <GlassButton
-              style={[st.primary, st.flex, (missingSubject || state === 'saving') && st.off]}
-              onPress={add}
-              disabled={missingSubject || state === 'saving'}
-            >
-              {state === 'saving' ? <ActivityIndicator color={C.onDark} /> : <Text style={st.primaryText}>Add to calendar</Text>}
-            </GlassButton>
-          </View>
-        </>
-      )}
-    </View>
+    </Bubble>
   );
 }
 
 const st = StyleSheet.create({
-  card: {
-    alignSelf: 'stretch', gap: ui.space.lg, padding: ui.space.xxl, borderRadius: ui.radius.xxl,
-    backgroundColor: C.surface, borderWidth: 1, borderColor: C.plan.border,
-  },
-  top:   { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm },
-  title: { ...ui.type.itemTitle, color: C.ink },
-
-  task:      { gap: 2, padding: ui.space.lg, borderRadius: ui.radius.md, backgroundColor: C.surfaceSunk },
-  taskTitle: { fontSize: 14, fontWeight: '600', color: C.ink },
-  taskMeta:  { ...ui.type.caption, color: C.textMuted },
-  warn:      { color: C.due.icon, fontWeight: '600' },
-
-  error: { ...ui.type.bodySm, color: C.danger.solid },
-  hint:  { ...ui.type.caption, color: C.textMuted },
-  ask:   { ...ui.type.bodySm, color: C.ink },
-
-  row:  { flexDirection: 'row', gap: ui.space.md },
-  flex: { flex: 1 },
-  outline: {
-    height: 42, paddingHorizontal: ui.space.l3, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.ink, alignItems: 'center', justifyContent: 'center',
-  },
-  outlineText: { ...ui.type.buttonSm, color: C.ink },
-  primary: {
-    height: 42, paddingHorizontal: ui.space.l3, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  primaryText: { fontSize: 13, fontWeight: '600', color: C.onDark },
-  off: { opacity: 0.5 },
+  ask:   { lineHeight: 21 },
+  frame: { gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderWidth: 1, borderRadius: 16 },
+  pair:  { flexDirection: 'row', gap: 10 },
+  half:  { flex: 1 },
 });

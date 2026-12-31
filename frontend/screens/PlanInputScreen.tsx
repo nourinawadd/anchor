@@ -1,22 +1,19 @@
 // frontend/screens/PlanInputScreen.tsx
-// Screen P2 of the "AI Insights + Study" design: step 1 of 3 of "Plan my
-// study". The user describes their exams, quizzes and assignments in their own
-// words; POST /planner/parse turns that into draft tasks (nothing is saved),
-// which go to the review screen (P3). "Add manually instead" skips the AI.
+// Step 1 of 3 of "Plan my study". The user describes their exams, quizzes and
+// assignments in their own words; POST /planner/parse turns that into draft
+// tasks (nothing is saved), which go to PlanReview. "Add manually instead"
+// skips the AI.
 import React, { useState } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, TextInput, Platform, ActivityIndicator,
-  KeyboardAvoidingView, ScrollView, Keyboard,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
-import { ui } from '../constants/theme';
+import BottomBar from '../components/BottomBar';
+import { Button, Field, GUTTER, SubHeader, Tag, Txt } from '../ui';
+import { useResponsive } from '../utils/responsive';
 import { parseStudyText, MAX_PARSE_TEXT, type ParseResult } from '../api/planner';
 import { hLight } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
 
-const EXAMPLES = ['"exam Thursday"', '"chapter 4 is hard"', '"about 3 hours"'];
+const EXAMPLES = ['exam Thursday', 'chapter 4 is hard', 'about 3 hours'];
 
 /** Params for PlanReview: the draft tasks, the AI's questions, and why it fell back. */
 export function reviewParams(result: ParseResult | null): Record<string, string> {
@@ -39,6 +36,8 @@ export function reviewParams(result: ParseResult | null): Record<string, string>
 }
 
 export default function PlanInputScreen({ nav }: { nav: NavProps }) {
+  const { top } = useSafeAreaInsets();
+  const { sidePadding } = useResponsive();
   const [text,  setText]  = useState('');
   const [busy,  setBusy]  = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,112 +70,60 @@ export default function PlanInputScreen({ nav }: { nav: NavProps }) {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
-        <Text style={styles.headerTitle}>Plan my study</Text>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Text style={styles.step}>STEP 1 OF 3</Text>
-        <Text style={styles.title}>What do you need to study?</Text>
-        <Text style={styles.lead}>
-          Write your exams, quizzes and assignments the way you'd say them. Anchor turns them into tasks for you to check.
-        </Text>
-        <TextInput
-          style={styles.textArea}
-          value={text}
-          onChangeText={t => { setText(t); if (error) setError(null); }}
-          multiline
-          textAlignVertical="top"
-          maxLength={MAX_PARSE_TEXT}
-          placeholder="e.g. Physics exam Thursday, chapters 3–4, chapter 4 is hard."
-          placeholderTextColor={ui.color.textMuted}
-          editable={!busy}
-          accessibilityLabel="Describe what you need to study"
-        />
-        <View style={styles.examples}>
-          {EXAMPLES.map(e => (
-            <View key={e} style={styles.example}><Text style={styles.exampleText}>{e}</Text></View>
-          ))}
-        </View>
-        {error && (
-          <View style={styles.errorBox}>
-            <Ionicons name="alert-circle-outline" size={16} color={ui.color.danger.text} />
-            <Text style={styles.errorText}>{error}</Text>
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: 12 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <SubHeader small="Step 1 of 3" title="What do you need to study?" onBack={nav.goBack} top={top} />
+        <View style={styles.column}>
+          <Txt t="body14" tone="muted" style={styles.lead}>
+            Write your exams, quizzes and assignments the way you’d say them. Anchor turns them into tasks for you to check.
+          </Txt>
+          <View style={styles.form}>
+            <Field
+              label="What’s coming up?"
+              tall={150}
+              error={!!error}
+              value={text}
+              onChangeText={t => { setText(t); if (error) setError(null); }}
+              maxLength={MAX_PARSE_TEXT}
+              placeholder="e.g. Physics exam Thursday, chapters 3–4, chapter 4 is hard."
+              editable={!busy}
+              accessibilityLabel="Describe what you need to study"
+            />
+            {error && <Txt t="small13" tone="danger" accessibilityRole="alert">{error}</Txt>}
           </View>
-        )}
+          <View style={styles.likes}>
+            <Txt t="small13" tone="muted">You can write things like</Txt>
+            <View style={styles.examples}>
+              {EXAMPLES.map(e => <Tag key={e} label={e} />)}
+            </View>
+          </View>
+        </View>
       </ScrollView>
 
-      <View style={styles.footer}>
-        <GlassButton
-          style={[styles.primaryBtn, !canContinue && styles.btnOff]}
-          onPress={onContinue}
-          disabled={!canContinue}
-          activeOpacity={0.85}
+      <BottomBar low>
+        <Button label="Continue" onPress={onContinue} busy={busy} busyLabel="Reading your tasks…" disabled={!canContinue && !busy} />
+        <Pressable
+          onPress={onManual}
+          disabled={busy}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.manual, { opacity: busy ? 0.45 : pressed ? 0.7 : 1 }]}
         >
-          {busy ? (
-            <>
-              <ActivityIndicator color={ui.color.onDark} />
-              <Text style={styles.primaryBtnText}>Reading your tasks…</Text>
-            </>
-          ) : (
-            <>
-              <Ionicons name="sparkles" size={15} color={ui.color.accent} />
-              <Text style={styles.primaryBtnText}>Continue</Text>
-            </>
-          )}
-        </GlassButton>
-        <TouchableOpacity style={styles.linkBtn} onPress={onManual} disabled={busy}>
-          <Text style={styles.linkBtnText}>Add manually instead</Text>
-        </TouchableOpacity>
-      </View>
+          <Txt t="body15">Add manually instead</Txt>
+        </Pressable>
+      </BottomBar>
     </KeyboardAvoidingView>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
-
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-  },
-  headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...ui.type.title, color: C.ink },
-
-  body:  { paddingHorizontal: ui.space.l5, paddingBottom: ui.space.l6, gap: ui.space.xxl },
-  step:  { fontSize: 12, fontWeight: '600', color: C.textMuted },
-  title: { fontSize: 22, fontWeight: '700', lineHeight: 28, color: C.ink },
-  lead:  { ...ui.type.body, color: C.textMuted, lineHeight: 21 },
-  textArea: {
-    minHeight: 170, borderRadius: ui.radius.xl, borderWidth: 1, borderColor: C.border,
-    backgroundColor: C.surface, padding: ui.space.xxl,
-    fontSize: 15, lineHeight: 22, color: C.ink,
-  },
-  examples:    { flexDirection: 'row', flexWrap: 'wrap', gap: ui.space.md },
-  example:     { paddingVertical: ui.space.sm, paddingHorizontal: ui.space.lg, borderRadius: ui.radius.pill, backgroundColor: C.surface },
-  exampleText: { fontSize: 12, color: C.textMuted },
-  errorBox: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.md,
-    padding: ui.space.xl, borderRadius: ui.radius.lg,
-    backgroundColor: C.danger.bg, borderWidth: 1, borderColor: C.danger.border,
-  },
-  errorText: { ...ui.type.bodySm, flex: 1, color: C.danger.text },
-
-  footer: {
-    paddingHorizontal: ui.space.l5, paddingTop: ui.space.md,
-    paddingBottom: Platform.OS === 'ios' ? 28 : ui.space.l6, gap: ui.space.lg,
-  },
-  primaryBtn: {
-    height: 52, borderRadius: ui.radius.xl, backgroundColor: C.inkStrong,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.md,
-  },
-  primaryBtnText: { ...ui.type.button, color: C.onDark },
-  btnOff:         { opacity: 0.5 },
-  linkBtn:        { height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  linkBtnText:    { fontSize: 14, fontWeight: '600', color: C.ink, textDecorationLine: 'underline' },
+  screen:   { flex: 1 },
+  column:   { paddingTop: 16, paddingHorizontal: GUTTER, gap: 20 },
+  lead:     { lineHeight: 20 },
+  form:     { gap: 6 },
+  likes:    { gap: 8 },
+  examples: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  manual:   { height: 44, alignItems: 'center', justifyContent: 'center' },
 });
