@@ -117,7 +117,12 @@
               "appExtensions": [
                 {
                   "bundleIdentifier": "dev.gradproject.anchor.widget",
-                  "targetName": "AnchorWidget"
+                  "targetName": "AnchorWidget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.dev.gradproject.anchor"
+                    ]
+                  }
                 },
                 {
                   "bundleIdentifier": "dev.gradproject.anchor.shieldconfig",

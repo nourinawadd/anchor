@@ -66,11 +66,34 @@ export const isSupported   = (): boolean => Platform.OS === 'ios';
 export const isNativeReady = (): boolean => Platform.OS === 'ios' && nativeLoadError === null;
 export const getLoadError  = (): Error | null => nativeLoadError;
 
+// What is running now. The widgets show the same timer (utils/useWidgets), also
+// when the user has turned Live Activities off.
+let running: LiveActivityStart | null = null;
+const watchers = new Set<(now: LiveActivityStart | null) => void>();
+function setRunning(now: LiveActivityStart | null) {
+  running = now;
+  watchers.forEach(w => w(now));
+}
+export const getRunning = (): LiveActivityStart | null => running;
+/** Calls back on every start, change and end. Returns how to stop. */
+export function watchRunning(watcher: (now: LiveActivityStart | null) => void): () => void {
+  watchers.add(watcher);
+  return () => { watchers.delete(watcher); };
+}
+
 export const areActivitiesEnabled = () => native.areActivitiesEnabled();
-export const startActivity        = (opts: LiveActivityStart) => native.startActivity(opts);
-export const updateActivity       = (opts: LiveActivityContent) => native.updateActivity(opts);
+export const startActivity        = (opts: LiveActivityStart) => {
+  setRunning(opts);
+  return native.startActivity(opts);
+};
+export const updateActivity       = (opts: LiveActivityContent) => {
+  if (running) setRunning({ ...running, ...opts });
+  return native.updateActivity(opts);
+};
 /** The card's look on the Lock Screen; null follows the phone. */
 export const setActivityAppearance = async (look: 'light' | 'dark' | null) => { await native.setAppearance?.(look); };
 // Always pass an object: the native side takes a Record argument.
-export const endActivity          = (opts: LiveActivityEnd = {}) =>
-  native.endActivity({ completed: !!opts.completed });
+export const endActivity          = (opts: LiveActivityEnd = {}) => {
+  setRunning(null);
+  return native.endActivity({ completed: !!opts.completed });
+};

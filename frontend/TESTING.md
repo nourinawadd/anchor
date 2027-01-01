@@ -528,6 +528,35 @@ session counts, and there are no freezes.
 
 ---
 
+## 17. Widgets and the Start button (`targets/widget`, `modules/anchor-widgets`)
+
+Needs a new build on a physical iPhone. The Start button needs iOS 18. Automated: `npm test` covers the
+data (`utils/widgetData.test.ts`), the links (`utils/deepLink.test.ts`), and that the Swift and the app use
+the same names (`utils/widgets.test.ts`).
+
+To add them: hold an empty place on the Home Screen → Edit → Add Widget → Anchor. For the Lock Screen: hold
+it → Customize → Lock Screen → tap the row under the clock, or one of the two buttons at the bottom.
+
+- [ ] **The gallery** lists Today's goal, Streak, Start a session, Up next, Your week and Ask the assistant.
+- [ ] **Today's goal:** the number matches Home. Finish a session: the water and the boat are higher within a few seconds.
+- [ ] **Goal reached:** the boat is at the top and "Goal reached" is in the water.
+- [ ] **Streak:** the number matches Home. The lantern is lit once today counts. Freezes show only when there are any.
+- [ ] **Up next:** today's blocks and events in order, and the next deadline. A block leaves the list when its time is over, without opening the app.
+- [ ] **Start on Up next** opens New session filled in with that block. Anywhere else on it opens the calendar.
+- [ ] **Your week:** seven drops, today last. They match Analytics.
+- [ ] **A running session** replaces Today's goal and Start with the timer. It ticks. Pause, resume and breaks show too. At the end: "Session complete" until the app is opened.
+- [ ] **Start a session** opens New session, never a running session by itself. With a session running it opens that one.
+- [ ] **Lock Screen circles:** the goal ring, the lantern with the number, and the octopus. The octopus opens the chat.
+- [ ] **The Start button** (Lock Screen corner, Control Center, Action button): shows the anchor, not a question mark. Opens New session with the app open, in the background, and closed.
+- [ ] **Cold launch** from each widget: the right screen, without the opening scene.
+- [ ] **Midnight:** the minutes are back to 0 and the lantern is off the next morning, before the app is opened.
+- [ ] **Sign out:** every widget says "Open Anchor". Nothing of the account stays. Tapping one opens the sign-in screen.
+- [ ] **Another account** signs in: the widgets show its numbers, never the old ones.
+- [ ] **Night:** dark widgets, with a few stars over the water. **Tinted and clear Home Screens:** everything can be read, the pictures keep their shades.
+- [ ] **Airplane mode:** the widgets keep what they have.
+- [ ] **Safari:** `anchor://start` opens New session and starts nothing. `anchor://start?minutes=600` is ignored.
+- [ ] **iOS 16.2–17 device** (if available): the widgets are there, only the Start button is missing.
+
 ## Results
 
 | Feature area            | Password | Google | Apple | Email-linked | Notes |
@@ -549,5 +578,6 @@ session counts, and there are no freezes.
 | 15. Course, chat, quiz  |          |        |       |              |       |
 | 16. Look, by day        |          |        |       |              |       |
 | 16. Look, at night      |          |        |       |              |       |
+| 17. Widgets             |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________
