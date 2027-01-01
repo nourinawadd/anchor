@@ -78,8 +78,10 @@ function readPrefill(p: NavParams): Prefill | null {
 // Focus-Risk: wait for the user to stop adjusting before asking the server.
 const RISK_DEBOUNCE_MS = 600;
 
-// Remember the last duration set (like the iOS Clock timer).
-const LAST_DURATION_KEY = '@anchor:lastDuration';
+// The time set on this visit. Opening New session starts from the default in
+// Settings; coming back from the NFC screens (which restores the same params
+// object, App.goBack) keeps the time already set.
+let visit: { params: NavParams; minutes: number } | null = null;
 
 // The category of the last session set up on this device.
 const LAST_CATEGORY_KEY = '@anchor:lastCategory';
@@ -117,9 +119,11 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   const [sessionName, setSessionName] = useState(prefill?.name ?? '');
 
   const [duration, setDuration] = useState(() =>
-    prefill?.minutes ?? (DURATIONS.includes(nav.user.preferredDuration) ? nav.user.preferredDuration : 25),
+    (visit?.params === nav.params ? visit.minutes : null)
+      ?? prefill?.minutes ?? (DURATIONS.includes(nav.user.preferredDuration) ? nav.user.preferredDuration : 25),
   );
-  const durationHydrated = useRef(false);
+  const visitParams = useRef(nav.params).current;
+  useEffect(() => { visit = { params: visitParams, minutes: duration }; }, [visitParams, duration]);
   // One kind of breaks at a time. Each kind keeps its own settings, so
   // switching between them never loses what was set up.
   const [breakKind,  setBreakKind]  = useState<BreakKind>(() =>
@@ -199,25 +203,6 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
     }));
     if (categoriesRefreshed && categories.length === 0) setScreenState('category-select');
   }, [categories, savedCategoryId, categoriesRefreshed, prefill]);
-
-  // Restore the last duration set, then persist any change.
-  useEffect(() => {
-    (async () => {
-      try {
-        const saved = await AsyncStorage.getItem(LAST_DURATION_KEY);
-        const n = saved ? parseInt(saved, 10) : NaN;
-        if (Number.isFinite(n) && n > 0 && !prefill?.minutes) setDuration(n);   // a pre-filled length wins
-      } catch {
-        // ignore — fall back to the default duration
-      }
-      durationHydrated.current = true;
-    })();
-  }, []);
-
-  useEffect(() => {
-    if (!durationHydrated.current) return;
-    AsyncStorage.setItem(LAST_DURATION_KEY, String(duration)).catch(() => {});
-  }, [duration]);
 
   // Open with the last mode picked; the first time, Medium only when blocked
   // apps are already set up. Only a mode the user taps is saved, so the

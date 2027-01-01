@@ -92,7 +92,7 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 ## 7. Settings & NFC (`SettingsScreen`, `ProfileScreen`, `NFCScreen`, `NFCSetupScreen`)
 - [ ] Change daily/weekly goals → Analytics health-score targets shift accordingly.
 - [ ] Change timezone → "today"/streak boundaries follow the new zone.
-- [ ] Change default timer mode/duration → reflected on the next Create Session.
+- [ ] Change default timer mode/duration → reflected on the next Create Session. A time set on the dial lasts only for that visit, and survives going to "Add an NFC tag" or the scan and back.
 - [ ] Register an NFC tag, see it listed, delete it.
 - [ ] Verify a registered tag → valid; an unknown tag → invalid.
 
