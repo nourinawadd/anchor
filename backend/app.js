@@ -4,6 +4,7 @@
 //
 // createApp() reads CORS_ORIGINS at call time, so callers must validate env
 // (server.js: assertEnv) or set it (tests: setup) before invoking it.
+import { fileURLToPath } from 'node:url';
 import express  from 'express';
 import mongoose from 'mongoose';
 import cors     from 'cors';
@@ -66,6 +67,14 @@ export function createApp() {
   app.set('trust proxy', 1);
 
   app.use(helmet());
+
+  // Pictures used in emails (utils/emailTemplates.js). Mail apps load them from
+  // other sites, which helmet's default same-origin policy would block.
+  app.use('/email', express.static(fileURLToPath(new URL('./public/email', import.meta.url)), {
+    maxAge: '30d',
+    setHeaders: (res) => res.set('Cross-Origin-Resource-Policy', 'cross-origin'),
+  }));
+
   app.use(cors({
     origin:      process.env.CORS_ORIGINS.split(',').map(o => o.trim()),
     credentials: false,
