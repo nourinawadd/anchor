@@ -3,21 +3,18 @@
 // synced to PATCH /user/settings (utils/userSettings). Goals and session
 // defaults open a bottom sheet; notifications have their own screen.
 import React, { useState, useEffect } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform,
-  TextInput, Alert, AppState, Linking,
-} from 'react-native';
-import AppModal from '../components/AppModal';
-import HeaderLeft from '../components/HeaderLeft';
+import { Alert, AppState, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
-import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
+import Dialog, { DialogButtons, DialogText } from '../components/Dialog';
 import {
   SettingsSection, SettingsRow, SwitchRow, ChipRow, SheetSubtitle, SheetFieldLabel,
 } from '../components/SettingsList';
+import {
+  Button, Card, Field, GUTTER, Lantern, Segmented, SmallButton, Spinner, SubHeader, TAB_BAR_SPACE, Txt, useUI,
+} from '../ui';
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
-import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
-import { TAB_BAR_SPACE, Spinner } from '../ui';
 import { isPadDevice, useResponsive } from '../utils/responsive';
 import { clearTemptations } from '../utils/temptationStore';
 import { apiFetch } from '../api/client';
@@ -26,8 +23,7 @@ import {
   isCalendarSupported, isCalendarSyncEnabled, setCalendarSyncEnabled, requestCalendarPermission,
   detectGoogleCalendars, isGoogleIncluded, setGoogleIncluded,
 } from '../utils/calendar';
-import { hLight } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
+import { hLight, hSelection } from '../utils/haptics';
 import { isHideSessionNamesEnabled, setHideSessionNamesEnabled } from '../utils/liveActivityPrivacy';
 import {
   WEEKLY_TARGETS, streakGoalLabel, streakText, type StreakMode, type StreakPreview,
@@ -36,12 +32,16 @@ import { dayMonth, longDay } from '../utils/dates';
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90];
 
-/** 120 → "2h", 90 → "1.5h". */
-const fmtGoal = (min: number) => `${Math.round((min / 60) * 10) / 10}h`;
+/** 120 → "2 h", 90 → "1.5 h". */
+const fmtGoal = (min: number) => `${Math.round((min / 60) * 10) / 10} h`;
+
+const MODES: { id: StreakMode; label: string }[] = [{ id: 'DAILY', label: 'Daily' }, { id: 'WEEKLY', label: 'Weekly' }];
 
 type Sheet = 'daily' | 'weekly' | 'session' | 'streak' | null;
 
 export default function SettingsScreen({ nav }: { nav: NavProps }) {
+  const c = useUI();
+  const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const { user, token } = nav;
   const save = (updates: Parameters<typeof updateAndSync>[1]) => updateAndSync(nav, updates);
@@ -179,7 +179,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   };
 
   // Row values
-  const sessionDefaults = `${user.preferredDuration} min · ${user.pomodoroEnabled ? 'Pomodoro' : 'Countdown'}`;
+  const sessionDefaults = `${user.preferredDuration} min, ${user.pomodoroEnabled ? 'Pomodoro' : 'Countdown'}`;
   const tagCount = nav.userTags.length;
   const notifyOn = Object.values(user.notify).filter(Boolean).length;
   const googleConnected = googleCount > 0;
@@ -192,132 +192,131 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={s.root}>
       <ScrollView
-        contentContainerStyle={[s.container, { paddingHorizontal: ui.space.l3 + sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={s.header}>
-          <HeaderLeft nav={nav} style={s.headerBtn} size={24} />
-          <Text style={s.title}>Settings</Text>
-        </View>
+        <SubHeader big title="Settings" onBack={() => { if (nav.canGoBack) nav.goBack(); else nav.reset('Profile'); }} top={top} />
 
-        {/* 1. Account */}
-        <SettingsSection>
-          <View style={s.profileRow}>
-            <View style={s.avatar}><Text style={s.avatarTxt}>{initial}</Text></View>
-            <View style={s.profileInfo}>
-              <Text style={s.profileName} numberOfLines={1}>{user.name}</Text>
-              <Text style={s.profileMeta} numberOfLines={1}>
-                {[user.email, memberSince && `since ${memberSince}`].filter(Boolean).join(' · ')}
-              </Text>
+        <View style={s.column}>
+          {/* 1. Account */}
+          <SettingsSection>
+            <View style={s.account}>
+              <View style={[s.avatar, { borderColor: c.ink, backgroundColor: c.water }]} accessibilityElementsHidden>
+                <Txt t="chat18" allowFontScaling={false}>{initial}</Txt>
+              </View>
+              <View style={s.grow}>
+                <Txt t="body16" numberOfLines={1}>{user.name}</Txt>
+                <Txt t="small13" tone="muted" numberOfLines={1}>
+                  {[user.email, memberSince && `since ${memberSince}`].filter(Boolean).join(', ')}
+                </Txt>
+              </View>
             </View>
-          </View>
-          {user.hasPassword && (
-            <SettingsRow label="Change password" onPress={() => nav.navigate('ChangePassword')} />
-          )}
-        </SettingsSection>
-
-        {/* 2. Focus */}
-        <SettingsSection label="FOCUS">
-          <SettingsRow label="Daily goal"  value={fmtGoal(user.dailyGoalMinutes)}  onPress={() => setSheet('daily')} />
-          <SettingsRow label="Weekly goal" value={fmtGoal(user.weeklyGoalMinutes)} onPress={() => setSheet('weekly')} />
-          <SettingsRow label="Session defaults" value={sessionDefaults} onPress={() => setSheet('session')} />
-          <SettingsRow label="Streak goal" value={streakGoal} onPress={() => setSheet('streak')} />
-        </SettingsSection>
-
-        {/* Study: what the AI remembers about how the student studies */}
-        <SettingsSection label="STUDY">
-          <SettingsRow label="My memory" onPress={() => nav.navigate('Memory')} />
-        </SettingsSection>
-
-        {/* 3. Calendars */}
-        {isCalendarSupported() && (
-          <SettingsSection
-            label="CALENDARS"
-            footnote="Shows your calendar events in Anchor and adds completed sessions to an Anchor calendar."
-          >
-            <SwitchRow label="Apple Calendar" value={calendarSyncEnabled} onChange={onToggleCalendarSync} />
-            {googleConnected ? (
-              <SwitchRow
-                label="Google Calendar"
-                detail="Connected via iPhone"
-                value={calendarSyncEnabled && includeGoogle}
-                onChange={onToggleGoogle}
-                disabled={!calendarSyncEnabled}
-              />
-            ) : (
-              <SettingsRow
-                label="Google Calendar"
-                badge="New"
-                right={
-                  <TouchableOpacity
-                    style={s.connectBtn}
-                    onPress={() => { hLight(); setConnectOpen(true); }}
-                    activeOpacity={0.7}
-                    accessibilityLabel="Connect Google Calendar"
-                  >
-                    <Text style={s.connectTxt}>Connect</Text>
-                  </TouchableOpacity>
-                }
-              />
+            {user.hasPassword && (
+              <SettingsRow label="Change password" onPress={() => nav.navigate('ChangePassword')} />
             )}
           </SettingsSection>
-        )}
 
-        {/* Privacy: the Live Activity is readable on the Lock Screen and Apple Watch */}
-        {Platform.OS === 'ios' && (
-          <SettingsSection
-            label="PRIVACY"
-            footnote="Shows 'Focus session' instead of the session name on the Lock Screen, Dynamic Island and Apple Watch. Applies from your next session."
-          >
-            <SwitchRow
-              label="Hide session names"
-              value={hideSessionNames}
-              onChange={onToggleHideSessionNames}
-            />
+          {/* 2. Focus */}
+          <SettingsSection label="Focus">
+            <SettingsRow label="Daily goal"  value={fmtGoal(user.dailyGoalMinutes)}  onPress={() => setSheet('daily')} />
+            <SettingsRow label="Weekly goal" value={fmtGoal(user.weeklyGoalMinutes)} onPress={() => setSheet('weekly')} />
+            <SettingsRow label="Session defaults" value={sessionDefaults} onPress={() => setSheet('session')} />
+            <SettingsRow label="Streak goal" value={streakGoal} onPress={() => setSheet('streak')} />
           </SettingsSection>
-        )}
 
-        {/* 4. Device */}
-        <SettingsSection label="DEVICE">
-          {!isPadDevice && (
-            <SettingsRow
-              label="NFC tags"
-              value={tagCount === 0 ? 'None' : String(tagCount)}
-              onPress={() => nav.navigate('NFCSetup')}
-            />
+          {/* Study: what the AI remembers about how the student studies */}
+          <SettingsSection label="Study">
+            <SettingsRow label="My memory" onPress={() => nav.navigate('Memory')} />
+          </SettingsSection>
+
+          {/* 3. Calendars */}
+          {isCalendarSupported() && (
+            <SettingsSection
+              label="Calendars"
+              footnote="Shows your calendar events in Anchor and adds completed sessions to an Anchor calendar."
+            >
+              <SwitchRow label="Apple Calendar" value={calendarSyncEnabled} onChange={onToggleCalendarSync} />
+              {googleConnected ? (
+                <SwitchRow
+                  label="Google Calendar"
+                  detail="Connected via iPhone"
+                  value={calendarSyncEnabled && includeGoogle}
+                  onChange={onToggleGoogle}
+                  disabled={!calendarSyncEnabled}
+                />
+              ) : (
+                <SettingsRow
+                  label="Google Calendar"
+                  badge="New"
+                  right={
+                    <SmallButton
+                      kind="secondary"
+                      label="Connect"
+                      onPress={() => { hLight(); setConnectOpen(true); }}
+                      accessibilityLabel="Connect Google Calendar"
+                    />
+                  }
+                />
+              )}
+            </SettingsSection>
           )}
-          <SettingsRow
-            label="Notifications"
-            value={user.notificationsEnabled ? `${notifyOn} on` : 'Off'}
-            onPress={() => nav.navigate('NotificationSettings')}
-          />
-        </SettingsSection>
 
-        {/* Development builds only: Strict mode lock detection test. */}
-        {__DEV__ && (
-          <SettingsSection label="DEVELOPER">
-            <SettingsRow label="Lock detection test" onPress={() => nav.navigate('PresenceTest')} />
-            <SettingsRow label="New UI parts" onPress={() => nav.navigate('UiParts')} />
+          {/* Privacy: the Live Activity is readable on the Lock Screen and Apple Watch */}
+          {Platform.OS === 'ios' && (
+            <SettingsSection
+              label="Privacy"
+              footnote="Shows “Focus session” instead of the name on the Lock Screen, Dynamic Island and Apple Watch."
+            >
+              <SwitchRow
+                label="Hide session names"
+                value={hideSessionNames}
+                onChange={onToggleHideSessionNames}
+              />
+            </SettingsSection>
+          )}
+
+          {/* 4. Device */}
+          <SettingsSection label="Device">
+            {!isPadDevice && (
+              <SettingsRow
+                label="NFC tags"
+                value={tagCount === 0 ? 'None' : String(tagCount)}
+                onPress={() => nav.navigate('NFCSetup')}
+              />
+            )}
+            <SettingsRow
+              label="Notifications"
+              value={user.notificationsEnabled ? `${notifyOn} on` : 'Off'}
+              onPress={() => nav.navigate('NotificationSettings')}
+            />
           </SettingsSection>
-        )}
 
-        {/* 5. Sign out / delete */}
-        <SettingsSection>
-          <SettingsRow label="Sign out" labelStyle={s.signOut} onPress={nav.requestSignOut} chevron={false} />
-          <SettingsRow
-            label="Delete all sessions"
-            labelStyle={s.deleteLabel}
-            onPress={deleteAllSessions}
-            chevron={false}
-            right={wiping ? <Spinner size={20} /> : undefined}
-          />
-          <SettingsRow
-            label="Delete account"
-            labelStyle={s.deleteLabel}
-            onPress={() => { setConfirmText(''); setDeleteModal(true); }}
-            chevron={false}
-          />
-        </SettingsSection>
+          {/* Development builds only: Strict mode lock detection test. */}
+          {__DEV__ && (
+            <SettingsSection label="Developer">
+              <SettingsRow label="Lock detection test" onPress={() => nav.navigate('PresenceTest')} />
+              <SettingsRow label="New UI parts" onPress={() => nav.navigate('UiParts')} />
+            </SettingsSection>
+          )}
+
+          {/* 5. Sign out / delete */}
+          <SettingsSection>
+            <SettingsRow label="Sign out" onPress={nav.requestSignOut} chevron={false} />
+            <SettingsRow
+              label="Delete all sessions"
+              labelStyle={{ color: c.danger }}
+              onPress={deleteAllSessions}
+              chevron={false}
+              right={wiping ? <Spinner size={20} /> : undefined}
+            />
+            <SettingsRow
+              label="Delete account"
+              labelStyle={{ color: c.danger }}
+              onPress={() => { setConfirmText(''); setDeleteModal(true); }}
+              chevron={false}
+            />
+          </SettingsSection>
+        </View>
       </ScrollView>
 
       {/* ── Sheets ── */}
@@ -342,22 +341,22 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
       </BottomSheet>
 
       <BottomSheet visible={sheet === 'session'} onClose={() => setSheet(null)} title="Session defaults">
-        <SheetSubtitle>Pre-selected when you open New Session.</SheetSubtitle>
-        <SheetFieldLabel>DURATION</SheetFieldLabel>
+        <SheetSubtitle>Already chosen when you open New session.</SheetSubtitle>
+        <SheetFieldLabel>Duration</SheetFieldLabel>
         <ChipRow
           options={DURATION_OPTIONS}
           active={user.preferredDuration}
           onSelect={v => save({ preferredDuration: v })}
           labelOf={v => `${v} min`}
         />
-        <Card flat padding={0} style={s.sheetCard}>
+        <Card>
           <SwitchRow
             label="Pomodoro mode"
+            detail="25 min focus, 5 min break"
             value={user.pomodoroEnabled}
             onChange={v => save({ pomodoroEnabled: v })}
           />
         </Card>
-        <Text style={s.sheetNote}>Pomodoro: 25 min focus / 5 min break.</Text>
       </BottomSheet>
 
       <StreakGoalSheet nav={nav} visible={sheet === 'streak'} onClose={() => setSheet(null)} />
@@ -375,61 +374,39 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
               ? 'Come back to Anchor. Your Google calendars show up here.'
               : 'Come back to Anchor and turn on Apple Calendar so Anchor can read them.',
           ].map((step, i) => (
-            <View key={i} style={s.stepRow}>
-              <View style={s.stepNum}><Text style={s.stepNumTxt}>{i + 1}</Text></View>
-              <Text style={s.stepTxt}>{step}</Text>
+            <View key={i} style={s.step}>
+              <View style={[s.stepNumber, { borderColor: c.line, backgroundColor: c.solid }]}>
+                <Txt t="label13" allowFontScaling={false}>{i + 1}</Txt>
+              </View>
+              <Txt t="body15" style={s.stepText}>{step}</Txt>
             </View>
           ))}
-          <GlassButton style={s.sheetBtn} onPress={openIOSSettings} activeOpacity={0.85}>
-            <Text style={s.sheetBtnTxt}>Open Settings</Text>
-          </GlassButton>
-          <Text style={s.sheetNote}>Settings opens on Anchor's page. Go back to the main list to find Apps → Calendar.</Text>
+          <Button label="Open Settings" onPress={openIOSSettings} />
+          <Txt t="tiny12" tone="muted" center>Settings opens on Anchor's page. Go back to the main list to find Apps → Calendar.</Txt>
         </BottomSheet>
       )}
 
-      <AppModal
-        visible={deleteModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setDeleteModal(false)}
-      >
-        <View style={s.modalOverlay}>
-          <View style={s.modalCard}>
-            <Text style={s.modalTitle}>Delete account?</Text>
-            <Text style={s.modalSub}>
-              This permanently erases your account, sessions, statistics, and tags.
-              It cannot be undone. Type DELETE to confirm.
-            </Text>
-            <TextInput
-              style={s.modalInput}
-              value={confirmText}
-              onChangeText={setConfirmText}
-              placeholder="DELETE"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="characters"
-              autoCorrect={false}
-            />
-            <View style={s.modalActions}>
-              <GlassButton
-                style={s.modalCancelBtn}
-                onPress={() => setDeleteModal(false)}
-                disabled={deleting}
-              >
-                <Text style={s.modalCancelText}>Cancel</Text>
-              </GlassButton>
-              <GlassButton
-                style={[s.modalDeleteBtn, (!deleteArmed || deleting) && { opacity: 0.45 }]}
-                onPress={deleteAccount}
-                disabled={!deleteArmed || deleting}
-              >
-                {deleting
-                  ? <Spinner color={colors.white} size={20} />
-                  : <Text style={s.modalDeleteText}>Delete</Text>}
-              </GlassButton>
-            </View>
-          </View>
-        </View>
-      </AppModal>
+      <Dialog visible={deleteModal} onRequestClose={() => setDeleteModal(false)}>
+        <DialogText
+          title="Delete account?"
+          text="This permanently erases your account, sessions, statistics and tags. It can’t be undone."
+        />
+        {/* No letterSpacing: on iOS it spaces out the placeholder ("D E L E T E")
+            and lags typing — a known iOS TextInput rendering/perf bug. */}
+        <Field
+          label="Type DELETE to confirm"
+          value={confirmText}
+          onChangeText={setConfirmText}
+          placeholder="DELETE"
+          autoCapitalize="characters"
+          autoCorrect={false}
+        />
+        <DialogButtons
+          onCancel={() => setDeleteModal(false)}
+          cancelDisabled={deleting}
+          action={{ kind: 'coral', label: 'Delete', onPress: deleteAccount, disabled: !deleteArmed, busy: deleting }}
+        />
+      </Dialog>
     </View>
   );
 }
@@ -495,91 +472,47 @@ function StreakGoalSheet({ nav, visible, onClose }: { nav: NavProps; visible: bo
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Streak goal">
-      <SheetSubtitle>
+      <SheetSubtitle style={s.streakIntro}>
         Daily counts days in a row with a focus session of 15 minutes or more. Weekly counts weeks in a row where you reach your number of focus days.
       </SheetSubtitle>
-      <ChipRow<StreakMode>
-        options={['DAILY', 'WEEKLY']}
-        active={mode}
-        onSelect={setMode}
-        labelOf={v => (v === 'DAILY' ? 'Daily' : 'Weekly')}
-      />
+      <Segmented items={MODES} value={mode} onChange={v => { hSelection(); setMode(v); }} />
       {mode === 'WEEKLY' && (
         <>
-          <SheetFieldLabel>FOCUS DAYS PER WEEK</SheetFieldLabel>
-          <ChipRow options={WEEKLY_TARGETS} active={target} onSelect={setTarget} />
+          <SheetFieldLabel>Focus days per week</SheetFieldLabel>
+          <ChipRow options={WEEKLY_TARGETS} active={target} onSelect={setTarget} columns={7} />
         </>
       )}
-      <Card flat padding={ui.space.xxl} style={s.sheetCard}>
-        {preview || failed
-          ? <Text style={s.streakOutcome}>{outcome}</Text>
-          : <Spinner size={20} />}
+      <Card>
+        <View style={s.outcome}>
+          <Lantern size={54} />
+          {preview || failed
+            ? <Txt t="body15" style={s.outcomeText}>{outcome}</Txt>
+            : <Spinner size={20} />}
+        </View>
       </Card>
-      <GlassButton
-        style={[s.sheetBtn, !canSave && { opacity: 0.45 }]}
-        onPress={save}
-        disabled={!canSave}
-        activeOpacity={0.85}
-      >
-        {saving ? <Spinner color={C.onDark} size={20} /> : <Text style={s.sheetBtnTxt}>Save</Text>}
-      </GlassButton>
-      <Text style={s.sheetNote}>
-        A change starts on Saturday, when the next week begins, so it can't rescue a streak this week.
-      </Text>
+      <Button label="Save" onPress={save} busy={saving} disabled={!canSave && !saving} />
+      <Txt t="tiny12" tone="muted" center>
+        A change starts on Saturday, when the next week begins, so it can’t rescue a streak this week.
+      </Txt>
     </BottomSheet>
   );
 }
 
-const C = ui.color;
-
 const s = StyleSheet.create({
-  root:      { flex: 1, backgroundColor: 'transparent' },
-  container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, gap: ui.space.lg },
-  header:    { flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, marginBottom: ui.space.lg },
-  headerBtn: { width: 40, height: 40, justifyContent: 'center' },
-  title:     { fontSize: 26, fontWeight: '700', color: C.ink },
+  root:    { flex: 1 },
+  column:  { paddingTop: 16, paddingHorizontal: GUTTER, gap: 20 },
+  grow:    { flex: 1, minWidth: 0 },
 
-  // Account card
-  profileRow:  { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, paddingHorizontal: ui.space.xxl, paddingVertical: ui.space.xl },
-  avatar:      { width: 44, height: 44, borderRadius: 22, backgroundColor: C.inkStrong, justifyContent: 'center', alignItems: 'center' },
-  avatarTxt:   { color: C.onDark, fontWeight: '700', fontSize: 18 },
-  profileInfo: { flex: 1, minWidth: 0 },
-  profileName: { fontSize: 16, fontWeight: '700', color: C.ink, marginBottom: 2 },
-  profileMeta: { fontSize: 12, color: C.textMuted },
+  account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
+  avatar:  { width: 44, height: 44, borderWidth: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 
-  // Google Calendar "Connect" outline pill
-  connectBtn: {
-    paddingHorizontal: ui.space.xxl, paddingVertical: 5, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.border,
-  },
-  connectTxt: { fontSize: 13, fontWeight: '600', color: C.ink },
+  // Connect Google Calendar
+  step:       { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  stepNumber: { width: 24, height: 24, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  stepText:   { flex: 1, lineHeight: 21, paddingTop: 1 },
 
-  // Last card
-  signOut:     { fontWeight: '600', color: colors.ink },   // #313852
-  deleteLabel: { fontWeight: '600', color: C.danger.solid },
-
-  // Sheets
-  sheetCard:   { borderWidth: 1, borderColor: C.ground, borderRadius: ui.radius.lg, overflow: 'hidden' },
-  stepRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  stepNum:     { width: 22, height: 22, borderRadius: 11, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  stepNumTxt:  { fontSize: 12, fontWeight: '700', color: C.onDark },
-  stepTxt:     { flex: 1, fontSize: 15, color: C.ink, lineHeight: 21 },
-  sheetBtn:    { height: 52, borderRadius: ui.radius.lg, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
-  sheetBtnTxt: { fontSize: 15, fontWeight: '700', color: C.onDark },
-  sheetNote:   { fontSize: 12, color: C.textMuted, textAlign: 'center' },
-  streakOutcome: { fontSize: 15, color: C.ink, lineHeight: 21 },
-
-  // Account deletion
-  modalOverlay:    { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 32 },
-  modalCard:       { backgroundColor: colors.white, borderRadius: radii.xl, padding: 24, width: '100%', maxWidth: 340 },
-  modalTitle:      { fontSize: fontSize.xl - 1, fontWeight: '700', color: colors.ink, marginBottom: 8 },
-  modalSub:        { fontSize: fontSize.sm, color: colors.muted, lineHeight: 20, marginBottom: 16 },
-  // No letterSpacing: on iOS it spaces out the placeholder ("D E L E T E") and
-  // lags typing — a known iOS TextInput rendering/perf bug.
-  modalInput:      { borderWidth: 1.5, borderColor: colors.border, borderRadius: radii.md, padding: spacing.md, fontSize: fontSize.md, color: colors.ink, marginBottom: 16 },
-  modalActions:    { flexDirection: 'row', gap: 12 },
-  modalCancelBtn:  { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: radii.md, backgroundColor: colors.border },
-  modalCancelText: { fontSize: fontSize.md, fontWeight: '600', color: colors.inkSoft },
-  modalDeleteBtn:  { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: radii.md, backgroundColor: colors.danger },
-  modalDeleteText: { fontSize: fontSize.md, fontWeight: '700', color: colors.white },
+  // Streak goal
+  streakIntro: { marginTop: -8 },
+  outcome:     { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingLeft: 10, paddingRight: 16 },
+  outcomeText: { flex: 1, lineHeight: 21 },
 });

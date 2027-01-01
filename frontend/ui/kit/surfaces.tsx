@@ -1,6 +1,6 @@
 // Cards, rows, headers, sheets and the bottom bar. Sizes are the design's.
 import React from 'react';
-import { Platform, Pressable, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { fonts, gloss, GUTTER, lift, radius, type BadgeColor, type SubjectColor } from '../theme';
 import { useUI } from '../ThemeProvider';
@@ -51,15 +51,15 @@ export function Row({ title, detail, icon, lead, end, under, first, onPress, onL
 }
 
 /**
- * A 50 pt settings row: label, value, arrow. `tall` is the 52 pt one on New session.
+ * A 50 pt settings row: label, value, arrow. `tall` is the 52 pt one on New session, or 56 for My memory.
  * Like Row: without onPress it isn't one VoiceOver element, so a switch or button in its `end` can be reached.
  */
-export function SettingRow({ label, value, small, smallTone = 'muted', icon, end, first, tall, onPress, tone = 'ink' }: { label: string; value?: string; small?: string; smallTone?: 'muted' | 'danger'; icon?: IconName; end?: React.ReactNode; first?: boolean; tall?: boolean; onPress?: () => void; tone?: 'ink' | 'danger' }) {
+export function SettingRow({ label, labelStyle, value, small, smallTone = 'muted', icon, end, first, tall, onPress, tone = 'ink', accessibilityLabel }: { label: string; labelStyle?: StyleProp<TextStyle>; value?: string; small?: string; smallTone?: 'muted' | 'danger'; icon?: IconName; end?: React.ReactNode; first?: boolean; tall?: boolean | 56; onPress?: () => void; tone?: 'ink' | 'danger'; accessibilityLabel?: string }) {
   const c = useUI();
   return (
-    <Pressable onPress={onPress} disabled={!onPress} accessible={!!onPress} accessibilityRole={onPress ? 'button' : undefined} style={({ pressed }) => [s.setting, tall && { minHeight: 52 }, !!icon && { gap: 12 }, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
+    <Pressable onPress={onPress} disabled={!onPress} accessible={!!onPress} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} style={({ pressed }) => [s.setting, !!tall && { minHeight: tall === 56 ? 56 : 52 }, !!icon && { gap: 12 }, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
       {icon && <Icon name={icon} size={18} weight={1.6} />}
-      <View style={s.grow}><Txt t="body15" tone={tone}>{label}</Txt>{!!small && <Txt t="tiny12" tone={smallTone}>{small}</Txt>}</View>
+      <View style={s.grow}><Txt t="body15" tone={tone} style={labelStyle}>{label}</Txt>{!!small && <Txt t="tiny12" tone={smallTone}>{small}</Txt>}</View>
       {!!value && <Txt t="body14" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>{value}</Txt>}
       {end ?? (onPress && <Icon name="next" size={16} />)}
     </Pressable>

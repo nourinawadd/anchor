@@ -4,32 +4,34 @@
 // all existing sessions and returns a fresh token pair, which we swap in so
 // this device stays signed in while other devices are logged out.
 import React, { useState } from 'react';
-import {
-  View, Text, TextInput, Alert,
-  StyleSheet, KeyboardAvoidingView, Platform, ScrollView,
-} from 'react-native';
-import HeaderLeft from '../components/HeaderLeft';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
+import { AuthCard, AuthField } from '../components/auth/AuthPage';
+import { Button, GUTTER, Note, SubHeader, Txt } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch, setTokens } from '../api/client';
-import { GlassButton } from '../components/Glass';
 
 const MIN_PASSWORD = 8;
 
+// Under which field the error goes; 'form' is a message from the server.
+type ErrorAt = 'current' | 'next' | 'confirm' | 'form';
+
 export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
+  const { top, bottom } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const [current, setCurrent] = useState('');
   const [next,    setNext]    = useState('');
   const [confirm, setConfirm] = useState('');
-  const [error,   setError]   = useState<string | null>(null);
+  const [error,   setError]   = useState<{ at: ErrorAt; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const submit = async () => {
     if (loading) return;
-    if (!current)                    { setError('Enter your current password'); return; }
-    if (next.length < MIN_PASSWORD)  { setError(`New password must be at least ${MIN_PASSWORD} characters`); return; }
-    if (next === current)            { setError('New password must be different from the current one'); return; }
-    if (next !== confirm)            { setError('Passwords do not match'); return; }
+    if (!current)                    { setError({ at: 'current', text: 'Enter your current password' }); return; }
+    if (next.length < MIN_PASSWORD)  { setError({ at: 'next', text: `New password must be at least ${MIN_PASSWORD} characters` }); return; }
+    if (next === current)            { setError({ at: 'next', text: 'New password must be different from the current one' }); return; }
+    if (next !== confirm)            { setError({ at: 'confirm', text: 'Passwords do not match' }); return; }
     setLoading(true);
     setError(null);
     try {
@@ -45,77 +47,53 @@ export default function ChangePasswordScreen({ nav }: { nav: NavProps }) {
       Alert.alert('Password changed', 'Your password has been updated. Other devices have been signed out.');
       nav.backTo('Settings');
     } catch (e: any) {
-      setError(e.message ?? 'Could not change your password. Try again.');
+      setError({ at: 'form', text: e.message ?? 'Could not change your password. Try again.' });
     } finally {
       setLoading(false);
     }
   };
 
+  const at = (field: ErrorAt) => (error?.at === field ? error.text : undefined);
+
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.container, { paddingHorizontal: 28 + sidePadding }]} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: Math.max(34, bottom) + (nav.hasLiveSession ? 60 : 0) }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <SubHeader title="Change password" onBack={nav.goBack} top={top} />
 
-        <View style={styles.header}>
-          <HeaderLeft nav={nav} style={styles.backBtn} size={26} color="#313852" />
-          <Text style={styles.title}>Change Password</Text>
-          <View style={styles.headerSpacer} />
+        <View style={s.column}>
+          <Txt t="body14" tone="muted" style={s.intro}>Changing it signs you out everywhere else.</Txt>
+
+          <AuthCard>
+            {error?.at === 'form' && <Note icon="alert" tone="coral">{error.text}</Note>}
+            <AuthField
+              label="Current password" placeholder="Current password" error={at('current')}
+              value={current} onChangeText={setCurrent} secureTextEntry autoFocus
+              textContentType="password" autoComplete="current-password" autoCapitalize="none" autoCorrect={false}
+            />
+            <AuthField
+              label="New password" placeholder="At least 8 characters" error={at('next')}
+              value={next} onChangeText={setNext} secureTextEntry
+              textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
+            />
+            <AuthField
+              label="Confirm new password" placeholder="Type it again" error={at('confirm')}
+              value={confirm} onChangeText={setConfirm} secureTextEntry
+              textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
+            />
+            <Button label="Update password" onPress={submit} busy={loading} busyLabel="Updating…" />
+          </AuthCard>
         </View>
-
-        <Text style={styles.subtitle}>
-          Choose a strong new password. Changing it signs you out everywhere else.
-        </Text>
-
-        {error && <Text style={styles.apiError}>{error}</Text>}
-
-        <Text style={styles.label}>CURRENT PASSWORD</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Current password" placeholderTextColor="#C3CAD4"
-          value={current} onChangeText={setCurrent} secureTextEntry autoFocus
-          textContentType="password" autoComplete="current-password" autoCapitalize="none" autoCorrect={false}
-        />
-
-        <Text style={styles.label}>NEW PASSWORD</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="At least 8 characters" placeholderTextColor="#C3CAD4"
-          value={next} onChangeText={setNext} secureTextEntry
-          textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
-        />
-
-        <Text style={styles.label}>CONFIRM NEW PASSWORD</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Re-enter new password" placeholderTextColor="#C3CAD4"
-          value={confirm} onChangeText={setConfirm} secureTextEntry
-          textContentType="newPassword" autoComplete="new-password" autoCapitalize="none" autoCorrect={false}
-        />
-
-        <GlassButton
-          style={[styles.button, loading && styles.buttonDisabled]}
-          onPress={submit}
-          disabled={loading}
-        >
-          <Text style={styles.buttonText}>{loading ? 'Updating…' : 'Update password'}</Text>
-        </GlassButton>
-
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: 'transparent' },
-  container:      { padding: 28, paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 40 },
-  header:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
-  backBtn:        { width: 40, height: 40, justifyContent: 'center' },
-  title:          { fontSize: 20, fontWeight: '700', color: '#313852' },
-  headerSpacer:   { width: 40 },
-  subtitle:       { fontSize: 14, color: '#2F2F2F', marginBottom: 24, lineHeight: 21 },
-  apiError:       { color: '#2F2F2F', fontSize: 13, marginBottom: 16, padding: 10, backgroundColor: '#C3CAD4', borderRadius: 8 },
-  label:          { fontSize: 11, fontWeight: '600', color: '#2F2F2F', letterSpacing: 1, marginBottom: 6, marginTop: 4 },
-  input:          { borderWidth: 1, borderColor: '#C3CAD4', borderRadius: 10, padding: 14, fontSize: 15, color: '#313852', marginBottom: 12 },
-  button:         { backgroundColor: '#313852', borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginTop: 12 },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText:     { color: '#fff', fontSize: 16, fontWeight: '600' },
+const s = StyleSheet.create({
+  root:   { flex: 1 },
+  column: { paddingTop: 6, paddingHorizontal: GUTTER, gap: 16 },
+  intro:  { lineHeight: 20 },
 });
