@@ -231,7 +231,7 @@ export default function StudyScreen({ nav }: { nav: NavProps }) {
         </View>
       </ScrollView>
 
-      <AssistantButton nav={nav} onStudy />
+      <AssistantButton nav={nav} onAddCourse={() => setAddOpen(true)} />
 
       <AddCourseSheet
         visible={addOpen}

@@ -458,7 +458,7 @@ session counts, and there are no freezes.
 - [ ] Airplane mode, first open: "Couldn't load your plan. Tap to try again." and "Tasks unavailable" on the tiles. Pulling down once online fixes both.
 - [ ] "Next deadline" on Study and on Home is the same task (Home only looks 14 days ahead).
 - [ ] Swipe down on any part of the octopus's sheet, also on a row and near the bottom: it follows the finger and closes, and no row opens. A short pull springs back. A tap on a row still works.
-- [ ] The octopus on Study and AI Insights: Focus Coach opens the coach, Ask anything opens the chat. Your courses closes the sheet on Study and opens Study from AI Insights.
+- [ ] The octopus on Study and AI Insights: Focus Coach opens the coach, Ask anything opens the chat. Your courses opens Study from AI Insights. On Study it opens the course; with two or three it lists them first; with none it opens Add a course.
 - [ ] Tap the octopus many times quickly, and a row of its sheet many times: one sheet or screen opens, and the app still answers. The same for opening and closing any sheet quickly.
 - [ ] Focus Coach: swipe down on a message, on the empty space and on the title closes it. So it does on plain text in the other sheets (Focus health, a milestone). In the coach, the conversation closes it while it fits, also after the keyboard was open. A long one first scrolls to its top; the header always closes it.
 - [ ] Every wait shows the porthole with the sea in it: Analytics periods, pull to refresh, buttons that are working.
