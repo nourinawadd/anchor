@@ -52,7 +52,7 @@ const DayCell = React.memo(function DayCell({ day, isToday, goal, ring, due, pla
       accessibilityState={{ selected, disabled }}
     >
       <DayDrop
-        size={42}
+        size={DAY}
         day={parseDay(day).getDate()}
         goal={goal}
         today={isToday && !outside}
@@ -112,17 +112,25 @@ type MonthGridProps = SharedProps & {
   month: number;                 // 0–11
 };
 
-/** Weekday header + the month's 4–6 weeks; neighbouring months' days are muted. */
-export function MonthGrid({ year, month, ...rest }: MonthGridProps) {
-  const last  = lastOfMonth(year, month);
+/** The month's 4–6 weeks, each 7 days from Saturday. */
+export function monthWeeks(year: number, month: number): string[][] {
+  const last = lastOfMonth(year, month);
   const weeks: string[][] = [];
   for (let start = weekStartOf(firstOfMonth(year, month)); start <= last; start = addDays(start, 7)) {
     weeks.push(Array.from({ length: 7 }, (_, i) => addDays(start, i)));
   }
+  return weeks;
+}
+
+/** Height of this many DayRows with the grid's gap between them. */
+export const weeksHeight = (n: number) => n * CELL_H + (n - 1) * WEEK_GAP;
+
+/** Weekday header + the month's 4–6 weeks; neighbouring months' days are muted. */
+export function MonthGrid({ year, month, ...rest }: MonthGridProps) {
   return (
     <View style={styles.grid}>
       <WeekdayHeader />
-      {weeks.map(w => <DayRow key={w[0]} days={w} month={month} {...rest} />)}
+      {monthWeeks(year, month).map(w => <DayRow key={w[0]} days={w} month={month} {...rest} />)}
     </View>
   );
 }
@@ -171,16 +179,19 @@ export function CalendarLegend() {
   );
 }
 
+const DAY = 42, DOT = 6;
+const CELL_H = DAY + 1 + DOT;
+const WEEK_GAP = 3;
+
 const styles = StyleSheet.create({
   picker:    { gap: 4 },
   pickerNav: { flexDirection: 'row', alignItems: 'center' },
 
-  grid:   { gap: 3 },
+  grid:   { gap: WEEK_GAP },
   row:    { flexDirection: 'row' },
   letter: { flex: 1 },
-  // 42 + 1 + 6 = 49 high.
-  cell:   { flex: 1, alignItems: 'center', gap: 1 },
-  dot:    { width: 6, height: 6, borderRadius: 3 },
+  cell:   { flex: 1, height: CELL_H, alignItems: 'center', gap: 1 },
+  dot:    { width: DOT, height: DOT, borderRadius: DOT / 2 },
 
   legend:     { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, columnGap: 16 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },

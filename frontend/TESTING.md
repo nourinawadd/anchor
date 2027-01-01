@@ -382,6 +382,15 @@ session counts, and there are no freezes.
 - [ ] Weekly streak-at-risk push: sent only when every day left this week is needed to reach the target.
 - [ ] Calendars (History, Planner) start the week on Saturday.
 
+**Calendar paging (like Apple Calendar)**
+- [ ] Week: drag the day numbers slowly. They follow the finger with the next week attached; the title and the weekday letters stay put. Let go before half way: they go back. Past half way, or a flick: the title changes at once, the days settle, and the list below pages across after them.
+- [ ] Drag the list below instead: it follows the finger, and the days page after it. The ‹ › buttons move both together.
+- [ ] Month: the same, and the card's height eases between months of 5 and 6 weeks. Tap a muted day of the next month: it pages there with that day selected.
+- [ ] Day: the title changes and the list pages.
+- [ ] Flick several times quickly, and grab a page in the middle of its slide: no jump, no flicker, no blank page.
+- [ ] Swiping left on a session row still shows Delete, scrolling up and down still works, and a swipe from the left edge still goes back.
+- [ ] Reduce Motion on: the range changes without a slide.
+
 **Offline and deleting**
 - [ ] Airplane mode mid-session, finish it: the summary shows the last streak the server sent, with no "extended" line. Back online
       and foregrounded: the streak updates, and the Profile shows any milestone the session earned.
