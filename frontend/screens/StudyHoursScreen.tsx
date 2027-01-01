@@ -3,13 +3,13 @@
 // limits (GET/PUT /planner/settings). Times are minutes from midnight; weekday
 // 0 = Sunday.
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomBar from '../components/BottomBar';
 import BottomSheet from '../components/BottomSheet';
 import { MessageCard } from '../components/PlanCard';
-import { Button, Card, GUTTER, Icon, StepperRow, SubHeader, Switch, Txt, useUI } from '../ui';
+import { Button, Card, GUTTER, Icon, StepperRow, SubHeader, Switch, Txt, useUI, Spinner } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { clockOfMinutes } from '../utils/clock';
 import { formatMinutes } from '../utils/sessionSetup';
@@ -135,7 +135,7 @@ export default function StudyHoursScreen({ nav }: { nav: NavProps }) {
         <View style={styles.column}>
           <Txt t="body14" tone="muted" style={styles.lead}>The planner only places sessions inside these hours.</Txt>
 
-          {!saved && !error && <ActivityIndicator color={c.muted} style={styles.spinner} />}
+          {!saved && !error && <Spinner style={styles.spinner} />}
           {error && <MessageCard onPress={load}>Couldn't load your study hours. Tap to try again.</MessageCard>}
 
           {saved && (

@@ -8,14 +8,14 @@
 // app loads only the last 100 sessions, so it can't count them itself. Only
 // the milestones of Temptations Resisted are kept on the phone.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import { cachedFetch, peekCached } from '../api/client';
 import { MessageCard } from '../components/PlanCard';
 import {
   Badge, Card, GUTTER, Icon, Iceberg, Lantern, LinkRow, NONE, ProgressBar, RoundButton, Stars, Stats, TAB_BAR_SPACE, Txt, Water,
-  useUI, type Star,
+  useUI, type Star, Spinner, PullSpinner,
 } from '../ui';
 import { dayMonth } from '../utils/dates';
 import { hLight } from '../utils/haptics';
@@ -86,8 +86,9 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
       style={styles.screen}
       contentContainerStyle={{ paddingHorizontal: GUTTER + sidePadding, paddingTop: top + 11, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={c.ink} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />}
     >
+      <PullSpinner on={refreshing} top={top} />
       <View style={styles.header}>
         {nav.canGoBack && <RoundButton icon="back" label="Back" onPress={nav.goBack} />}
         <View style={[styles.initial, { borderColor: c.line, backgroundColor: c.water }]} accessibilityElementsHidden>
@@ -117,7 +118,7 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
             <MilestonesCard milestones={milestones} onPress={() => { hLight(); nav.navigate('Milestones'); }} />
           </>
         ) : loading ? (
-          <ActivityIndicator color={c.muted} style={styles.loading} />
+          <Spinner style={styles.loading} />
         ) : error ? (
           <MessageCard onPress={() => { setLoading(true); load(); }}>{`${error} Tap to try again.`}</MessageCard>
         ) : null}

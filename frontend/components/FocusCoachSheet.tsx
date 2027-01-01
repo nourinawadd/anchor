@@ -3,7 +3,8 @@
 // (POST /api/ai/coach/conversations…). Answers come in labelled sections —
 // measured data vs AI suggestion — which are shown as such.
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import AppModal from './AppModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bubble, Chip, Composer, GUTTER, SheetHead, Txt, useSheetFrame, useUI } from '../ui';
 import {
@@ -46,7 +47,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
 
   // Swipe down anywhere on the card to close it, as in iOS: on the
   // conversation, once it's scrolled to the top.
-  const drag = useSheetDrag(visible, onClose);
+  const drag = useSheetDrag(visible, onClose, scrollRef);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -135,7 +136,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   const canSend = draft.trim().length > 0 && !sending;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.wrap}>
         <Animated.View style={[styles.scrim, { backgroundColor: c.scrim, opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <Animated.View style={[styles.dragWrap, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
@@ -148,6 +149,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
             ref={scrollRef}
             style={[styles.thread, { transform: [{ translateY: drag.scrollShift }] }]}
             contentContainerStyle={styles.threadBody}
+            keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             {...drag.scrollProps}
@@ -187,7 +189,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
         </KeyboardAvoidingView>
         </Animated.View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

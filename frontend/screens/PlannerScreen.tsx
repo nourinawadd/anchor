@@ -3,14 +3,14 @@
 // and totals, the re-plan note, warnings, and the blocks by day with Start /
 // Skip / Move.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomSheet from '../components/BottomSheet';
 import PlanCard, { MessageCard } from '../components/PlanCard';
 import {
   Button, Card, GUTTER, LinkButton, Note, Pick, RoundButton, Row, Section, SmallButton, SmallRound, SubHeader, Tag, Txt,
-  TAB_BAR_SPACE, useUI, type BadgeColor, type Star,
+  TAB_BAR_SPACE, type BadgeColor, type Star, Spinner, PullSpinner,
 } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
@@ -36,7 +36,6 @@ const STATUS_TAG: Partial<Record<PlanBlock['status'], { label: string; color?: B
 const toMinute = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0); };
 
 export default function PlannerScreen({ nav }: { nav: NavProps }) {
-  const c = useUI();
   const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const categories = nav.user.categories ?? [];
@@ -184,8 +183,9 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={c.ink} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />}
       >
+        <PullSpinner on={refreshing} top={top} />
         <SubHeader
           big
           title="Study Planner"
@@ -197,7 +197,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
         <View style={styles.column}>
           <Button kind="secondary" icon="plus" label="Plan my study" onPress={() => { hLight(); nav.navigate('PlanInput'); }} />
 
-          {!loaded && <ActivityIndicator color={c.muted} style={styles.spinner} />}
+          {!loaded && <Spinner style={styles.spinner} />}
 
           {error && <MessageCard onPress={load}>Couldn't load your plan. Tap to try again.</MessageCard>}
 

@@ -3,8 +3,8 @@
 // /study/materials/:id/pages), opened from a chat citation or a quiz's
 // "From p. N". An optional quote is shown above the page text.
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet } from 'react-native';
-import { Note, Txt, useUI } from '../../ui';
+import { StyleSheet } from 'react-native';
+import { Note, Txt, Spinner } from '../../ui';
 import BottomSheet from '../BottomSheet';
 import { getPages, type MaterialPage } from '../../api/study';
 
@@ -17,7 +17,6 @@ export const pageLabel = (r: { page: number; fileName: string | null }) =>
 type Props = { pageRef: PageRef | null; token: string | null; onClose: () => void };
 
 export default function PageSheet({ pageRef, token, onClose }: Props) {
-  const c = useUI();
   const [page,  setPage]  = useState<MaterialPage | null>(null);
   const [error, setError] = useState(false);
 
@@ -34,7 +33,7 @@ export default function PageSheet({ pageRef, token, onClose }: Props) {
 
   return (
     <BottomSheet visible={!!pageRef} onClose={onClose} title={pageRef ? pageLabel(pageRef) : ''}>
-      {!page && !error && <ActivityIndicator color={c.muted} style={st.loading} />}
+      {!page && !error && <Spinner style={st.loading} />}
       {error && <Txt t="body14" tone="muted">Couldn't open this page. The file may have been deleted.</Txt>}
       {page && (
         <>

@@ -4,7 +4,7 @@
 // History's delete (swipe or long-press a session).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, View,
+  Alert, Animated, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
@@ -14,7 +14,7 @@ import { getEvents, type CalendarEvent } from '../utils/calendar';
 import { WeekdayHeader, DayRow, MonthGrid, CalendarLegend, type DayMarks } from '../components/CalendarGrid';
 import {
   Card, GUTTER, LinkButton, RoundButton, Row as ListRow, Section, Segmented, SmallButton, SmallRound, Stats, TabHeader,
-  Tag, Txt, TAB_BAR_SPACE, lift, radius, useUI,
+  Tag, Txt, TAB_BAR_SPACE, lift, radius, useUI, Spinner, PullSpinner,
 } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { computeDailyProgress, fmtHHMM, toDateStr, normalizeBreakFields, type SessionRecord } from '../store/sessions';
@@ -582,8 +582,9 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         contentContainerStyle={[styles.body, { paddingHorizontal: side, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => setOpenRow(null)}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setEventsTick(t => t + 1); }} tintColor={c.ink} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setEventsTick(t => t + 1); }} tintColor="transparent" />}
       >
+        <PullSpinner on={refreshing} />
         {calendarCard}
         <CalendarLegend />
 
@@ -593,7 +594,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
           { value: String(plannedCount),   label: 'Planned ahead' },
         ]} />
 
-        {loading && !feed && <ActivityIndicator color={c.muted} style={styles.spinner} />}
+        {loading && !feed && <Spinner style={styles.spinner} />}
 
         {error && (
           <Card>

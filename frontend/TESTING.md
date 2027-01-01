@@ -451,6 +451,9 @@ session counts, and there are no freezes.
 - [ ] "Next deadline" on Study and on Home is the same task (Home only looks 14 days ahead).
 - [ ] Swipe down on any part of the octopus's sheet, also on a row and near the bottom: it follows the finger and closes, and no row opens. A short pull springs back. A tap on a row still works.
 - [ ] The octopus on Study and AI Insights: Focus Coach opens the coach, Ask anything opens the chat. Your courses closes the sheet on Study and opens Study from AI Insights.
+- [ ] Tap the octopus many times quickly, and a row of its sheet many times: one sheet or screen opens, and the app still answers. The same for opening and closing any sheet quickly.
+- [ ] Focus Coach: swipe down on the conversation closes it while it fits, also after the keyboard was open. A long one first scrolls to its top; the header always closes it.
+- [ ] Every wait shows the porthole with the sea in it: Analytics periods, pull to refresh, buttons that are working.
 - [ ] Plan from a sentence: Continue shows "Reading your tasks…", then the tasks. Add manually opens one empty task.
 - [ ] Check your tasks: taps change the subject and type, the date sheet has no past days, − and + step 15 minutes. A task without a subject or name blocks "Make my plan", and the button says why.
 - [ ] Edit tasks from the draft opens the saved tasks, and Make my plan returns to the new draft. Approve returns to the Planner with "Plan saved".

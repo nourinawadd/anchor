@@ -1,7 +1,7 @@
 // Focus time of a day, a week or a month (GET /analytics/summary), and three
 // rows that open more: Focus health, Recall Cards and Temptations Resisted.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import { cachedFetch, peekCached } from '../api/client';
@@ -12,7 +12,7 @@ import { MessageCard } from '../components/PlanCard';
 import RecallStatsSheet from '../components/recall/RecallStatsSheet';
 import TemptationsSheet from '../components/TemptationsSheet';
 import {
-  Bottle, Card, GUTTER, Lighthouse, LinkRow, NONE, ProgressBar, Segmented, Shield, Stats, SubHeader, Txt, useUI,
+  Bottle, Card, GUTTER, Lighthouse, LinkRow, NONE, ProgressBar, Segmented, Shield, Stats, SubHeader, Txt, useUI, Spinner,
 } from '../ui';
 import { toDateStr } from '../store/sessions';
 import { clockHour } from '../utils/clock';
@@ -61,7 +61,6 @@ function barLabel(period: Period, i: number, count: number, sent: string): strin
 }
 
 export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
-  const c = useUI();
   const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
 
@@ -118,7 +117,7 @@ export default function AnalyticsScreen({ nav }: { nav: NavProps }) {
 
           {summary ? <FocusCard summary={summary} period={period} grow={grow} />
             : failed ? <MessageCard onPress={() => setTries(n => n + 1)}>Couldn't load your focus time. Tap to try again.</MessageCard>
-            : <Card style={styles.loading}><ActivityIndicator color={c.muted} /></Card>}
+            : <Card style={styles.loading}><Spinner /></Card>}
 
           <Stats items={[
             { value: data ? String(Math.round(data.averageFocusScore)) : NONE, label: 'Average score' },

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Alert, AppState, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
+  Alert, AppState, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
+import AppModal from '../components/AppModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import {
@@ -1791,7 +1792,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
       {/* The tag scan that ends a session. At the top, not in the middle as on
           the board: iOS covers the lower half with its own NFC sheet. */}
-      <Modal visible={nfcModal} transparent animationType="fade">
+      <AppModal visible={nfcModal} transparent animationType="fade">
         <View style={[styles.scrim, { backgroundColor: c.scrim, paddingTop: safeTop + 12 }]}>
           <DialogSurface>
             {nfcPhase === 'scanning' ? (
@@ -1818,7 +1819,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
             )}
           </DialogSurface>
         </View>
-      </Modal>
+      </AppModal>
     </View>
   );
 }

@@ -9,7 +9,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Platform, TouchableOpacity, TextInput,
-  ActivityIndicator, Alert,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
@@ -26,6 +26,7 @@ import {
   getMemory, setMemoryEnabled, addMemory, editMemory, deleteMemory, deleteAllMemory,
   type MemoryItem, type MemoryKind,
 } from '../api/study';
+import { Spinner } from '../ui';
 
 const C = ui.color;
 const MAX_TEXT = 160, MAX_TOPIC = 80;
@@ -202,7 +203,7 @@ export default function MemoryScreen({ nav }: { nav: NavProps }) {
           <Text style={s.title}>My memory</Text>
         </View>
 
-        {enabled === null && !loadErr && <ActivityIndicator color={C.textMuted} style={s.spinner} />}
+        {enabled === null && !loadErr && <Spinner style={s.spinner} />}
         {loadErr && (
           <TouchableOpacity style={s.emptyBox} onPress={load}>
             <Text style={s.emptyText}>Couldn't load your memory. Tap to try again.</Text>
@@ -300,7 +301,7 @@ export default function MemoryScreen({ nav }: { nav: NavProps }) {
         )}
 
         <GlassButton style={[s.primaryBtn, s.sheetBtn, !canSave && s.btnOff]} onPress={save} disabled={!canSave}>
-          {busy ? <ActivityIndicator color={C.onDark} /> : <Text style={s.primaryBtnText}>Save</Text>}
+          {busy ? <Spinner size={20} color={C.onDark} /> : <Text style={s.primaryBtnText}>Save</Text>}
         </GlassButton>
         {sheet?.mode === 'edit' && (
           <TouchableOpacity style={s.forgetBtn} onPress={() => removeOne(sheet.item)} disabled={busy}>

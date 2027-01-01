@@ -2,12 +2,12 @@
 // Every milestone, in the server's order (docs/gamification.md §4). Locked ones
 // show how far along they are; a tap opens what it takes.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomSheet from '../components/BottomSheet';
 import { MessageCard } from '../components/PlanCard';
-import { Badge, Card, GUTTER, ProgressBar, SubHeader, TAB_BAR_SPACE, Txt, useUI } from '../ui';
+import { Badge, Card, GUTTER, ProgressBar, SubHeader, TAB_BAR_SPACE, Txt, Spinner, PullSpinner } from '../ui';
 import { toDateStr } from '../store/sessions';
 import { dayMonth } from '../utils/dates';
 import { hLight } from '../utils/haptics';
@@ -20,7 +20,6 @@ const NOT_COUNTED = 'Not counted yet';
 const dayOf = (iso: string) => dayMonth(toDateStr(new Date(iso)));
 
 export default function MilestonesScreen({ nav }: { nav: NavProps }) {
-  const c = useUI();
   const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const { milestones, load: loadMilestones } = useMilestones(nav.token);
@@ -50,8 +49,9 @@ export default function MilestonesScreen({ nav }: { nav: NavProps }) {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={c.ink} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />}
       >
+        <PullSpinner on={refreshing} top={top} />
         <SubHeader
           inline
           title="Milestones"
@@ -92,7 +92,7 @@ export default function MilestonesScreen({ nav }: { nav: NavProps }) {
           ) : error ? (
             <MessageCard onPress={load}>{`${error} Tap to try again.`}</MessageCard>
           ) : (
-            <ActivityIndicator color={c.muted} style={styles.loading} />
+            <Spinner style={styles.loading} />
           )}
         </View>
       </ScrollView>

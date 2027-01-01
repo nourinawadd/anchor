@@ -201,6 +201,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
         ref={scrollRef}
         style={styles.screen}
         contentContainerStyle={[styles.thread, { paddingHorizontal: side }]}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >

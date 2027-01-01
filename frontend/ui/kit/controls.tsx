@@ -1,11 +1,12 @@
 // Buttons, chips, inputs, switches. Sizes are the design's.
 import React from 'react';
 import {
-  ActivityIndicator, Pressable, StyleSheet, TextInput, View,
+  Pressable, StyleSheet, TextInput, View,
   type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
 import { fonts, gloss, lift, radius, type Palette, type SubjectColor } from '../theme';
 import { useUI } from '../ThemeProvider';
+import { Spinner } from '../motion/Spinner';
 import { Icon, type IconName } from './Icon';
 import { Txt } from './Txt';
 
@@ -32,7 +33,7 @@ export function Button({ label, onPress, kind = 'primary', icon, busy, busyLabel
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       style={({ pressed }) => [s.button, { height, borderRadius: height === 44 ? radius.field : radius.button, borderColor: c.line, backgroundColor: l.bg, boxShadow: lift(c) }, press(pressed, disabled), style]}
     >
-      {busy ? <><ActivityIndicator color={l.fg} />{busyLabel && <Txt t="strong15" style={{ color: l.fg }} numberOfLines={1}>{busyLabel}</Txt>}</> : <>{icon && <Icon name={icon} size={18} color={l.fg} />}<Txt t="strong15" style={{ color: l.fg }} numberOfLines={1}>{label}</Txt></>}
+      {busy ? <><Spinner size={20} color={l.fg} />{busyLabel && <Txt t="strong15" style={{ color: l.fg }} numberOfLines={1}>{busyLabel}</Txt>}</> : <>{icon && <Icon name={icon} size={18} color={l.fg} />}<Txt t="strong15" style={{ color: l.fg }} numberOfLines={1}>{label}</Txt></>}
     </Pressable>
   );
 }
@@ -56,7 +57,7 @@ export function SmallButton({ label, onPress, kind = 'dark', icon, busy, disable
       onPress={onPress} disabled={disabled || busy} hitSlop={5} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
       style={({ pressed }) => [s.small, { borderColor: c.line, backgroundColor: l.bg }, press(pressed, disabled)]}
     >
-      {busy ? <ActivityIndicator size="small" color={l.fg} /> : <>{icon && <Icon name={icon} size={11} color={l.fg} />}<Txt t="label13" style={{ color: l.fg }} numberOfLines={1}>{label}</Txt></>}
+      {busy ? <Spinner size={18} color={l.fg} /> : <>{icon && <Icon name={icon} size={11} color={l.fg} />}<Txt t="label13" style={{ color: l.fg }} numberOfLines={1}>{label}</Txt></>}
     </Pressable>
   );
 }

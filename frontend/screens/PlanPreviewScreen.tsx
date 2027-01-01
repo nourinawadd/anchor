@@ -4,12 +4,12 @@
 // "Edit tasks" reopens the saved tasks (PlanReview in saved mode). Also reached
 // from the Planner's re-plan note.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomBar from '../components/BottomBar';
 import PlanCard, { MessageCard } from '../components/PlanCard';
-import { Button, Card, GUTTER, Note, SubHeader, Tag, Txt, useUI, type BadgeColor, type Star } from '../ui';
+import { Button, Card, GUTTER, Note, SubHeader, Tag, Txt, useUI, type BadgeColor, type Star, Spinner } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { clockText } from '../utils/clock';
 import { formatMinutes } from '../utils/sessionSetup';
@@ -128,7 +128,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
       <ScrollView contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
         <SubHeader small={plan ? 'Step 3 of 3, draft, not saved yet' : 'Step 3 of 3'} title="Your new plan" onBack={nav.goBack} top={top} />
         <View style={styles.column}>
-          {!loaded && <ActivityIndicator color={c.muted} style={styles.spinner} />}
+          {!loaded && <Spinner style={styles.spinner} />}
 
           {error && <MessageCard onPress={load}>Couldn't load your draft plan. Tap to try again.</MessageCard>}
 

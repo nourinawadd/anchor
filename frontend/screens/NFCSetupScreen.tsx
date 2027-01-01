@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Platform, Modal, TextInput, ActivityIndicator, Alert, Animated, Easing,
+  Platform, TextInput, Alert, Animated, Easing,
 } from 'react-native';
+import AppModal from '../components/AppModal';
 import { Ionicons } from '@expo/vector-icons';
 import HeaderLeft from '../components/HeaderLeft';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +15,7 @@ import { hMedium, hSuccess, hWarning, hError } from '../utils/haptics';
 import { colors, spacing, radii, fontSize } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
 import { GlassButton } from '../components/Glass';
+import { Spinner } from '../ui';
 
 type ScanPhase = 'idle' | 'scanning' | 'naming' | 'saving';
 
@@ -244,7 +246,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
 
       {/* Scan / Name modal (register a new tag) */}
       {/* At the top: iOS covers the lower half with its own NFC sheet. */}
-      <Modal visible={scanPhase !== 'idle'} transparent animationType="fade">
+      <AppModal visible={scanPhase !== 'idle'} transparent animationType="fade">
         <View style={[s.modalOverlay, scanPhase === 'scanning' && { justifyContent: 'flex-start', paddingTop: safeTop + 12 }]}>
           <View style={s.modalCard}>
             {scanPhase === 'scanning' && (
@@ -303,16 +305,16 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
 
             {scanPhase === 'saving' && (
               <>
-                <ActivityIndicator size="large" color={colors.ink} style={{ marginBottom: 16 }} />
+                <Spinner style={{ marginBottom: 16 }} />
                 <Text style={s.modalTitle}>Saving…</Text>
               </>
             )}
           </View>
         </View>
-      </Modal>
+      </AppModal>
 
       {/* Edit modal (rename / view id / remove) */}
-      <Modal visible={editTag !== null} transparent animationType="fade" onRequestClose={closeEdit}>
+      <AppModal visible={editTag !== null} transparent animationType="fade" onRequestClose={closeEdit}>
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>Edit Tag</Text>
@@ -345,7 +347,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
                 disabled={!editLabel.trim() || editBusy}
               >
                 {editBusy
-                  ? <ActivityIndicator size="small" color={colors.white} />
+                  ? <Spinner size={20} color={colors.white} />
                   : <Text style={s.saveBtnText}>Save</Text>}
               </GlassButton>
             </View>
@@ -360,7 +362,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </AppModal>
     </View>
   );
 }

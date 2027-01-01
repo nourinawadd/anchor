@@ -6,14 +6,14 @@
 // tasks instead: changed ones are PATCHed, removed ones deleted, new ones added.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View,
+  Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomBar from '../components/BottomBar';
 import BottomSheet from '../components/BottomSheet';
 import { MonthPicker, monthOf } from '../components/CalendarGrid';
-import { AddButton, Button, Card, GUTTER, Icon, Note, Pick, SmallRound, SubHeader, Txt, type as text, useUI } from '../ui';
+import { AddButton, Button, Card, GUTTER, Icon, Note, Pick, SmallRound, SubHeader, Txt, type as text, useUI, Spinner } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import {
@@ -337,7 +337,7 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
           {!!notice && <Note icon="info">{notice}</Note>}
           {questions.map((q, i) => <Note key={i} icon="bulb" tone="sea">{q}</Note>)}
 
-          {loadingSaved && <ActivityIndicator color={colors.muted} style={styles.loading} />}
+          {loadingSaved && <Spinner style={styles.loading} />}
           {cards.map(renderCard)}
 
           <AddButton label="Add task" onPress={addCard} disabled={busy} corner={18} />

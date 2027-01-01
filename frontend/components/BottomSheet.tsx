@@ -1,17 +1,20 @@
 // Every bottom sheet: the scrim, the frame, the handle, the title and the close
 // button of the design (ui/kit/surfaces).
 // Swipe down anywhere on the card to close it, as in iOS (useSheetDrag).
-import React, { useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import {
-  TouchableOpacity, StyleSheet, Modal, KeyboardAvoidingView, Platform, Animated,
+  TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Animated,
   type ScrollView,
 } from 'react-native';
+import AppModal from './AppModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SheetHead, sheetBody, useSheetFrame, useUI } from '../ui';
 import { useSheetDrag } from './useSheetDrag';
 
 /** Turns the sheet's own scrolling and swipe-to-close off while a wheel inside it is held. */
 export type SheetLock = { setLocked: (locked: boolean) => void };
+
+const DOUBLE_TAP_MS = 400;
 
 type Props = {
   visible: boolean;
@@ -31,8 +34,13 @@ export default function BottomSheet({ visible, onClose, title, children, lockRef
   const c = useUI();
   const frame = useSheetFrame();
   const { bottom } = useSafeAreaInsets();
-  const drag = useSheetDrag(visible, onClose);
   const scrollRef = useRef<ScrollView>(null);
+  const drag = useSheetDrag(visible, onClose, scrollRef);
+
+  // The second tap of a double tap on what opened the sheet lands here: it must not close it.
+  const openedAt = useRef(0);
+  useEffect(() => { if (visible) openedAt.current = Date.now(); }, [visible]);
+  const onBackdrop = () => { if (Date.now() - openedAt.current > DOUBLE_TAP_MS) onClose(); };
 
   // setNativeProps, not state: it applies at once, with no re-render while the
   // finger is already moving the wheel.
@@ -44,10 +52,10 @@ export default function BottomSheet({ visible, onClose, title, children, lockRef
   }));
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
+    <AppModal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
       <KeyboardAvoidingView style={styles.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Animated.View style={[styles.scrim, { backgroundColor: c.scrim, opacity: drag.backdropOpacity }]} pointerEvents="none" />
-        <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" activeOpacity={1} />
+        <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onBackdrop} accessibilityLabel="Close" activeOpacity={1} />
         <Animated.View
           style={[frame, styles.sheet, { transform: [{ translateY: drag.sheetY }] }]}
           {...drag.sheetProps}
@@ -65,7 +73,7 @@ export default function BottomSheet({ visible, onClose, title, children, lockRef
           </Animated.ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }
 

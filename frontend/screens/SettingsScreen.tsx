@@ -5,8 +5,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform,
-  Modal, TextInput, ActivityIndicator, Alert, AppState, Linking,
+  TextInput, Alert, AppState, Linking,
 } from 'react-native';
+import AppModal from '../components/AppModal';
 import HeaderLeft from '../components/HeaderLeft';
 import { NavProps } from '../App';
 import Card from '../components/Card';
@@ -16,7 +17,7 @@ import {
 } from '../components/SettingsList';
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
 import { colors, fontSize, spacing, radii, ui } from '../constants/theme';
-import { TAB_BAR_SPACE } from '../ui';
+import { TAB_BAR_SPACE, Spinner } from '../ui';
 import { isPadDevice, useResponsive } from '../utils/responsive';
 import { clearTemptations } from '../utils/temptationStore';
 import { apiFetch } from '../api/client';
@@ -308,7 +309,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
             labelStyle={s.deleteLabel}
             onPress={deleteAllSessions}
             chevron={false}
-            right={wiping ? <ActivityIndicator size="small" color={C.textMuted} /> : undefined}
+            right={wiping ? <Spinner size={20} /> : undefined}
           />
           <SettingsRow
             label="Delete account"
@@ -386,7 +387,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
         </BottomSheet>
       )}
 
-      <Modal
+      <AppModal
         visible={deleteModal}
         transparent
         animationType="fade"
@@ -422,13 +423,13 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
                 disabled={!deleteArmed || deleting}
               >
                 {deleting
-                  ? <ActivityIndicator color={colors.white} size="small" />
+                  ? <Spinner color={colors.white} size={20} />
                   : <Text style={s.modalDeleteText}>Delete</Text>}
               </GlassButton>
             </View>
           </View>
         </View>
-      </Modal>
+      </AppModal>
     </View>
   );
 }
@@ -512,7 +513,7 @@ function StreakGoalSheet({ nav, visible, onClose }: { nav: NavProps; visible: bo
       <Card flat padding={ui.space.xxl} style={s.sheetCard}>
         {preview || failed
           ? <Text style={s.streakOutcome}>{outcome}</Text>
-          : <ActivityIndicator size="small" color={C.textMuted} />}
+          : <Spinner size={20} />}
       </Card>
       <GlassButton
         style={[s.sheetBtn, !canSave && { opacity: 0.45 }]}
@@ -520,7 +521,7 @@ function StreakGoalSheet({ nav, visible, onClose }: { nav: NavProps; visible: bo
         disabled={!canSave}
         activeOpacity={0.85}
       >
-        {saving ? <ActivityIndicator color={C.onDark} size="small" /> : <Text style={s.sheetBtnTxt}>Save</Text>}
+        {saving ? <Spinner color={C.onDark} size={20} /> : <Text style={s.sheetBtnTxt}>Save</Text>}
       </GlassButton>
       <Text style={s.sheetNote}>
         A change starts on Saturday, when the next week begins, so it can't rescue a streak this week.

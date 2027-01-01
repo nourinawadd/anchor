@@ -1,11 +1,11 @@
 // What the course screens share: the header of a course, its chats and its
 // quizzes, and the rows, empty and error states of the CourseScreen tabs.
 import React from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NavProps } from '../../App';
 import { toDateStr } from '../../store/sessions';
-import { Card, GUTTER, Icon, LetterTile, RoundButton, SmallRound, Txt, subjectColor, useUI, type IconName } from '../../ui';
+import { Card, GUTTER, Icon, LetterTile, RoundButton, SmallRound, Txt, subjectColor, useUI, type IconName, Spinner } from '../../ui';
 import { dayMonth, daysBetween } from '../../utils/dates';
 import { hLight } from '../../utils/haptics';
 import { useResponsive } from '../../utils/responsive';
@@ -74,7 +74,7 @@ export function LoadError({ text, onRetry }: { text: string; onRetry: () => void
 }
 
 export function Loading() {
-  return <ActivityIndicator color={useUI().muted} style={st.loading} />;
+  return <Spinner style={st.loading} />;
 }
 
 /** "Delete X?" confirm, then run the delete. */

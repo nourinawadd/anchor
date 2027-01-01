@@ -2,7 +2,7 @@
 // courses with their open tasks (GET /planner/tasks), and the next deadline.
 // Courses are the user's categories.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import AddCourseSheet from '../components/AddCourseSheet';
@@ -10,7 +10,7 @@ import AssistantButton from '../components/AssistantButton';
 import { MessageCard } from '../components/PlanCard';
 import {
   AddButton, Button, Card, Compass, GUTTER, Icon, LetterTile, RoundButton, Row, Section, SmallButton, Stars, TabHeader, Tag, Txt,
-  Water, subjectColor, useUI, type Star,
+  Water, subjectColor, useUI, type Star, Spinner, PullSpinner,
 } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
@@ -67,7 +67,7 @@ export default function StudyScreen({ nav }: { nav: NavProps }) {
   const openPlan = () => { hLight(); nav.navigate('Planner'); };
 
   const upNext = !planLoaded ? (
-    <Card style={styles.planLoading}><ActivityIndicator color={c.muted} /></Card>
+    <Card style={styles.planLoading}><Spinner /></Card>
   ) : planError && !plan ? (
     <MessageCard onPress={load}>Couldn't load your plan. Tap to try again.</MessageCard>
   ) : (
@@ -149,8 +149,9 @@ export default function StudyScreen({ nav }: { nav: NavProps }) {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: 118 + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={c.ink} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />}
       >
+        <PullSpinner on={refreshing} top={top} />
         <TabHeader
           title="Study"
           center

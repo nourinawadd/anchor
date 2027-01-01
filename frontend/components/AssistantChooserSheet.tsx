@@ -4,7 +4,6 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Card, Icon, Txt, useUI, type IconName } from '../ui';
 import BottomSheet from './BottomSheet';
-import { hLight } from '../utils/haptics';
 
 export type AssistantKind = 'coach' | 'subjects' | 'assistant';
 
@@ -18,17 +17,19 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   onPick: (kind: AssistantKind) => void;
+  /** iOS: the sheet has fully closed. */
+  onDismiss: () => void;
 };
 
-export default function AssistantChooserSheet({ visible, onClose, onPick }: Props) {
+export default function AssistantChooserSheet({ visible, onClose, onPick, onDismiss }: Props) {
   const c = useUI();
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="How can I help?">
+    <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} title="How can I help?">
       <Card>
         {OPTIONS.map((o, i) => (
           <Pressable
             key={o.kind}
-            onPress={() => { hLight(); onPick(o.kind); }}
+            onPress={() => onPick(o.kind)}
             accessibilityRole="button"
             style={({ pressed }) => [styles.option, i > 0 && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}
           >

@@ -6,7 +6,8 @@
 // docs/study-frontend.md §1). The Plan tab shows deadlines and planned focus
 // sessions from GET /planner/calendar. The ⋯ menu renames or deletes the course.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import AppModal from '../components/AppModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomSheet from '../components/BottomSheet';
@@ -16,7 +17,7 @@ import MaterialsTab from '../components/course/MaterialsTab';
 import QuizzesTab from '../components/course/QuizzesTab';
 import { CourseHeader, LoadError, Loading } from '../components/course/shared';
 import {
-  Button, Card, DialogSurface, Field, GUTTER, RoundButton, Row, Section, Segmented, SmallButton, Tag, Txt, useUI,
+  Button, Card, DialogSurface, Field, GUTTER, RoundButton, Row, Section, Segmented, SmallButton, Tag, Txt, useUI, Spinner, PullSpinner,
 } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch } from '../api/client';
@@ -185,9 +186,10 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
         contentContainerStyle={[styles.body, { paddingHorizontal: side, paddingBottom: 34 + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={tab === 'plan'
-          ? <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={c.ink} />
+          ? <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />
           : undefined}
       >
+        <PullSpinner on={refreshing} />
         {tab === 'chats' && studyTab(id => (
           <ChatsTab courseId={id} token={nav.token} onAuthError={nav.signOut} onOpenChat={openChat} />
         ))}
@@ -209,7 +211,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
         {tab === 'plan' && (
           <>
             <Section title="Deadlines">
-              {deadlines === null && !loadError && <ActivityIndicator color={c.muted} style={styles.loading} />}
+              {deadlines === null && !loadError && <Spinner style={styles.loading} />}
               {loadError && <LoadError text="Couldn't load this course's plan." onRetry={load} />}
               {deadlines?.length === 0 && <MessageCard>No deadlines for this course yet. Add one from the calendar.</MessageCard>}
               {!!deadlines?.length && (
@@ -288,7 +290,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
         <Button label="Save" onPress={rename} busy={busy} disabled={!newName.trim()} />
       </BottomSheet>
 
-      <Modal visible={confirmDel} transparent animationType="fade" onRequestClose={() => { if (!busy) setConfirmDel(false); }}>
+      <AppModal visible={confirmDel} transparent animationType="fade" onRequestClose={() => { if (!busy) setConfirmDel(false); }}>
         <View style={[styles.scrim, { backgroundColor: c.scrim }]}>
           <View style={styles.dialog}>
             <DialogSurface>
@@ -303,7 +305,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
             </DialogSurface>
           </View>
         </View>
-      </Modal>
+      </AppModal>
     </View>
   );
 }

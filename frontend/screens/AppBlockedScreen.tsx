@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Platform,
-  ImageBackground, Alert, ActivityIndicator,
+  ImageBackground, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavProps, ScreenName } from '../App';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
+import { Spinner } from '../ui';
 
 const BG = require('../assets/stay focused.png');
 
@@ -96,7 +97,7 @@ export default function AppBlockedScreen({ nav }: { nav: NavProps }) {
         disabled={scanning}
       >
         {scanning ? (
-          <ActivityIndicator color="#313852" />
+          <Spinner />
         ) : (
           <View style={styles.unlockInner}>
             <Ionicons name="radio-outline" size={20} color="#313852" />

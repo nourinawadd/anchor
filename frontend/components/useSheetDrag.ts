@@ -22,7 +22,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated, PanResponder, Dimensions, Keyboard, Platform,
-  type LayoutChangeEvent, type NativeSyntheticEvent, type NativeScrollEvent, type PanResponderGestureState,
+  type LayoutChangeEvent, type ScrollView, type NativeSyntheticEvent, type NativeScrollEvent, type PanResponderGestureState,
 } from 'react-native';
 
 const CLOSE_DISTANCE = 120;   // drag distance; a quarter of the card if that's less
@@ -31,7 +31,8 @@ const CLOSE_PULL     = 60;    // overscroll distance (rubber-banded, so shorter)
 const CLOSE_FLICK    = 0.5;   // px/ms downward flick at release, while overscrolled
 const IOS = Platform.OS === 'ios';
 
-export function useSheetDrag(visible: boolean, onClose: () => void) {
+/** `scroller`: the sheet's scroll view, to put it back at its top once its content fits. */
+export function useSheetDrag(visible: boolean, onClose: () => void, scroller?: React.RefObject<ScrollView | null>) {
   const dragY        = useRef(new Animated.Value(0)).current;   // JS drag + close slide
   const scrollY      = useRef(new Animated.Value(0)).current;   // the scroll view's offset (native)
   const atTop        = useRef(true);
@@ -58,10 +59,16 @@ export function useSheetDrag(visible: boolean, onClose: () => void) {
     locked.current = false;
   }, [visible, dragY, scrollY]);
 
-  // Only at the top: content that shrinks while scrolled must be able to scroll back.
   const measure = () => {
     if (!viewH.current || !contentH.current) return;
-    fits.current = atTop.current && contentH.current <= viewH.current + 1;
+    const all = contentH.current <= viewH.current + 1;
+    // It was scrolled and now fits (the keyboard closed under a chat): back to
+    // the top, or the swipe would stay with the scroll view and never close the sheet.
+    if (all && !atTop.current && scroller?.current) {
+      scroller.current.scrollTo({ y: 0, animated: false });
+      atTop.current = true;
+    }
+    fits.current = atTop.current && all;
     setScrolls(!fits.current);
   };
 

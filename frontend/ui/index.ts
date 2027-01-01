@@ -15,6 +15,7 @@ export { Picture, type StickerProps } from './motion/parts';
 export * from './motion/ScanPulse';
 export * from './motion/PhaseSwap';
 export * from './motion/SessionDial';
+export * from './motion/Spinner';
 export * from './motion/SplashScene';
 export * from './motion/Stars';
 export * from './motion/things';
