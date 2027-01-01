@@ -71,6 +71,9 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
       (With a freeze, see section 13.)
 - [ ] Longest streak never decreases.
 - [ ] With Apple Calendar on, finish a session, then delete it in Calendar or with Settings → Delete all sessions: it isn't under Today on the Dashboard. Your own calendar events still are.
+- [ ] Delete one session in the Calendar tab: its copy stays in the Anchor calendar in Apple Calendar.
+- [ ] Settings → Delete all sessions: the alert says how many copies go from Apple Calendar. Cancel keeps everything. Delete all removes them, also copies of sessions deleted earlier, and keeps an event you added to the Anchor calendar yourself. With no copies or no Calendar access, the alert doesn't mention them.
+- [ ] Delete the whole Anchor calendar in Apple Calendar, then finish a session: a new Anchor calendar with the copy appears.
 
 ## 4. Analytics (`AnalyticsScreen`)
 - [ ] Day / Week / Month switch the data and the bars. Tapping them quickly ends on the last one tapped. The bars grow only the first time a period loads.

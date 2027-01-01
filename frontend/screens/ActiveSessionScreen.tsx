@@ -19,7 +19,7 @@ import { startBreak, endBreak, BreakError } from '../api/breaks';
 import { hLight, hMedium, hSuccess } from '../utils/haptics';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
 import { isPadDevice, useResponsive } from '../utils/responsive';
-import { addSessionEvent } from '../utils/calendar';
+import { addSessionEvent, sessionCopyNote } from '../utils/calendar';
 import {
   scheduleSessionAlert, cancelSessionAlert, scheduleStrictWarning, cancelStrictWarning,
 } from '../notifications';
@@ -1157,7 +1157,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         title:     sessionName,
         startDate: new Date(endedAt.getTime() - actualMinutes * 60_000),
         endDate:   endedAt,
-        notes:     `Focus score: ${finalScore}/100`,
+        notes:     sessionCopyNote(finalScore),
       }).catch(() => {});
     }
 

@@ -2,7 +2,7 @@
 // User preferences, as iOS-style grouped cards. Every change is immediately
 // synced to PATCH /user/settings (utils/userSettings). Goals and session
 // defaults open a bottom sheet; notifications have their own screen.
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Alert, AppState, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
@@ -21,7 +21,7 @@ import { apiFetch } from '../api/client';
 import { updateAndSync } from '../utils/userSettings';
 import {
   isCalendarSupported, isCalendarSyncEnabled, setCalendarSyncEnabled, requestCalendarPermission,
-  detectGoogleCalendars, isGoogleIncluded, setGoogleIncluded,
+  detectGoogleCalendars, isGoogleIncluded, setGoogleIncluded, findSessionCopies, deleteSessionCopies,
 } from '../utils/calendar';
 import { hLight, hSelection } from '../utils/haptics';
 import { isHideSessionNamesEnabled, setHideSessionNamesEnabled } from '../utils/liveActivityPrivacy';
@@ -144,12 +144,22 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
   // Delete every finished session in one request (DELETE /sessions). A
   // running session is kept; the server rebuilds stats and the streak.
   const [wiping, setWiping] = useState(false);
-  const deleteAllSessions = () => {
-    if (wiping) return;
+  // Also deletes their copies in Apple Calendar, and says so first. Deleting in
+  // the Calendar tab keeps the copies.
+  const askingRef = useRef(false);   // the copies are being counted: a second tap must not ask twice
+  const deleteAllSessions = async () => {
+    if (wiping || askingRef.current) return;
     hLight();
+    askingRef.current = true;
+    const copies = await findSessionCopies();
+    askingRef.current = false;
+    const n = copies.length;
+    const copiesText = `${n} ${n === 1 ? 'copy' : 'copies'}`;
     Alert.alert(
       'Delete all sessions?',
-      'Every completed and abandoned session is removed, with its stats. Your streak starts again. A session that is running now is kept. This can\'t be undone.',
+      'Every completed and abandoned session is removed, with its stats. Your streak starts again. A session that is running now is kept.'
+        + (n > 0 ? `\n\nThis also deletes ${copiesText} of your sessions from the Anchor calendar in Apple Calendar. Your other events are kept.` : '')
+        + '\n\nThis can\'t be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -161,11 +171,18 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
                 body: JSON.stringify({ confirm: 'DELETE_ALL' }),
               });
               nav.refreshSessions();   // Dashboard, Calendar and the streak
+              // Also with no session left: copies of ones deleted earlier can still be there.
+              const failed  = await deleteSessionCopies(copies);
+              const removed = n - failed;
               Alert.alert(
-                res.deleted === 0 ? 'Nothing to delete' : 'Sessions deleted',
-                res.deleted === 0
-                  ? 'You have no finished sessions.'
-                  : `${res.deleted} session${res.deleted === 1 ? '' : 's'} deleted.`,
+                res.deleted === 0 && n === 0 ? 'Nothing to delete' : failed > 0 ? 'Some copies are left' : res.deleted === 0 ? 'Copies deleted' : 'Sessions deleted',
+                [
+                  res.deleted === 0
+                    ? 'You have no finished sessions.'
+                    : `${res.deleted} session${res.deleted === 1 ? '' : 's'} deleted.`,
+                  removed > 0 && `${removed} ${removed === 1 ? 'copy' : 'copies'} deleted from Apple Calendar.`,
+                  failed > 0 && `${failed} ${failed === 1 ? 'copy' : 'copies'} couldn't be deleted from Apple Calendar. Try again, or delete them there.`,
+                ].filter(Boolean).join(' '),
               );
             } catch (e: any) {
               Alert.alert("Couldn't delete your sessions", e?.message || 'Please try again.');
