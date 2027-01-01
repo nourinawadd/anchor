@@ -214,7 +214,7 @@ tap-link check (`utils/deepLink.test.ts`).
 - [ ] **Countdown:** the timer ticks on the Lock Screen, in the Dynamic Island and in the Watch Smart Stack.
 - [ ] **Pause** in the app: all three freeze and show "Paused". **Resume:** they tick again.
 - [ ] **The water after a pause:** pause halfway through, wait a minute, resume. The water on the Lock Screen and the bar in the open Dynamic Island carry on from where they stood. They don't jump back or start again. The same after a break, for the focus time that is left.
-- [ ] The card is light by day and dark at night. The Dynamic Island and the Watch are always dark.
+- [ ] The card is light by day and dark at night, or as chosen in Settings → Appearance (new build). The Dynamic Island and the Watch are always dark.
 - [ ] Break: the boat sits on the wave. Pomodoro: one circle for each round, the running one half full.
 - [ ] **Countdown runs out with the phone locked** (2-min session, app in the background): the Watch and
       Lock Screen switch to "Session complete" without opening the app.
@@ -494,10 +494,16 @@ session counts, and there are no freezes.
 
 ## 16. The look: day and night, motion, sizes, VoiceOver
 **Day and night**
-- [ ] Switch the phone between Light and Dark with Anchor open: every screen, sheet, sticker and the status bar change at once, also in the middle of a session.
+- [ ] On Auto (Settings → Appearance), switch the phone between Light and Dark with Anchor open: every screen, sheet, sticker and the status bar change at once, also in the middle of a session.
 - [ ] Night: stars twinkle on the cards with water (Home, Study, Planner, New plan, Profile, quiz result). By day there are none.
 - [ ] Night: the app names in Temptations resisted and on the summary stand on a light tile and can be read.
 - [ ] The app icon follows Light, Dark and Tinted on the Home Screen.
+- [ ] Settings → Appearance, phone on Light: Dark changes the whole app at once, with the status bar, keyboard and alerts ("Delete all sessions", then Cancel). Then Light with the phone on Dark.
+- [ ] Back to Auto: the app takes the phone's look at once, and follows the phone again.
+- [ ] Kill and relaunch with a look different from the phone's: the opening scene and first screen have the chosen look. Only the launch screen before them follows the phone. Signing out keeps the choice.
+- [ ] Change it in the middle of a session: the timer, breaks and blocking go on.
+- [ ] New build: the blocked-app screen and the Lock Screen card have the chosen look, also when it changes during a session. On Auto they follow the phone. The Dynamic Island and the Watch stay dark.
+- [ ] A build without this (62 or older): the setting works in the app; the blocked-app screen and the Lock Screen card follow the phone.
 
 **Opening and ending**
 - [ ] Cold start: the octopus comes up, the anchor goes down, both leave, and the app is there. A tap skips it once the app is ready.

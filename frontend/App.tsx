@@ -15,6 +15,7 @@ import { useFonts } from 'expo-font';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hLight, hMedium, hSelection } from './utils/haptics';
 import { useClockSetting } from './utils/clockSetting';
+import { useAppearance } from './utils/appearanceSetting';
 import SignUpScreen from './screens/SignUpScreen';
 import LoginScreen from './screens/LoginScreen';
 import VerifyEmailScreen from './screens/VerifyEmailScreen';
@@ -190,6 +191,7 @@ export default function App() {
 function Root() {
   const c = useUI();
   useClockSetting();
+  const appearanceRead = useAppearance() !== null;   // nothing is drawn before it, so the colours don't flash
   const insets = useSafeAreaInsets();
   const [fontsLoaded, fontError] = useFonts({
     'Rubik-Light':   require('./assets/fonts/Rubik-Light.ttf'),
@@ -1006,9 +1008,9 @@ function Root() {
   // If the fonts fail to load, the app goes on with the system font.
   const fontsReady = fontsLoaded || !!fontError;
   // With the scene, its first layout takes the launch screen away (below).
-  const plain = hydrated && fontsReady && scene === 'done';
+  const plain = hydrated && fontsReady && appearanceRead && scene === 'done';
   useEffect(() => { if (plain) SplashScreen.hideAsync().catch(() => {}); }, [plain]);
-  if (!fontsReady || scene === 'wait') return null;
+  if (!fontsReady || !appearanceRead || scene === 'wait') return null;
 
   const barOn = !!TAB_OF[current];
 
