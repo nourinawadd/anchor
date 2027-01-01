@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Txt, type as text, useUI } from '../ui';
 import { hSelection } from '../utils/haptics';
+import { holdTouch } from './useSheetDrag';
 
 const HEIGHT      = 34 + 44 + 34;                   // the chosen row is 44, its neighbours 34
 const ITEM_HEIGHT = 39;                             // between the middles of two rows
@@ -105,32 +106,33 @@ export default function WheelPicker({
         onTouchCancel={onInteractionEnd}
         onMomentumScrollEnd={commit}
         onScrollEndDrag={commit}
-        contentContainerStyle={{ paddingVertical: PAD }}
       >
-        {values.map((v, i) => {
-          const center     = i * ITEM_HEIGHT;
-          const inputRange = [center - ITEM_HEIGHT, center, center + ITEM_HEIGHT];
-          const at = (side: number, chosen: number) => scrollY.interpolate({
-            inputRange, outputRange: [side, chosen, side], extrapolate: 'clamp',
-          });
-          return (
-            <Animated.View
-              key={v}
-              style={[styles.item, { width: numberWidth, transform: [{ translateX: at(0, chosenX) }, { scale: at(SMALL, 1) }] }]}
-            >
-              <Txt style={styles.num} tone="muted" numberOfLines={1}>{v}</Txt>
-              <Animated.Text
-                style={[styles.num, styles.chosen, { color: c.ink, opacity: at(0, 1) }]}
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.3}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
+        <View style={styles.rows} {...holdTouch}>
+          {values.map((v, i) => {
+            const center     = i * ITEM_HEIGHT;
+            const inputRange = [center - ITEM_HEIGHT, center, center + ITEM_HEIGHT];
+            const at = (side: number, chosen: number) => scrollY.interpolate({
+              inputRange, outputRange: [side, chosen, side], extrapolate: 'clamp',
+            });
+            return (
+              <Animated.View
+                key={v}
+                style={[styles.item, { width: numberWidth, transform: [{ translateX: at(0, chosenX) }, { scale: at(SMALL, 1) }] }]}
               >
-                {v}
-              </Animated.Text>
-            </Animated.View>
-          );
-        })}
+                <Txt style={styles.num} tone="muted" numberOfLines={1}>{v}</Txt>
+                <Animated.Text
+                  style={[styles.num, styles.chosen, { color: c.ink, opacity: at(0, 1) }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.3}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                >
+                  {v}
+                </Animated.Text>
+              </Animated.View>
+            );
+          })}
+        </View>
       </Animated.ScrollView>
 
       {/* Pinned unit label, on the baseline of the chosen number. */}
@@ -147,6 +149,7 @@ export default function WheelPicker({
 const styles = StyleSheet.create({
   wheel:   { flex: 1, height: HEIGHT },
   scroll:  { flex: 1 },
+  rows:    { paddingVertical: PAD },
   item:    { height: ITEM_HEIGHT, alignSelf: 'center', justifyContent: 'center' },
   num:     { ...text.title26, letterSpacing: 0, textAlign: 'right' },
   chosen:  { position: 'absolute', left: 0, right: 0 },

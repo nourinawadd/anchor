@@ -65,12 +65,11 @@ export default function BottomSheet({ visible, onClose, title, children, lockRef
           <Animated.ScrollView
             ref={scrollRef}
             style={{ transform: [{ translateY: drag.scrollShift }] }}
-            contentContainerStyle={sheetBody(bottom)}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             {...drag.scrollProps}
           >
-            {children}
+            <View style={sheetBody(bottom)} {...drag.holdProps}>{children}</View>
           </Animated.ScrollView>
           </View>
         </Animated.View>

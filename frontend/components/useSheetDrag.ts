@@ -31,6 +31,16 @@ const CLOSE_PULL     = 60;    // overscroll distance (rubber-banded, so shorter)
 const CLOSE_FLICK    = 0.5;   // px/ms downward flick at release, while overscrolled
 const IOS = Platform.OS === 'ios';
 
+/**
+ * Spread on a view to hold a touch on text or an empty spot, which React Native's
+ * Modal would otherwise take. Buttons and inputs inside it still come first.
+ *
+ * iOS: a scroll view doesn't scroll while a view around it holds the touch
+ * (RCTScrollViewComponentView, _shouldDisableScrollInteraction). So everything
+ * that scrolls in a sheet, wheels too, needs this on a view around its content, inside it.
+ */
+export const holdTouch = { onStartShouldSetResponder: () => true };
+
 /** `scroller`: the sheet's scroll view, to put it back at its top once its content fits. */
 export function useSheetDrag(visible: boolean, onClose: () => void, scroller?: React.RefObject<ScrollView | null>) {
   const dragY        = useRef(new Animated.Value(0)).current;   // JS drag + close slide
@@ -156,12 +166,11 @@ export function useSheetDrag(visible: boolean, onClose: () => void, scroller?: R
       onLayout: (e: LayoutChangeEvent) => { cardH.current = e.nativeEvent.layout.height; },
     },
     /**
-     * Spread on one view right inside the card, around everything in it. A touch
-     * on text or an empty spot is otherwise taken by React Native's Modal, which
-     * is above the card, and then the card is never asked about the drag. Held
-     * here, below the card, it is. Buttons and inputs still come first.
+     * Spread on one view right inside the card, around everything in it, and on
+     * one inside each scroll view (holdTouch). The Modal is above the card: if it
+     * takes the touch, the card is never asked about the drag.
      */
-    holdProps: { onStartShouldSetResponder: () => true },
+    holdProps: holdTouch,
     /** Spread on the sheet's main Animated.ScrollView. */
     scrollProps: {
       onScroll,

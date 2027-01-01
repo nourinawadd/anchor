@@ -148,29 +148,31 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
           <Animated.ScrollView
             ref={scrollRef}
             style={[styles.thread, { transform: [{ translateY: drag.scrollShift }] }]}
-            contentContainerStyle={styles.threadBody}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             {...drag.scrollProps}
           >
-            {thread.length === 0 && (
-              <Txt t="body14" tone="muted">
-                Hi! Ask me anything about your focus sessions, distractions or your insights. Try one of these:
-              </Txt>
-            )}
-            {thread.map(renderItem)}
-            {sending && <Waiting />}
+            <View style={styles.threadBody} {...drag.holdProps}>
+              {thread.length === 0 && (
+                <Txt t="body14" tone="muted">
+                  Hi! Ask me anything about your focus sessions, distractions or your insights. Try one of these:
+                </Txt>
+              )}
+              {thread.map(renderItem)}
+              {sending && <Waiting />}
+            </View>
           </Animated.ScrollView>
 
           <ScrollView
             horizontal
             style={styles.chipsScroll}
-            contentContainerStyle={styles.chips}
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {SUGGESTIONS.map(q => <Chip key={q} tall label={q} onPress={() => send(q)} disabled={sending} />)}
+            <View style={styles.chips} {...drag.holdProps}>
+              {SUGGESTIONS.map(q => <Chip key={q} tall label={q} onPress={() => send(q)} disabled={sending} />)}
+            </View>
           </ScrollView>
 
           <View style={[styles.input, { paddingBottom: typing ? 12 : Math.max(20, bottom - 4) }]}>
@@ -204,6 +206,6 @@ const styles = StyleSheet.create({
   threadBody: { paddingTop: 16, paddingBottom: 12, paddingHorizontal: GUTTER, gap: 16 },
 
   chipsScroll: { flexGrow: 0, flexShrink: 0 },
-  chips:       { paddingTop: 4, paddingHorizontal: GUTTER, gap: 8 },
+  chips:       { flexDirection: 'row', paddingTop: 4, paddingHorizontal: GUTTER, gap: 8 },
   input:       { paddingTop: 16, paddingHorizontal: GUTTER },
 });
