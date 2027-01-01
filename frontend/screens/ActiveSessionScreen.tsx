@@ -781,15 +781,15 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const nextPhaseAlert = (): { title: string; body: string } | null => {
     if (!isPomo) {
       return phase === 'focus'
-        ? { title: 'Session complete! 🎯', body: 'Great work — tap to see your results.' }
+        ? { title: 'Session complete', body: 'Great work — tap to see your results.' }
         : null;
     }
     if (phase === 'focus') {
-      return { title: 'Time for a break 🌿', body: `Round ${round} done. Step away for ${pomoBreak} min.` };
+      return { title: 'Time for a break', body: `Round ${round} done. Step away for ${pomoBreak} min.` };
     }
     return round < maxRounds
-      ? { title: 'Break over — back to focus 💪', body: `Starting round ${round + 1} of ${maxRounds}.` }
-      : { title: 'Session complete! 🎯', body: 'You finished all your rounds — tap to see your results.' };
+      ? { title: 'Break over, back to focus', body: `Starting round ${round + 1} of ${maxRounds}.` }
+      : { title: 'Session complete', body: 'You finished all your rounds — tap to see your results.' };
   };
 
   // The single alert to hold right now. Pomodoro / plan-less: the phase-deadline
@@ -802,7 +802,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       const leadSecs = cb.duration <= 2 ? 30 : 60;
       return {
         date:  new Date(breakDeadlineRef.current - leadSecs * 1000),
-        title: leadSecs === 60 ? 'Break ends in 1 minute ⏳' : 'Break ends in 30 seconds ⏳',
+        title: leadSecs === 60 ? 'Break ends in 1 minute' : 'Break ends in 30 seconds',
         body:  'Get ready to jump back into focus.',
       };
     }
@@ -812,7 +812,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         const mins = planRef.current!.planned[i].duration;
         return {
           date:  new Date(focusCapMsRef.current),
-          title: 'Break starting 🌿',
+          title: 'Break starting',
           body:  `Your ${mins}-min break starts now. Open Anchor to begin it.`,
         };
       }

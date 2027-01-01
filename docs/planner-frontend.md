@@ -2,7 +2,7 @@
 
 The backend is done (see [planner.md](planner.md)). This file is the map for building the app side: **which screens go where, what each shows, what the user can do, and which endpoint each action calls.**
 
-It doesn't set any design. Use the app's existing components (`Card`, `SectionLabel`, `PillBadge`, `WheelPicker`, `CircularProgress`) and the Dashboard / AI Insights look. The clickable mockup the team reviewed shows the intended flow, not final visuals.
+It doesn't set any design. Use the app's own kit in `frontend/ui/` (`Card`, `Section`, `Row`, `Tag`, `ProgressBar`) and `components/`. The clickable mockup the team reviewed shows the intended flow, not final visuals.
 
 All calls go through `apiFetch` in `frontend/api/client.ts`, with paths relative to `/api`.
 
@@ -14,7 +14,7 @@ All calls go through `apiFetch` in `frontend/api/client.ts`, with paths relative
 |---|---|---|
 | New screen names | `App.tsx` → `ScreenName` | `'Planner' \| 'PlanInput' \| 'PlanReview' \| 'PlanPreview' \| 'StudyAvailability'` |
 | Render the screens | `App.tsx` (screen switch, ~line 420) | one `{current === 'Planner' && <PlannerScreen nav={nav} />}` line per screen |
-| Drawer entry | `components/Drawer.tsx` → `NAV_ITEMS` | `{ label: 'Study Planner', screen: 'Planner' }` |
+| Way in | `screens/StudyScreen.tsx` (Study tab) | "Open plan" and "Plan my study" |
 | Typed API calls | **new** `frontend/api/planner.ts` | one function per endpoint below (types in §6) |
 | Calendar (history + upcoming) | `screens/HistoryScreen.tsx` | switch its data to `GET /planner/calendar` (§4) |
 | "Up next" card | `screens/AIInsightsScreen.tsx` (and/or `DashboardScreen.tsx`) | next deadline + next planned block (§5) |

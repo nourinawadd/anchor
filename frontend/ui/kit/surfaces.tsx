@@ -1,6 +1,6 @@
 // Cards, rows, headers, sheets and the bottom bar. Sizes are the design's.
 import React from 'react';
-import { Platform, Pressable, StyleSheet, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { fonts, gloss, GUTTER, lift, radius, type BadgeColor, type SubjectColor } from '../theme';
 import { useUI } from '../ThemeProvider';
@@ -25,7 +25,7 @@ export function Section({ title, end, foot, gap = 8, children }: { title?: strin
   );
 }
 
-type RowProps = {
+type RowProps = Pick<AccessibilityProps, 'accessibilityActions' | 'onAccessibilityAction'> & {
   title: string; detail?: string; icon?: IconName; lead?: React.ReactNode; end?: React.ReactNode; first?: boolean;
   /** Under the detail: a Tag, when there is no room for it at the end. */
   under?: React.ReactNode;
@@ -35,10 +35,10 @@ type RowProps = {
  * A 56 pt row in a card: something on a list. The first row has no line above it.
  * A row that does nothing itself isn't one VoiceOver element, so the button in its `end` can be reached.
  */
-export function Row({ title, detail, icon, lead, end, under, first, onPress, onLongPress, tone = 'ink', accessibilityLabel, accessibilityHint }: RowProps) {
+export function Row({ title, detail, icon, lead, end, under, first, onPress, onLongPress, tone = 'ink', accessibilityLabel, accessibilityHint, accessibilityActions, onAccessibilityAction }: RowProps) {
   const c = useUI(), touch = !!(onPress || onLongPress);
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} disabled={!touch} accessible={touch || !!accessibilityLabel} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} style={({ pressed }) => [s.row, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} disabled={!touch} accessible={touch || !!accessibilityLabel} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} accessibilityActions={accessibilityActions} onAccessibilityAction={onAccessibilityAction} style={({ pressed }) => [s.row, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
       {lead ?? (icon && <View style={s.mark}><Icon name={icon} size={20} weight={1.6} /></View>)}
       <View style={s.grow}>
         <Txt t="body15" tone={tone} numberOfLines={1}>{title}</Txt>

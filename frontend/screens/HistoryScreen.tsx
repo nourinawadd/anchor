@@ -489,6 +489,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         detail={detail}
         onLongPress={live ? undefined : () => requestDelete(s)}
         accessibilityHint={live ? undefined : 'Swipe left or long-press to delete'}
+        accessibilityActions={live ? undefined : [{ name: 'delete', label: 'Delete' }]}
+        onAccessibilityAction={live ? undefined : e => { if (e.nativeEvent.actionName === 'delete') requestDelete(s); }}
         end={
           live ? <Tag label="In progress" color="foam" />
           : scored ? <Tag label={`Score ${s.focusScore}`} />

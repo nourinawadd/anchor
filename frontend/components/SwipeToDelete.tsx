@@ -6,6 +6,7 @@
 // The parent owns the state: which row is open (only one at a time) and which
 // row is collapsing. Deleting asks the parent (onRequestDelete); the parent
 // sets `collapsing`, the row shrinks to nothing, then calls onCollapsed.
+// VoiceOver can't swipe the row: give the row itself a "delete" accessibility action.
 import React, { useEffect, useRef } from 'react';
 import {
   Animated, PanResponder, Pressable, StyleSheet, type LayoutChangeEvent,
@@ -103,8 +104,6 @@ export default function SwipeToDelete({
       onLayout={onLayout}
       onTouchStart={onTouchStart}
       style={[styles.clip, collapsing && { height }]}
-      accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
-      onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'delete') onRequestDelete(); }}
       {...pan.panHandlers}
     >
       <Animated.View style={[styles.action, { backgroundColor: c.coral, transform: [{ translateX: actionX }] }]}>
