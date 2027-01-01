@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hardAttempts, hardLockPlan, strikeLockEnd } from './hardLock.ts';
+import { countsInHard, hardAttempts, hardLockPlan, strikeLockEnd } from './hardLock.ts';
 
 const NOW = 1_000_000_000;
 const min = (n: number) => NOW + n * 60_000;
@@ -55,5 +55,6 @@ test('the 3rd attempt gives the strike, decided on the phone', () => {
 test('a tap during a break that unlocks apps does not count', () => {
   const open: [number, number][] = [[min(5), min(10)]];
   assert.deepEqual(hardAttempts([min(1), min(5), min(9)], open), { count: 1, limitReached: false });
+  assert.deepEqual([min(1), min(5), min(10)].map(t => countsInHard(t, open)), [true, false, true]);
   assert.deepEqual(hardAttempts([min(1), min(2), min(6), min(10)], open), { count: 3, limitReached: true });
 });

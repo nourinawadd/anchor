@@ -65,8 +65,8 @@ import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
 import { readAttempts } from './utils/shieldAttempts';
 import { recallParam } from './utils/recall';
-import { breakRanges, temptationsParam } from './utils/temptations';
-import { recordTemptations, type SessionTemptations } from './utils/temptationStore';
+import { breakRanges, strikeAppsParam, temptationsParam, type AppCount } from './utils/temptations';
+import { recordTemptations, strikeApps, type SessionTemptations } from './utils/temptationStore';
 import { STRICT_AWAY_STORAGE_KEY, shieldsApps, type StrikeReason } from './utils/focusMode';
 import { getFacts as getPresenceFacts } from 'anchor-app-presence';
 import { decideStrictAbsence } from './utils/presence';
@@ -682,7 +682,7 @@ function Root() {
       streakExtended?: boolean;
       milestonesEarned?: unknown;
     };
-    let finished: { s: SessionRecord; res: EndReply; resisted: SessionTemptations | null; attempts: number } | null = null;
+    let finished: { s: SessionRecord; res: EndReply; resisted: SessionTemptations | null; attempts: number; apps: AppCount[] } | null = null;
     // Milestones newly earned by every session ended here, in end order: the
     // one summary shown below lists them all.
     let earnedHere: EarnedMilestone[] = [];
@@ -743,7 +743,7 @@ function Root() {
             ended = true;
             if (isFocusStreak(res.focusStreak)) applyStreak(res.focusStreak);
             earnedHere = mergeEarned(earnedHere, earnedFromEndReply(res));
-            if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted: null, attempts: 0 };
+            if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted: null, attempts: 0, apps: [] };
           } catch (e) {
             // Offline: keep the strike and send it later; the session is over either way.
             if (isRetryable(e)) queueEnd(s.id, body).catch(() => {});
@@ -756,9 +756,9 @@ function Root() {
       if (Date.now() >= startMs + wallMs) {
         // Shield taps made while Anchor was closed. In Hard, 3 are a strike:
         // the phone decides it, and the server is told only that.
+        const openBreaks = breakPlanOf(s)?.unlockAppsDuringBreak ? breakRanges(s.breaks) : [];
         const taps = shieldsApps(s.focusMode)
-          ? await readAttempts(s.id, s.focusMode === 'HARD',
-              breakPlanOf(s)?.unlockAppsDuringBreak ? breakRanges(s.breaks) : [])
+          ? await readAttempts(s.id, s.focusMode === 'HARD', openBreaks)
           : null;
         const attempts = taps?.count ?? 0;
         // Break-plan sessions end when the focus would have, counting only the
@@ -785,11 +785,12 @@ function Root() {
             ? await recordTemptations(s.id, token, breakRanges(s.breaks))
             : null;
           if (resisted) earnedHere = mergeEarned(earnedHere, resisted.earned);
+          const apps = res.session.strike && taps?.limitReached ? await strikeApps(s.id, openBreaks) : [];
           if (shieldsApps(s.focusMode) && isHardLockReady() && !res.session.strike) {
             if (s.focusMode === 'HARD') endHardLock().catch(() => {});
             endAttempts().catch(() => {});
           }
-          if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted, attempts };
+          if (!finished || s.startedAtISO! > finished.s.startedAtISO!) finished = { s, res, resisted, attempts, apps };
         } catch (e) {
           console.warn('[sessions] failed to finalize orphaned session', e);
         }
@@ -839,7 +840,7 @@ function Root() {
     // from the /end reply. Skipped if the user is already in the session flow.
     if (finished && !liveSessionRef.current
         && !['ActiveSession', 'NFCScan', 'CreateSession', 'SessionComplete'].includes(currentRef.current)) {
-      const { s, res, resisted, attempts } = finished;
+      const { s, res, resisted, attempts, apps } = finished;
       let shown: string[] = [];
       try { shown = JSON.parse((await AsyncStorage.getItem(ORPHAN_SUMMARY_KEY)) ?? '[]'); } catch { /* ignore */ }
       if (!shown.includes(s.id)) {
@@ -860,6 +861,7 @@ function Root() {
           ...milestonesParam(earnedHere),
           ...recallParam(res.session),
           ...temptationsParam(resisted?.summary ?? null),
+          ...strikeAppsParam(apps),
           breaksTaken:     String(pomo ? 0 : res.session.breaksTaken  ?? 0),
           breakMinutes:    String(pomo ? 0 : res.session.breakMinutes ?? 0),
           finishedWhileClosed: '1',

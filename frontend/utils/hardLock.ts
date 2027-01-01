@@ -65,6 +65,10 @@ export function hardLockPlan(i: {
   return { endsAtMs: t, breaks: i.running ? breaks : [] };
 }
 
+/** A tap counts in Hard unless it was made in a break that unlocked the apps ([from, until]). */
+export const countsInHard = (ms: number, openBreaks: [number, number][]): boolean =>
+  !openBreaks.some(([from, until]) => ms >= from && ms < until);
+
 /**
  * Hard's attempts so far, and whether they give the strike. The phone decides
  * this: the attempts are never sent. `openBreaks` are the breaks that unlocked
@@ -73,7 +77,7 @@ export function hardLockPlan(i: {
 export function hardAttempts(
   timesMs: number[], openBreaks: [number, number][] = [],
 ): { count: number; limitReached: boolean } {
-  const count = timesMs.filter(t => !openBreaks.some(([from, until]) => t >= from && t < until)).length;
+  const count = timesMs.filter(t => countsInHard(t, openBreaks)).length;
   return { count, limitReached: count >= HARD_MAX_ATTEMPTS };
 }
 

@@ -239,6 +239,7 @@ The streak is worked out from session history (`backend/services/streak/`). Wher
 - Attempts on the same app within 5 seconds count once.
 - Attempts during a Custom Break don't count, as today.
 - The summary line shows on completed sessions only. The lifetime total and the milestones also use completed sessions only.
+- **A Hard strike lists its apps too:** the summary shows what the 3 attempts were on ("What you tried to open"), each with its count. They are not temptations resisted: they don't count toward the total, the past week's apps or the milestones. They aren't saved anywhere and, like the rest, never leave the phone.
 - Attempts never lower the focus score (already the rule).
 - **Everything stays on the phone:** counts, times and app names are never sent to our server. Section 3.3.3(P) of Apple's Developer Program License Agreement doesn't allow sharing data from the Family Controls framework beyond the user and their device, and our privacy policy makes the same promise.
     - The session breakdown, lifetime total, most-attempted apps of the past week, and the Holding the Line and Iron Grip milestones are all worked out on the phone.

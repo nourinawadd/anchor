@@ -428,6 +428,7 @@ session counts, and there are no freezes.
 - [ ] Airplane mode at the end: the line shows, and reconnecting doesn't count the session again.
 - [ ] Another account on the same phone starts from its own total.
 - [ ] Hard still gives a strike on the 3rd attempt.
+- [ ] Hard strike, 3 tries on one app: the summary lists that app with "3 times" under "What you tried to open". One try on each of 3 apps: all three, "1 time" each. Also when Anchor was closed past the end. The total in Analytics doesn't change. A strike in Strict shows no list.
 - [ ] Hard strike with Anchor closed until after the planned end, and offline: the strike is still given.
 - [ ] Hard: a tap during a Custom Break that unlocks apps doesn't count; in one that keeps them blocked it does.
 - [ ] Medium and Hard with attempts: the session screen counts them, but the server gets no `POST /sessions/:id/log`, and History shows no blocked attempts.

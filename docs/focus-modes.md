@@ -179,6 +179,7 @@ Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested 
 ### Summary
 - The summary shows the mode after the session name ("IELTS writing, Hard mode"). Sessions with no mode show none. A strike shows its reason there instead.
 - "Blocked attempts" shows only for shielded sessions (Medium, Hard, or no mode).
+- A Hard strike from 3 attempts also lists the apps they were on, with a count each (`strikeApps` in `utils/temptationStore.ts`). It needs a build with the label, and stays on the phone.
 - The strike comes from the server's `/end` reply. When there's no reply (offline, or the session never reached the server), the app works out the same result locally (`localStrike`): a Strict session that isn't completed is a strike with score 0, and so is a Hard one with 3 attempts.
 
 - While a Hard strike still blocks the apps, the summary and the Dashboard show "Apps blocked until 3:45 PM" with an "Unblock with NFC tag" button (`components/StrikeLockCard.tsx`).

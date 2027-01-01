@@ -33,8 +33,8 @@ import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import { streakFromEndReply, streakParams } from '../utils/streak';
 import { earnedFromEndReply, mergeEarned, milestonesParam, type EarnedMilestone } from '../utils/milestones';
 import { recallParam } from '../utils/recall';
-import { breakRanges, temptationsParam } from '../utils/temptations';
-import { recordTemptations } from '../utils/temptationStore';
+import { breakRanges, strikeAppsParam, temptationsParam } from '../utils/temptations';
+import { recordTemptations, strikeApps } from '../utils/temptationStore';
 import { hardLockPlan, HARD_MAX_ATTEMPTS } from '../utils/hardLock';
 import { rememberStrikeLock } from '../utils/strikeLock';
 import { readAttempts } from '../utils/shieldAttempts';
@@ -1142,6 +1142,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       ? await recordTemptations(sessionIdRef.current, nav.token, breakTimesRef.current)
       : null;
     if (resisted) milestonesEarned = mergeEarned(milestonesEarned, resisted.earned);
+    const triedApps = strike && outOfAttempts && sessionIdRef.current
+      ? await strikeApps(sessionIdRef.current, unlockedBreaks()) : [];
     // Otherwise the session's lock and count are over.
     // Queued behind any lock call still running, so it can't be set again.
     if (shields && !strike) {
@@ -1176,6 +1178,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         ...milestonesParam(milestonesEarned),
         ...recall,
         ...temptationsParam(resisted?.summary ?? null),
+        ...strikeAppsParam(triedApps),
         finishedWhileClosed: '',
         // Always set (0 when none) so a previous session's values can't carry over
         // through the merged nav params. Pomodoro breaks aren't Custom Breaks.

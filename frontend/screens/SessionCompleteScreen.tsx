@@ -5,12 +5,12 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import StrikeLockCard from '../components/StrikeLockCard';
-import BlockedAppRows from '../components/BlockedAppRows';
+import BlockedAppRows, { canListApps } from '../components/BlockedAppRows';
 import RecallPrompt, { type RecallStep } from '../components/recall/RecallPrompt';
 import {
-  Badge, Button, Card, GUTTER, Lantern, Note, OctoHappy, OctoWorried, Shield, Stats, Txt, useUI,
+  Badge, Button, Card, GUTTER, Lantern, Note, OctoHappy, OctoWorried, Section, Shield, Stats, Txt, useUI,
 } from '../ui';
-import { readTemptationsParam, temptationLine } from '../utils/temptations';
+import { readStrikeAppsParam, readTemptationsParam, temptationLine } from '../utils/temptations';
 import { useResponsive } from '../utils/responsive';
 import { blockedAttemptsSupported } from '../utils/blocked';
 import { streakText, extendedLine, type StreakUnit } from '../utils/streak';
@@ -52,6 +52,9 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
   const milestones   = milestoneLines(nav.params.milestonesEarned);
   // Temptations Resisted: completed sessions that blocked apps (null otherwise).
   const resisted     = readTemptationsParam(nav.params.temptations);
+
+  // A Hard strike: what the attempts were on. Shown, never added to the total.
+  const strikeApps   = isStrike ? readStrikeAppsParam(nav.params.strikeApps) : [];
 
   // Completed Study session: one optional note, made into a Recall Card.
   const recallId = nav.params.recallSessionId;
@@ -112,6 +115,12 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
           {whileClosed && <Note icon="clock">Finished while Anchor was closed</Note>}
 
           <Stats items={stats} more={breakStats} />
+
+          {canListApps(strikeApps) && (
+            <Section title="What you tried to open">
+              <Card><BlockedAppRows apps={strikeApps} inCard /></Card>
+            </Section>
+          )}
 
           {lines.length > 0 && (
             <Card>
