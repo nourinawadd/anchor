@@ -33,6 +33,8 @@ interface AnchorLiveActivityNativeModule {
   startActivity(opts: LiveActivityStart): Promise<boolean>;
   updateActivity(opts: LiveActivityContent): Promise<void>;
   endActivity(opts: LiveActivityEnd): Promise<void>;
+  /** Missing in builds made before Settings → Appearance. */
+  setAppearance?(look: 'light' | 'dark' | null): Promise<void>;
 }
 
 const noopModule: AnchorLiveActivityNativeModule = {
@@ -67,6 +69,8 @@ export const getLoadError  = (): Error | null => nativeLoadError;
 export const areActivitiesEnabled = () => native.areActivitiesEnabled();
 export const startActivity        = (opts: LiveActivityStart) => native.startActivity(opts);
 export const updateActivity       = (opts: LiveActivityContent) => native.updateActivity(opts);
+/** The card's look on the Lock Screen; null follows the phone. */
+export const setActivityAppearance = async (look: 'light' | 'dark' | null) => { await native.setAppearance?.(look); };
 // Always pass an object: the native side takes a Record argument.
 export const endActivity          = (opts: LiveActivityEnd = {}) =>
   native.endActivity({ completed: !!opts.completed });
