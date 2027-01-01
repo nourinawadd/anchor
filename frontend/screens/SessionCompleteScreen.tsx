@@ -1,14 +1,14 @@
 // The summary of a session: complete, or ended with a strike. A session that
 // finished by itself arrives under the wave (ActiveSessionScreen).
 import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import StrikeLockCard from '../components/StrikeLockCard';
 import BlockedAppRows from '../components/BlockedAppRows';
 import RecallPrompt, { type RecallStep } from '../components/recall/RecallPrompt';
 import {
-  Button, Card, GUTTER, Lantern, Note, OctoHappy, OctoWorried, Shield, Stats, Txt, badgeLocked, badges, useUI,
+  Badge, Button, Card, GUTTER, Lantern, Note, OctoHappy, OctoWorried, Shield, Stats, Txt, useUI,
 } from '../ui';
 import { readTemptationsParam, temptationLine } from '../utils/temptations';
 import { useResponsive } from '../utils/responsive';
@@ -85,8 +85,7 @@ export default function SessionCompleteScreen({ nav }: { nav: NavProps }) {
     });
   }
   milestones.forEach(m => {
-    const badge = badges[m.key] ?? badgeLocked;
-    lines.push({ key: m.key, sticker: <Image source={c.night ? badge.night : badge.day} style={styles.sticker} fadeDuration={0} />, text: m.text });
+    lines.push({ key: m.key, sticker: <Badge id={m.key} earned size={38} />, text: m.text });
   });
 
   const subtitle = isStrike ? strikeMessage(strikeReason)

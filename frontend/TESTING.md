@@ -70,7 +70,10 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Longest streak never decreases.
 
 ## 4. Analytics (`AnalyticsScreen`)
-- [ ] Day / Week / Month filter cards switch the data and the bar chart.
+- [ ] Day / Week / Month switch the data and the bars. Tapping them quickly ends on the last one tapped. The bars grow only the first time a period loads.
+- [ ] Week ends with "Today". Day names its hours in the phone's 12-hour or 24-hour format.
+- [ ] The three rows open Focus health, Recall Cards and Temptations. A new account shows "0 hours", "—" in the numbers and no bars.
+- [ ] Airplane mode, a period not opened before: "Couldn't load your focus time. Tap to try again."
 - [ ] Total focus minutes, completion rate, average focus score, and best hour look correct.
 - [ ] Bar chart minutes reflect **completed** sessions only (abandoned sessions don't add bars).
 - [ ] Health score and its breakdown (consistency / completion / volume) respond to your goals.
@@ -385,7 +388,7 @@ session counts, and there are no freezes.
 - [ ] A new account in the Americas: the first evening session counts for that local day (not the next UTC day).
 
 **Milestones and Profile**
-- [ ] Profile tab: the Profile opens (avatar, name, email, member since). Change password, sign out and delete account are only in Settings.
+- [ ] Profile tab: the Profile opens (initial, name, "Since September 2026"). Its card shows the newest four milestones and the next one. Change password, sign out and delete account are only in Settings.
 - [ ] Sessions and Total focus count completed sessions only; they match `GET /api/user/stats`, including accounts with more than 100 sessions.
 - [ ] Best streak and the streak card match `GET /api/streak` (`longest`, `current`, `freezes`).
 - [ ] An account with old history: the first Profile visit shows past milestones as earned, and no session summary announces them.
@@ -396,10 +399,10 @@ session counts, and there are no freezes.
 - [ ] Weekly with a goal of 5+ days: Steady Week after the first week met, Moored after 5. With a goal of 1–4 days, the
       Profile shows them locked ("…with a goal of 5+ focus days a week"), however many weeks are met.
 - [ ] A 90-minute session completed: "Milestone: Deep Dive". Ended early at 89 minutes: no milestone.
-- [ ] Locked milestones are dimmed, with their requirement and progress ("6.5 of 10 hours"). Holding the Line and Iron Grip say "Not counted yet" where shield taps can't be counted.
+- [ ] Milestones screen: earned ones show their picture and date, locked ones a padlock and their progress ("6.5 of 10 h"). A tap opens the requirement. Holding the Line and Iron Grip say "Not counted yet" where shield taps can't be counted.
 - [ ] Delete the sessions that earned a milestone: it stays earned.
 - [ ] Two sessions finished while Anchor was closed, both earning milestones: the one summary lists both sets, each once.
-- [ ] VoiceOver reads each milestone row and the freeze count.
+- [ ] VoiceOver reads each milestone and the freeze count.
 
 **Temptations Resisted** (iPhone; the app names need a new EAS build)
 - [ ] Medium: open a blocked app 3 times (more than 5 s apart, tapping OK each time) and finish the session: "You reached for blocked apps 3 times and stayed anchored."
@@ -408,7 +411,7 @@ session counts, and there are no freezes.
 - [ ] Easy, Strict, a session ended early and a strike show no line, and don't change the total.
 - [ ] Attempts during a Custom Break that keeps apps blocked don't count.
 - [ ] New build: the summary lists each app with its icon, name and count. An app blocked through a category may show the category. Websites show too.
-- [ ] Analytics shows the total and the past week's top 3 apps. The Profile shows the total, and progress on Holding the Line and Iron Grip ("3 of 50 temptations").
+- [ ] Analytics shows the total and the past week's top 3 apps. Milestones shows the progress on Holding the Line and Iron Grip ("3 of 50").
 - [ ] Kill Anchor mid-session, make attempts, relaunch after the end: the summary counts them, once.
 - [ ] Airplane mode at the end: the line shows, and reconnecting doesn't count the session again.
 - [ ] Another account on the same phone starts from its own total.
@@ -429,7 +432,7 @@ session counts, and there are no freezes.
 - [ ] Got it: due again 3 days after it was created. Forgot: due again tomorrow. Skip: still due.
 - [ ] With 5 cards due, the warm-up shows 3. The back arrow returns to New Session with the setup kept.
 - [ ] Airplane mode in the warm-up: "Couldn't save your answer". Retrying online counts once; skipping starts the session.
-- [ ] Analytics shows Study and Other time, and the Recall Cards card with accuracy by week. The Profile shows the same totals.
+- [ ] Analytics shows Study and Other time, and its Recall accuracy row opens the totals with accuracy by week.
 - [ ] Against an older backend: no note, no warm-up, no stats card, and sessions start and end as before.
 
 **Compatibility** (before release)

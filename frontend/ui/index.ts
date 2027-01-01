@@ -3,6 +3,7 @@ export * from './ThemeProvider';
 export * from './pictures';
 export * from './subject';
 export * from './kit/Backdrop';
+export * from './kit/Badge';
 export * from './kit/controls';
 export * from './kit/Icon';
 export * from './kit/surfaces';

@@ -25,6 +25,7 @@ import OnboardingScreenTimeScreen from './screens/OnboardingScreenTimeScreen';
 import OnboardingCalendarScreen from './screens/OnboardingCalendarScreen';
 import DashboardScreen from './screens/DashboardScreen';
 import ProfileScreen from './screens/ProfileScreen';
+import MilestonesScreen from './screens/MilestonesScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import NotificationSettingsScreen from './screens/NotificationSettingsScreen';
 import CreateSessionScreen from './screens/CreateSessionScreen';
@@ -1028,7 +1029,7 @@ function Root() {
         {current === 'OnboardingCalendar'      && <OnboardingCalendarScreen nav={nav} />}
         {current === 'Dashboard'       && <DashboardScreen nav={nav} />}
         {current === 'Profile'         && <ProfileScreen nav={nav} />}
-        {current === 'Milestones'      && <ProfileScreen nav={nav} />}
+        {current === 'Milestones'      && <MilestonesScreen nav={nav} />}
         {current === 'Settings'        && <SettingsScreen nav={nav} />}
         {current === 'NotificationSettings' && <NotificationSettingsScreen nav={nav} />}
         {current === 'CreateSession'   && <CreateSessionScreen nav={nav} />}

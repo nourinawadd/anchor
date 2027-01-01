@@ -117,6 +117,25 @@ export function ProgressBar({ value, height = 14, label }: { value: number; heig
   );
 }
 
+/** Shown, muted, for a number there is no data for. */
+export const NONE = '—';
+
+/**
+ * A row that opens something, with an icon or a sticker and an optional number.
+ * 52 pt with an icon; 54 pt with a 40 pt sticker.
+ */
+export function LinkRow({ title, value, icon, sticker, first, onPress }: { title: string; value?: string; icon?: IconName; sticker?: React.ReactNode; first?: boolean; onPress: () => void }) {
+  const c = useUI();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={value === undefined ? title : `${title}: ${value === NONE ? 'no data yet' : value}`} style={({ pressed }) => [s.link, !!sticker && s.linkSticker, !first && { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}>
+      {sticker ? <View style={s.sticker40}>{sticker}</View> : icon && <View style={s.mark}><Icon name={icon} size={20} weight={1.6} /></View>}
+      <Txt t="body15" numberOfLines={1} style={{ flex: 1 }}>{title}</Txt>
+      {value !== undefined && <Txt t="number18" tone={value === NONE ? 'muted' : 'ink'}>{value}</Txt>}
+      <Icon name="next" size={16} />
+    </Pressable>
+  );
+}
+
 type Stat = { value: string; label: string };
 /** Two or three numbers side by side in one card. `more` is a second line of them. */
 export function Stats({ items, more }: { items: Stat[]; more?: Stat[] }) {
@@ -124,8 +143,8 @@ export function Stats({ items, more }: { items: Stat[]; more?: Stat[] }) {
   const line = (list: Stat[], under?: boolean) => (
     <View style={[{ flexDirection: 'row' }, under && { borderTopWidth: 1, borderTopColor: c.hair }]}>
       {list.map((i, n) => (
-        <View key={i.label} style={[s.stat, n > 0 && { borderLeftWidth: 1, borderLeftColor: c.hair }]} accessible accessibilityLabel={`${i.label}: ${i.value}`}>
-          <Txt t="number24" numberOfLines={1} adjustsFontSizeToFit>{i.value}</Txt>
+        <View key={i.label} style={[s.stat, n > 0 && { borderLeftWidth: 1, borderLeftColor: c.hair }]} accessible accessibilityLabel={`${i.label}: ${i.value === NONE ? 'no data yet' : i.value}`}>
+          <Txt t="number24" tone={i.value === NONE ? 'muted' : 'ink'} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{i.value}</Txt>
           <Txt t="tiny12" tone="muted" center>{i.label}</Txt>
         </View>
       ))}
@@ -239,6 +258,8 @@ const s = StyleSheet.create({
   setting: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 4, paddingHorizontal: 16 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 52, paddingVertical: 2, paddingLeft: 16, paddingRight: 8 },
   under: { flexDirection: 'row', marginTop: 4 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 4, paddingHorizontal: 16 },
+  linkSticker: { minHeight: 54, paddingVertical: 3, paddingLeft: 12 }, sticker40: { width: 40, height: 40 },
   mark: { width: 24, alignItems: 'center' }, grow: { flex: 1, minWidth: 0 },
   tile: { borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 24, paddingHorizontal: 9, borderWidth: 1, borderRadius: 999 },

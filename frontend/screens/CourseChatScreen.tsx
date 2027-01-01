@@ -7,16 +7,15 @@
 // chatId = a saved chat to open, or '' for a new one. A new chat is created on
 // the server with the first question.
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
+import { ChatNotice, RateButtons, useKeyboardUp, Waiting } from '../components/chat';
 import { MessageCard } from '../components/PlanCard';
 import PageSheet, { type PageRef } from '../components/course/PageSheet';
 import StudyAnswer from '../components/course/StudyAnswer';
 import { CourseHeader, LoadError, Loading } from '../components/course/shared';
-import { Bubble, Chip, Composer, GUTTER, Icon, Note, SmallButton, Txt, TypingDots, useUI } from '../ui';
+import { Bubble, Chip, Composer, GUTTER } from '../ui';
 import {
   courseForCategory, createChat, getChat, sendMessage, rateMessage,
   type ChatMessage, type Citation, type Rating,
@@ -38,7 +37,6 @@ const SUGGESTIONS = [
 ];
 
 export default function CourseChatScreen({ nav }: { nav: NavProps }) {
-  const c = useUI();
   const { bottom } = useSafeAreaInsets();
   const side = GUTTER + useResponsive().sidePadding;
   const categories = nav.user.categories ?? [];
@@ -60,16 +58,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
-  // Over the keyboard the input needs no room for the home indicator or the session pill.
-  const [typing, setTyping] = useState(false);
-  useEffect(() => {
-    const ios = Platform.OS === 'ios';
-    const subs = [
-      Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setTyping(true)),
-      Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setTyping(false)),
-    ];
-    return () => subs.forEach(x => x.remove());
-  }, []);
+  const typing = useKeyboardUp();
 
   // The study course (once per open) and, for a saved chat, its messages.
   const load = async () => {
@@ -180,40 +169,21 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
         />
       </Bubble>
 
-      {chatId && (
-        <View style={styles.rate}>
-          {(['up', 'down'] as const).map(r => {
-            const on = m.feedback === r;
-            return (
-              <Pressable
-                key={r}
-                style={({ pressed }) => [styles.rateTarget, pressed && { opacity: 0.7 }]}
-                onPress={() => rate(m, r)}
-                accessibilityRole="button"
-                accessibilityLabel={r === 'up' ? 'Helpful' : 'Not helpful'}
-                accessibilityState={{ selected: on }}
-              >
-                <View style={[styles.rateCircle, on && { backgroundColor: c.water }]}>
-                  <Icon name={r === 'up' ? 'thumbUp' : 'thumbDown'} size={16} color={on ? c.ink : c.muted} />
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+      {chatId && <RateButtons value={m.feedback} onRate={r => rate(m, r)} />}
     </View>
   );
 
   const renderItem = (it: Item) => {
     if (it.kind === 'notice') {
       return (
-        <Note key={it.id} icon="alert" tone="coral">
-          <View style={styles.notice}>
-            <Txt t="body14">{it.text}</Txt>
-            {it.retry && <SmallButton icon="redo" label="Try again" onPress={() => send(it.retry!)} />}
-            {it.chatFull && <SmallButton icon="plus" label="New chat" onPress={newChat} />}
-          </View>
-        </Note>
+        <ChatNotice
+          key={it.id}
+          text={it.text}
+          buttons={[
+            ...(it.retry ? [{ icon: 'redo' as const, label: 'Try again', onPress: () => send(it.retry!) }] : []),
+            ...(it.chatFull ? [{ icon: 'plus' as const, label: 'New chat', onPress: newChat }] : []),
+          ]}
+        />
       );
     }
     return it.m.role === 'user' ? <Bubble key={it.id} mine>{it.m.content}</Bubble> : renderAnswer(it.m);
@@ -242,11 +212,7 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
           </MessageCard>
         )}
         {items.map(renderItem)}
-        {sending && (
-          <View style={styles.waiting} accessible accessibilityLabel="Waiting for the answer">
-            <Bubble><TypingDots /></Bubble>
-          </View>
-        )}
+        {sending && <Waiting />}
       </ScrollView>
 
       {empty && (
@@ -278,13 +244,6 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   thread: { paddingTop: 20, paddingBottom: 12, gap: 14 },
-  notice: { gap: 10, alignItems: 'flex-start' },
-  waiting: { alignSelf: 'flex-start' },
-
-  // The 44 pt targets reach into the space around them.
-  rate:       { flexDirection: 'row', marginTop: -2, marginBottom: -10, marginLeft: -4 },
-  rateTarget: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  rateCircle: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 
   chips: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 10, paddingTop: 12 },
 });

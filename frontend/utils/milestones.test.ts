@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseMilestones, allMilestones, progressText, progressRatio, earnedFromEndReply,
-  milestonesParam, milestoneLines, focusTotalText, mergeEarned, PHONE_MILESTONES,
+  milestonesParam, milestoneLines, focusTotalText, mergeEarned, progressShort, newestEarned, nextMilestone, PHONE_MILESTONES,
   phoneMilestones, newPhoneMilestones,
 } from './milestones.ts';
 
@@ -99,9 +99,38 @@ test('phone milestones: progress, earned once, and locked where temptations are 
 });
 
 test('lifetime focus text', () => {
-  assert.equal(focusTotalText(0), '0m');
-  assert.equal(focusTotalText(45 * 60 + 59), '45m');
-  assert.equal(focusTotalText(3600), '1h');
-  assert.equal(focusTotalText(10 * 3600 - 1), '9.9h');   // never rounds up to 10
-  assert.equal(focusTotalText(12.5 * 3600), '12.5h');
+  assert.equal(focusTotalText(0), '0 min');
+  assert.equal(focusTotalText(45 * 60 + 59), '45 min');
+  assert.equal(focusTotalText(3600), '1 h');
+  assert.equal(focusTotalText(10 * 3600 - 1), '9.9 h');   // never rounds up to 10
+  assert.equal(focusTotalText(12.5 * 3600), '12.5 h');
+});
+
+test('progress under a badge names only hours and minutes', () => {
+  assert.equal(progressShort({ current: 84, target: 100, unit: 'hours' }), '84 of 100 h');
+  assert.equal(progressShort({ current: 45, target: 90, unit: 'minutes' }), '45 of 90 min');
+  assert.equal(progressShort({ current: 16, target: 30, unit: 'days' }), '16 of 30');
+});
+
+const ms = (key: string, over: object) => ({
+  key, title: key, requirement: '', earned: false, earnedAt: null, fromHistory: false, progress: null, ...over,
+});
+
+test('the Profile shows the newest earned milestones, undated ones last', () => {
+  const list = [
+    ms('A', { earned: true, earnedAt: '2026-10-02T10:00:00Z' }),
+    ms('B', { earned: true }),
+    ms('C', { progress: { current: 1, target: 2, unit: 'days' } }),
+    ms('D', { earned: true, earnedAt: '2026-12-28T10:00:00Z' }),
+    ms('E', { earned: true, earnedAt: '2026-10-02T10:00:00Z' }),
+  ];
+  assert.deepEqual(newestEarned(list).map(m => m.key), ['D', 'A', 'E', 'B']);
+  assert.deepEqual(newestEarned(list, 2).map(m => m.key), ['D', 'A']);
+});
+
+test('the next milestone is the locked one furthest along', () => {
+  const p = (current: number, target: number) => ({ progress: { current, target, unit: 'days' } });
+  assert.equal(nextMilestone([ms('A', p(6, 10)), ms('B', p(84, 100)), ms('C', p(9, 25))])?.key, 'B');
+  assert.equal(nextMilestone([ms('A', p(0, 1)), ms('B', p(0, 7))])?.key, 'A');
+  assert.equal(nextMilestone([ms('A', { earned: true }), ms('B', {})]), null);
 });

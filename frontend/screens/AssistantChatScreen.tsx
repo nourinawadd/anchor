@@ -7,27 +7,23 @@
 // while the screen is open. Tasks the planner reads from a message are shown
 // in a confirm card and are never saved without the student's tap.
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, TextInput, Platform, KeyboardAvoidingView,
-  ActivityIndicator, Alert,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChatNotice, Labelled, useKeyboardUp, Waiting } from '../components/chat';
+import { MessageCard } from '../components/PlanCard';
 import PageSheet, { type PageRef } from '../components/course/PageSheet';
 import StudyAnswer from '../components/course/StudyAnswer';
 import TaskConfirmCard from '../components/TaskConfirmCard';
 import { NavProps } from '../App';
-import { ui } from '../constants/theme';
-import { ThemeProvider } from '../ui';
+import { Bubble, Chip, Composer, GUTTER, Note, OctoReady, RoundButton, SmallButton, Txt, type IconName } from '../ui';
 import { askAssistant, type AssistantReply, type AssistantPart, type AssistantAction } from '../api/assistant';
 import { listCourses, createSet, type Citation, type StudyCourse } from '../api/study';
 import { replan } from '../api/planner';
 import { reviewParams } from './PlanInputScreen';
 import { setCourseTab } from './CourseScreen';
 import { hLight } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
+import { useResponsive } from '../utils/responsive';
 
-const C = ui.color;
 const MAX_LEN = 1000;
 
 type Item =
@@ -46,9 +42,8 @@ const SUGGESTIONS = [
 // remounts on back) for the rest of the app session — per account, never saved.
 const threads = new Map<string, Item[]>();
 
-const NUDGE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
-  WEAK_TOPIC: 'school-outline', FOCUS_RISK: 'speedometer-outline', DEADLINE_SOON: 'time-outline',
-  MISSED_BLOCKS: 'calendar-clear-outline', STOPPED_EARLY: 'pause-circle-outline',
+const NUDGE_ICON: Record<string, IconName> = {
+  WEAK_TOPIC: 'book', FOCUS_RISK: 'chart', DEADLINE_SOON: 'clock', MISSED_BLOCKS: 'cal', STOPPED_EARLY: 'pause',
 };
 
 const unavailableText = (p: Extract<AssistantPart, { status: 'unavailable' }>) => {
@@ -62,6 +57,9 @@ const sourceLabel = (p: AssistantPart) =>
   p.agent === 'focus' ? 'From your focus data' : p.agent === 'planner' ? 'From your study plan' : 'From your courses';
 
 export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
+  const { top, bottom } = useSafeAreaInsets();
+  const side = GUTTER + useResponsive().sidePadding;
+  const typing = useKeyboardUp();
   const categories = nav.user.categories ?? [];
   const threadKey = nav.user.email;
   const [items,    setItems]    = useState<Item[]>(() => threads.get(threadKey) ?? []);
@@ -174,100 +172,76 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
     else nav.navigate('Study');
   };
 
+  const gaps = (list: string[]) =>
+    list.length > 0 && <Txt t="small13" tone="muted">Not in your data yet: {list.join(', ')}</Txt>;
+
   const renderPart = (p: AssistantPart, i: number) => {
     if (p.status === 'unavailable') {
-      return (
-        <View key={i} style={styles.part}>
-          <View style={[styles.srcPill, styles.srcOther]}><Text style={[styles.srcText, styles.srcOtherText]}>{sourceLabel(p)}</Text></View>
-          <Text style={styles.aiMuted}>{unavailableText(p)}</Text>
-        </View>
-      );
+      return <Labelled key={i} label={sourceLabel(p)}><Txt t="body14" tone="muted">{unavailableText(p)}</Txt></Labelled>;
     }
     if (p.agent === 'focus') {
+      // The first label already says that what follows is the student's own data.
+      const [first, ...rest] = p.sections;
+      const own = first?.kind === 'measured_data';
       return (
-        <View key={i} style={styles.part}>
-          <View style={[styles.srcPill, styles.srcOwn]}><Text style={[styles.srcText, styles.srcOwnText]}>{sourceLabel(p)}</Text></View>
-          {p.sections.map((s, k) => (
-            <View key={k} style={styles.section}>
-              <Text style={styles.sectionLabel}>{s.kind === 'measured_data' ? 'FROM YOUR DATA' : 'SUGGESTION'}</Text>
-              <Text style={styles.aiText}>{s.text}</Text>
-            </View>
+        <React.Fragment key={i}>
+          <Labelled label={sourceLabel(p)} color="foam">{own ? first.text : null}</Labelled>
+          {(own ? rest : p.sections).map((s, k) => (
+            s.kind === 'measured_data'
+              ? <Labelled key={k} label="From your data" color="foam">{s.text}</Labelled>
+              : <Labelled key={k} label="Suggestion" color="sea">{s.text}</Labelled>
           ))}
-          {p.dataGaps.length > 0 && <Text style={styles.aiMuted}>Not in your data yet: {p.dataGaps.join(' · ')}</Text>}
-        </View>
+          {gaps(p.dataGaps)}
+        </React.Fragment>
       );
     }
     if (p.agent === 'planner') {
       return (
-        <View key={i} style={styles.part}>
-          <View style={[styles.srcPill, styles.srcOwn]}><Text style={[styles.srcText, styles.srcOwnText]}>{sourceLabel(p)}</Text></View>
-          <Text style={styles.aiText}>{p.text}</Text>
-          {(p.questions?.length ?? 0) > 0 && (
-            <View style={styles.questions}>
-              {p.questions!.map((q, k) => <Text key={k} style={styles.aiMuted}>• {q}</Text>)}
-            </View>
-          )}
-        </View>
+        <React.Fragment key={i}>
+          <Labelled label={sourceLabel(p)} color="foam">{p.text}</Labelled>
+          {p.questions?.map((q, k) => <Txt key={k} t="body14" tone="muted">{q}</Txt>)}
+        </React.Fragment>
       );
     }
-    if (p.kind === 'quiz_suggestion') {
-      return (
-        <View key={i} style={styles.part}>
-          <View style={[styles.srcPill, styles.srcOwn]}><Text style={[styles.srcText, styles.srcOwnText]}>{p.courseName}</Text></View>
-          <Text style={styles.aiText}>{p.text}</Text>
-        </View>
-      );
-    }
+    if (p.kind === 'quiz_suggestion') return <Labelled key={i} label={p.courseName} color="foam">{p.text}</Labelled>;
     return (
-      <View key={i} style={styles.part}>
-        {/* Day colours: this screen's old bubble is white at night too. */}
-        <ThemeProvider night={false}>
-          <StudyAnswer
-            status={p.answerStatus}
-            text={p.text}
-            citations={p.citations}
-            tagSuffix={p.answerStatus === 'answered' ? p.courseName : undefined}
-            onOpenCite={openCite}
-            onUpload={() => goUpload(p.courseId)}
-          />
-        </ThemeProvider>
-      </View>
+      <StudyAnswer
+        key={i}
+        status={p.answerStatus}
+        text={p.text}
+        citations={p.citations}
+        tagSuffix={p.answerStatus === 'answered' ? p.courseName : undefined}
+        onOpenCite={openCite}
+        onUpload={() => goUpload(p.courseId)}
+      />
     );
   };
 
   const renderItem = (it: Item) => {
-    if (it.role === 'user') {
-      return <View key={it.id} style={styles.userBubble}><Text style={styles.userText}>{it.text}</Text></View>;
-    }
+    if (it.role === 'user') return <Bubble key={it.id} mine>{it.text}</Bubble>;
     if (it.role === 'notice') {
       return (
-        <View key={it.id} style={styles.noticeBubble}>
-          <Text style={styles.noticeText}>{it.text}</Text>
-          {it.retry && (
-            <GlassButton style={styles.smallBtn} onPress={() => send(it.retry!)}>
-              <Ionicons name="refresh" size={13} color={C.onDark} />
-              <Text style={styles.smallBtnText}>Try again</Text>
-            </GlassButton>
-          )}
-        </View>
+        <ChatNotice
+          key={it.id}
+          text={it.text}
+          buttons={it.retry ? [{ icon: 'redo', label: 'Try again', onPress: () => send(it.retry!) }] : []}
+        />
       );
     }
     const r = it.reply;
     const review = r.parts.find(p => p.agent === 'planner' && p.status === 'ok' && p.kind === 'review_tasks') as
       Extract<AssistantPart, { kind: 'review_tasks' }> | undefined;
+    // The card with the tasks says it all, unless the planner also asks something.
+    const parts = r.parts.filter(p => p !== review || review.tasks.length === 0 || (review.questions?.length ?? 0) > 0);
     const buttons = r.actions
       .map((a, k) => ({ a, key: `${it.id}:${k}`, label: actionLabel(a, r) }))
-      .filter(b => b.label);
+      .filter((b): b is typeof b & { label: string } => !!b.label);
     return (
-      <View key={it.id} style={styles.aiGroup}>
-        <View style={styles.aiBubble}>
-          {r.notice && r.parts.length === 0
-            ? <Text style={styles.aiText}>{r.notice}</Text>
-            : r.parts.map(renderPart)}
-          {r.parts.length === 0 && !r.notice && (
-            <Text style={styles.aiMuted}>I couldn't find an answer to that. Try asking about your focus, your plan or your notes.</Text>
+      <View key={it.id} style={styles.answer}>
+        {parts.length > 0 ? <Bubble>{parts.map(renderPart)}</Bubble>
+          : r.parts.length === 0 && (
+            <Bubble>{r.notice || "I couldn't find an answer to that. Try asking about your focus, your plan or your notes."}</Bubble>
           )}
-        </View>
 
         {review && review.tasks.length > 0 && (
           <TaskConfirmCard
@@ -282,21 +256,12 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
           />
         )}
 
-        {r.nudges.map((n, k) => (
-          <View key={k} style={styles.nudge}>
-            <Ionicons name={NUDGE_ICON[n.code] ?? 'alert-circle-outline'} size={16} color={C.due.icon} />
-            <Text style={styles.nudgeText}>{n.text}</Text>
-          </View>
-        ))}
+        {r.nudges.map((n, k) => <Note key={k} icon={NUDGE_ICON[n.code] ?? 'alert'} tone="coral">{n.text}</Note>)}
 
         {buttons.length > 0 && (
           <View style={styles.actions}>
             {buttons.map(b => (
-              <GlassButton key={b.key} style={styles.actionBtn} onPress={() => run(b.a, b.key)} disabled={!!acting}>
-                {acting === b.key
-                  ? <ActivityIndicator size="small" color={C.ink} />
-                  : <Text style={styles.actionText}>{b.label}</Text>}
-              </GlassButton>
+              <SmallButton key={b.key} kind="secondary" label={b.label} onPress={() => run(b.a, b.key)} busy={acting === b.key} disabled={!!acting} />
             ))}
           </View>
         )}
@@ -308,83 +273,52 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
-        <View style={styles.headerTile}><Ionicons name="chatbubbles-outline" size={16} color={C.onDark} /></View>
+      <View style={[styles.header, { paddingTop: top + 9, paddingHorizontal: side }]}>
+        <RoundButton icon="back" label="Back" onPress={() => { if (nav.canGoBack) nav.goBack(); else nav.reset('Study'); }} />
+        <OctoReady size={50} />
         <View style={styles.headerText}>
-          <Text style={styles.headerTitle} numberOfLines={1}>Ask anything</Text>
-          <Text style={styles.headerSub} numberOfLines={1}>Plans, deadlines, focus and your notes · not saved</Text>
+          <Txt t="chat18" numberOfLines={1} accessibilityRole="header">Ask anything</Txt>
+          <Txt t="tiny12" tone="muted">Plans, focus and notes. Not saved.</Txt>
         </View>
         {items.length > 0 && (
-          <GlassButton
-            style={styles.headerBtn}
-            onPress={() => { hLight(); setItems([]); }}
-            disabled={sending}
-            accessibilityLabel="Clear the chat"
-          >
-            <Ionicons name="create-outline" size={20} color={C.ink} />
-          </GlassButton>
+          <RoundButton icon="trash" label="Clear the chat" onPress={() => { hLight(); setItems([]); }} disabled={sending} />
         )}
       </View>
 
       <ScrollView
         ref={scrollRef}
-        style={styles.thread}
-        contentContainerStyle={styles.threadBody}
+        style={styles.screen}
+        contentContainerStyle={[styles.thread, { paddingHorizontal: side }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {items.length === 0 && (
-          <View style={styles.intro}>
-            <Text style={styles.introText}>
-              Ask about your study plan and deadlines, your focus, or anything in your course notes. Tell me about an exam or assignment and I'll offer to add it to your calendar — nothing is added until you confirm.
-            </Text>
-          </View>
+          <MessageCard>
+            Ask about your study plan and deadlines, your focus, or anything in your course notes. Tell me about an exam or assignment and I'll offer to add it to your calendar. Nothing is added until you confirm.
+          </MessageCard>
         )}
         {items.map(renderItem)}
-        {sending && (
-          <View style={[styles.aiBubble, styles.typing]}>
-            <ActivityIndicator size="small" color={C.textMuted} />
-          </View>
-        )}
+        {sending && <Waiting />}
       </ScrollView>
 
       {items.length === 0 && (
-        <ScrollView
-          horizontal
-          style={styles.chipsScroll}
-          contentContainerStyle={styles.chips}
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {SUGGESTIONS.map(q => (
-            <GlassButton key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
-              <Text style={styles.chipText}>{q}</Text>
-            </GlassButton>
-          ))}
-        </ScrollView>
+        <View style={[styles.chips, { paddingHorizontal: side }]}>
+          {SUGGESTIONS.map(q => <Chip key={q} label={q} onPress={() => send(q)} disabled={sending} />)}
+        </View>
       )}
 
-      <View style={styles.inputRow}>
-        <TextInput
-          style={styles.input}
+      <View style={{ paddingTop: 12, paddingHorizontal: side, paddingBottom: typing ? 12 : nav.hasLiveSession ? bottom + 68 : Math.max(20, bottom - 4) }}>
+        <Composer
           value={draft}
           onChangeText={setDraft}
           placeholder="Ask anything…"
-          placeholderTextColor={C.textMuted}
+          accessibilityLabel="Ask the assistant"
           maxLength={MAX_LEN}
           returnKeyType="send"
           onSubmitEditing={() => send(draft)}
-          accessibilityLabel="Ask the assistant"
+          onSend={() => send(draft)}
+          canSend={canSend}
         />
-        <GlassButton
-          style={[styles.sendBtn, !canSend && styles.sendBtnOff]}
-          onPress={() => send(draft)}
-          disabled={!canSend}
-          accessibilityLabel="Send"
-        >
-          <Ionicons name="paper-plane-outline" size={18} color={C.onDark} />
-        </GlassButton>
       </View>
 
       <PageSheet pageRef={viewCite} token={nav.token} onClose={() => setViewCite(null)} />
@@ -393,101 +327,11 @@ export default function AssistantChatScreen({ nav }: { nav: NavProps }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.surface },
-
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-    borderBottomWidth: 1, borderBottomColor: C.track,
-  },
-  headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTile:  { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: C.inkStrong },
-  headerText:  { flex: 1, minWidth: 0, paddingLeft: ui.space.sm },
-  headerTitle: { fontSize: 15, fontWeight: '700', color: C.ink },
-  headerSub:   { ...ui.type.caption, color: C.textMuted },
-
-  thread:     { flex: 1, backgroundColor: C.surfaceSunk },
-  threadBody: { padding: ui.space.l3, gap: ui.space.lg },
-  intro: {
-    padding: ui.space.xxl, borderRadius: ui.radius.lg,
-    borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
-  },
-  introText: { ...ui.type.bodySm, color: C.textMuted, lineHeight: 20 },
-
-  userBubble: {
-    alignSelf: 'flex-end', maxWidth: '80%', backgroundColor: C.inkStrong,
-    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xxl,
-    borderTopLeftRadius: ui.radius.xxl, borderTopRightRadius: ui.radius.xxl,
-    borderBottomLeftRadius: ui.radius.xxl, borderBottomRightRadius: 4,
-  },
-  userText: { fontSize: 14, lineHeight: 20, color: C.onDark },
-
-  aiGroup:  { gap: ui.space.md },
-  aiBubble: {
-    alignSelf: 'flex-start', maxWidth: '88%', backgroundColor: C.surface,
-    borderWidth: 1, borderColor: C.track, gap: ui.space.xl,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl,
-    borderTopLeftRadius: ui.radius.xxl, borderTopRightRadius: ui.radius.xxl,
-    borderBottomRightRadius: ui.radius.xxl, borderBottomLeftRadius: 4,
-  },
-  typing:       { paddingHorizontal: ui.space.l4 },
-  part:         { gap: ui.space.md },
-  srcPill:      { alignSelf: 'flex-start', paddingVertical: 3, paddingHorizontal: ui.space.md, borderRadius: ui.radius.pill },
-  srcOwn:       { backgroundColor: C.plan.bg },
-  srcOther:     { backgroundColor: C.neutral.bg },
-  srcText:      { fontSize: 11, fontWeight: '700' },
-  srcOwnText:   { color: C.plan.text },
-  srcOtherText: { color: C.neutral.text },
-  section:      { gap: 3 },
-  sectionLabel: { fontSize: 10, fontWeight: '600', letterSpacing: 0.8, color: C.textMuted },
-  aiText:       { fontSize: 14, lineHeight: 21, color: C.ink },
-  aiMuted:      { ...ui.type.bodySm, color: C.textMuted },
-  questions:    { gap: 2 },
-
-  nudge: {
-    alignSelf: 'flex-start', maxWidth: '88%', flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.md,
-    backgroundColor: C.due.bg, borderWidth: 1, borderColor: C.due.border, borderRadius: ui.radius.lg,
-    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xl,
-  },
-  nudgeText: { ...ui.type.bodySm, flex: 1, color: C.due.text },
-
-  actions:   { flexDirection: 'row', flexWrap: 'wrap', gap: ui.space.md },
-  actionBtn: {
-    height: 34, minWidth: 80, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.ink, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center',
-  },
-  actionText: { fontSize: 13, fontWeight: '600', color: C.ink },
-
-  noticeBubble: {
-    alignSelf: 'flex-start', maxWidth: '88%', gap: ui.space.lg,
-    backgroundColor: C.due.bg, borderWidth: 1, borderColor: C.due.border,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.xxl,
-  },
-  noticeText: { ...ui.type.bodySm, color: C.due.text },
-  smallBtn: {
-    alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: ui.space.sm,
-    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
-  },
-  smallBtnText: { fontSize: 12, fontWeight: '600', color: C.onDark },
-
-  chipsScroll: { flexGrow: 0 },
-  chips:       { paddingTop: ui.space.lg, paddingHorizontal: ui.space.l3, gap: ui.space.md },
-  chip: {
-    height: 34, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.border, backgroundColor: C.surface, justifyContent: 'center',
-  },
-  chipText: { fontSize: 13, fontWeight: '500', color: C.ink },
-
-  inputRow: {
-    flexDirection: 'row', gap: ui.space.md,
-    paddingTop: ui.space.lg, paddingHorizontal: ui.space.l3, paddingBottom: Platform.OS === 'ios' ? 34 : ui.space.l6,
-  },
-  input: {
-    flex: 1, minWidth: 0, height: 46, borderRadius: ui.radius.pill, borderWidth: 1, borderColor: C.border,
-    paddingHorizontal: ui.space.l3, fontSize: 14, color: C.ink, backgroundColor: C.surfaceSunk,
-  },
-  sendBtn:    { width: 46, height: 46, borderRadius: 23, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
-  sendBtnOff: { opacity: 0.5 },
+  screen:     { flex: 1 },
+  header:     { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerText: { flex: 1, minWidth: 0 },
+  thread:     { paddingTop: 20, paddingBottom: 12, gap: 14 },
+  answer:     { gap: 10 },
+  actions:    { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 10 },
+  chips:      { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 10, paddingTop: 12 },
 });

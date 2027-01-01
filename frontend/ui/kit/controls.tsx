@@ -100,12 +100,12 @@ export function Pick({ label, on, onPress, disabled, style }: { label: string; o
   );
 }
 
-/** 34 pt pill. `subject` paints it in the subject's colour; `on` makes it dark. */
-export function Chip({ label, on, subject, icon, onPress }: { label: string; on?: boolean; subject?: SubjectColor; icon?: IconName; onPress?: () => void }) {
+/** 34 pt pill. `subject` paints it in the subject's colour; `on` makes it dark; `tall` is the 44 pt one of the Focus Coach. */
+export function Chip({ label, on, subject, icon, tall, disabled, onPress }: { label: string; on?: boolean; subject?: SubjectColor; icon?: IconName; tall?: boolean; disabled?: boolean; onPress?: () => void }) {
   const c = useUI();
   const bg = on ? c.dark : subject ? c.subject[subject].tile : c.solid, fg = on ? c.onDark : subject ? '#1C2030' : c.ink;
   return (
-    <Pressable onPress={onPress} disabled={!onPress} hitSlop={5} accessibilityRole={onPress ? 'button' : 'text'} accessibilityState={{ selected: !!on }} style={({ pressed }) => [s.chip, { borderColor: c.line, backgroundColor: bg }, press(pressed)]}>
+    <Pressable onPress={onPress} disabled={!onPress || disabled} hitSlop={tall ? 0 : 5} accessibilityRole={onPress ? 'button' : 'text'} accessibilityState={{ selected: !!on, disabled: !!disabled }} style={({ pressed }) => [s.chip, tall && { height: 44 }, { borderColor: c.line, backgroundColor: bg }, press(pressed, disabled)]}>
       {icon && <Icon name={icon} size={14} weight={2.2} color={fg} />}
       <Txt t="small13" style={{ color: fg }} numberOfLines={1}>{label}</Txt>
     </Pressable>
