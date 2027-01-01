@@ -491,7 +491,11 @@ session counts, and there are no freezes.
 - [ ] New quiz: Quiz / Flashcards changes the title and the button; − and + stop at 3 and 15. The sheet can't be closed while it's made: swiped down, it comes back up.
 - [ ] A quiz without a topic, with a weak topic in My memory: back on Quizzes, the note says which one was added.
 - [ ] Take a quiz: Next needs an answer, Previous keeps the answers, Submit needs all of them. 60% or more shows the happy octopus, less the thinking one. Missed questions come first.
-- [ ] Flashcards: a tap changes the words, Next goes back to the question side, the last one says Done. A long answer makes the card taller.
+- [ ] Flashcards: a tap or Show answer shows the answer, then "I was wrong" and "I was right" appear. Each goes to the question side of the next card. A long answer makes the card taller.
+- [ ] Flashcards: Previous card goes back and the mark can be changed, or kept with the link on the right. Skip counts as missed.
+- [ ] After the last card: the score, wrong cards first, then skipped. Back on Quizzes, the set says "best 4 of 5"; a new set says "not studied yet".
+- [ ] Practice missed shows only the wrong and skipped cards, and the score stays the same. With none left, the button says Start again.
+- [ ] Airplane mode at the last card: the score shows with "Your score wasn't saved." Try again saves it once online.
 - [ ] While a session runs, the session pill covers neither the chat input nor the quiz buttons.
 
 ## 16. The look: day and night, motion, sizes, VoiceOver

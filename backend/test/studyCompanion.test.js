@@ -345,6 +345,49 @@ describe('study sets', () => {
   });
 });
 
+describe('flashcard scores', () => {
+  const makeCards = async (u) => {
+    setReplies = [{ title: 'Cards', questions: [], cards: [1, 2, 3].map(n => ({ front: `Front ${n}`, back: `Back ${n}`, source: 1 })) }];
+    return (await authed('post', `/api/study/courses/${u.course.id}/study-sets`, u.token).send({ kind: 'flashcards', topic: 'joins', count: 3 })).body.set;
+  };
+  const mark = (u, set, body) => authed('post', `/api/study/study-sets/${set.id}/attempts`, u.token).send(body);
+
+  it('keeps the best score; a skipped card counts as missed', async () => {
+    const u = await readyCourse();
+    const set = await makeCards(u);
+    expect(set.bestScore).toBeNull();
+
+    const r = await mark(u, set, { marks: ['right', 'skipped', 'right'] });
+    expect(r.status).toBe(201);
+    expect(r.body).toEqual({ correct: 2, total: 3 });
+    await mark(u, set, { marks: ['wrong', 'wrong', 'right'] });
+
+    const list = await authed('get', `/api/study/courses/${u.course.id}/study-sets`, u.token);
+    expect(list.body.sets[0]).toMatchObject({ kind: 'flashcards', attempts: 2, bestScore: { correct: 2, total: 3 } });
+  });
+
+  it('never changes My memory or the review queue', async () => {
+    const u = await readyCourse();
+    await enableMemory(u.token);
+    const set = await makeCards(u);
+    await mark(u, set, { marks: ['wrong', 'wrong', 'wrong'] });
+    await mark(u, set, { marks: ['right', 'right', 'right'] });
+    expect(await UserMemory.countDocuments({ userId: u.userId, topic: 'joins' })).toBe(0);
+    expect(await ReviewItem.countDocuments({ userId: u.userId })).toBe(0);
+  });
+
+  it('rejects bad marks and sets of other users', async () => {
+    const u = await readyCourse();
+    const other = await makeUser();
+    const set = await makeCards(u);
+    for (const body of [{}, { marks: ['right'] }, { marks: ['right', 'right', 'maybe'] }, { marks: [1, 1, 1] }, { answers: [0, 0, 0] }])
+      expect((await mark(u, set, body)).status).toBe(400);
+    expect((await mark(other, set, { marks: ['right', 'right', 'right'] })).status).toBe(404);
+    const list = await authed('get', `/api/study/courses/${u.course.id}/study-sets`, u.token);
+    expect(list.body.sets[0]).toMatchObject({ attempts: 0, bestScore: null });
+  });
+});
+
 // ─── Learning memory ─────────────────────────────────────────────────────────
 describe('learning memory', () => {
   it('is off by default; with consent a low quiz score becomes a weak topic used for the next quiz', async () => {
