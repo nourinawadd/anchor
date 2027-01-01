@@ -1,33 +1,31 @@
 // frontend/screens/HistoryScreen.tsx
-// Screen 2 of the "AI Insights + Study" design: the Calendar. One feed
-// (GET /planner/calendar) shows past sessions, deadlines and planned study
-// blocks in a Day / Week / Month view. Past sessions keep History's delete
-// (long-press a session).
+// The Calendar. One feed (GET /planner/calendar) shows past sessions, deadlines
+// and planned study blocks in a Day / Week / Month view. Past sessions keep
+// History's delete (swipe or long-press a session).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert,
-  ActivityIndicator, RefreshControl, Animated, PanResponder,
+  Alert, Animated, PanResponder, Pressable, ScrollView, StyleSheet, View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
-import Card from '../components/Card';
 import AddToCalendarSheet from '../components/AddToCalendarSheet';
 import SwipeToDelete from '../components/SwipeToDelete';
-import GoogleBadge from '../components/GoogleBadge';
 import { getEvents, type CalendarEvent } from '../utils/calendar';
 import { WeekdayHeader, DayRow, MonthGrid, CalendarLegend, type DayMarks } from '../components/CalendarGrid';
-import { ui, courseColor } from '../constants/theme';
+import {
+  Card, GUTTER, LinkButton, RoundButton, Row as ListRow, Section, Segmented, SmallButton, SmallRound, Stats, TabHeader,
+  Tag, Txt, TAB_BAR_SPACE, lift, radius, useUI, Spinner, PullRefresh, PullSpinner,
+} from '../ui';
 import { useResponsive } from '../utils/responsive';
-import { toDateStr, normalizeBreakFields, type SessionRecord } from '../store/sessions';
+import { computeDailyProgress, fmtHHMM, toDateStr, normalizeBreakFields, type SessionRecord } from '../store/sessions';
 import { modeLabel, strikeMessage } from '../utils/focusMode';
 import { apiFetch } from '../api/client';
 import { getCalendar, peekCalendar, deleteTask, type CalendarFeed, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
 import {
-  addDays, weekStartOf, firstOfMonth, lastOfMonth, parseDay, shortDay, dayMonth, longDay, monthLabel, clock12,
+  addDays, weekStartOf, firstOfMonth, lastOfMonth, parseDay, shortDayMonth, dayMonth, fullDay, monthLabel,
 } from '../utils/dates';
+import { clockRange, clockText } from '../utils/clock';
 import { hLight, hSelection } from '../utils/haptics';
-import { GlassButton, Glass } from '../components/Glass';
 
 type CalView = 'day' | 'week' | 'month';
 const VIEWS: { id: CalView; label: string }[] = [
@@ -55,6 +53,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const categories = nav.user.categories ?? [];
   const clientToday = toDateStr(new Date());
+  const insets = useSafeAreaInsets();
+  const c = useUI();
 
   const [view,      setView]      = useState<CalView>('week');
   const [selDay,    setSelDay]    = useState(clientToday);
@@ -65,8 +65,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   // Last result for this range shows at once (api/client cache); load() refreshes it.
   const [feed,      setFeed]      = useState<Feed | null>(() => {
     const ws = weekStartOf(clientToday);
-    const c  = peekCalendar(ws, addDays(ws, 6), nav.token);
-    return c ? toFeed(c) : null;
+    const cached = peekCalendar(ws, addDays(ws, 6), nav.token);
+    return cached ? toFeed(cached) : null;
   });
   const [loading,   setLoading]   = useState(true);
   const [error,     setError]     = useState(false);
@@ -135,7 +135,7 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
 
   // Until the new range arrives, the previous feed may cover other days:
   // show only what falls inside the range on screen. Deleted sessions are
-  // left out (also from the done fill and the counts).
+  // left out (also from the water in the days and the counts).
   const shown = useMemo<Feed | null>(() => {
     if (!feed) return null;
     const inRange = (d: string) => d >= from && d <= to;
@@ -153,12 +153,25 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   const marksByDay = useMemo(() => {
     const m: Record<string, DayMarks> = {};
     const mark = (d: string, k: keyof DayMarks) => { (m[d] ??= {})[k] = true; };
-    shown?.sessions.forEach(s => { if (s.completed) mark(s.dateStr, 'done'); });
     shown?.deadlines.forEach(t => mark(t.deadline, 'due'));
     shown?.blocks.forEach(b => { if (b.status === 'PLANNED' && b.dateStr >= today) mark(b.dateStr, 'plan'); });
     return m;
   }, [shown, today]);
   const marksFor = (d: string) => marksByDay[d] ?? {};
+
+  // How full each day is, in percent of the daily goal. No entry (number only)
+  // for future days and days the feed on screen doesn't cover yet.
+  const goalMins  = nav.user.dailyGoalMinutes;
+  const goalByDay = useMemo(() => {
+    const g: Record<string, number> = {};
+    if (!shown) return g;
+    for (let d = from; d <= to && d <= today; d = addDays(d, 1)) {
+      if (d < shown.from || d > shown.to) continue;
+      g[d] = computeDailyProgress(shown.sessions, goalMins, d);
+    }
+    return g;
+  }, [shown, from, to, today, goalMins]);
+  const goalFor = (d: string) => goalByDay[d] ?? null;
 
   // ── Rows per day: due, then planned, then done ──
   const rowsFor = (d: string): Row[] => {
@@ -191,8 +204,8 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     .filter(s => s.rows.length > 0);
 
   const dayLabel = (d: string) => {
-    const prefix = d === today ? 'TODAY · ' : d === addDays(today, 1) ? 'TOMORROW · ' : d === addDays(today, -1) ? 'YESTERDAY · ' : '';
-    return prefix + shortDay(d).toUpperCase();
+    const prefix = d === today ? 'Today, ' : d === addDays(today, 1) ? 'Tomorrow, ' : d === addDays(today, -1) ? 'Yesterday, ' : '';
+    return prefix + shortDayMonth(d);
   };
 
   // ── Stats for the range shown ──
@@ -225,6 +238,11 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
     setPicked(cur => (cur === d ? null : d));
     setSelDay(d);
   };
+  // Always the same function, so the day cells (memoised) only draw again when
+  // their own day changes.
+  const pickDayRef = useRef(pickDay);
+  pickDayRef.current = pickDay;
+  const onPickDay  = useCallback((d: string) => pickDayRef.current(d), []);
 
   const shiftWeek  = (n: number) => { hSelection(); setPicked(null); setWeekStart(w => addDays(w, 7 * n)); };
   const shiftDay   = (n: number) => {
@@ -236,9 +254,9 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
 
   // ── Horizontal swipe (Day / Week / Month): previous / next day, week or month ──
   // A short slide: the page follows the finger a little, slides out, the range
-  // changes, and it slides back in from the other side. Transforms only (the
-  // calendar card is a glass Card). Gestures starting within 24 px of the left
-  // edge are left for App's edge swipe (back / drawer).
+  // changes, and it slides back in from the other side. Transforms only.
+  // Gestures starting within 24 px of the left edge are left for App's edge
+  // swipe (back).
   const slideX   = useRef(new Animated.Value(0)).current;
   const sliding  = useRef(false);
   // Latest step for the current view: the slide's end callback runs after a
@@ -402,123 +420,85 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       customName:  b.taskTitle ?? 'Study',
       minutes:     String(b.durationMinutes),
       planBlockId: b.id,
-      planTime:    clock12(b.startTime),
+      planTime:    clockText(b.startTime),
     });
   };
 
   // ── Row rendering ──
-  const renderRow = (r: Row) => {
+  const renderRow = (r: Row, i: number) => {
+    const first = i === 0;
     if (r.type === 'event') {
       const e = r.event;
-      const hm = (d: Date) => clock12(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`);
       return (
-        <Glass key={r.key} style={[styles.row, styles.rowEvent]}>
-          <View style={styles.rowText}>
-            <View style={styles.rowTitleLine}>
-              <View style={[styles.rowDot, { backgroundColor: ui.color.textMuted }]} />
-              <Text style={styles.rowTitle} numberOfLines={1}>{e.title}</Text>
-              {e.google && <GoogleBadge />}
-            </View>
-            <Text style={styles.rowMeta}>{e.allDay ? 'All day' : `${hm(e.startDate)}–${hm(e.endDate)}`}</Text>
-          </View>
-        </Glass>
+        <ListRow
+          key={r.key} first={first} icon="cal" title={e.title}
+          detail={e.allDay ? 'All day' : clockRange(fmtHHMM(e.startDate), fmtHHMM(e.endDate))}
+          end={e.google && <Tag label="Google" accessibilityLabel="Google Calendar event" />}
+        />
       );
     }
 
     if (r.type === 'due') {
       const t = r.task;
       return (
-        <Glass key={r.key} style={[styles.row, styles.rowDue]}>
-          <View style={styles.rowText}>
-            <View style={styles.rowTitleLine}>
-              <View style={[styles.rowDot, { backgroundColor: courseColor(t.categoryId, categories) }]} />
-              <Text style={styles.rowTitle} numberOfLines={1}>{t.title}</Text>
-            </View>
-            <Text style={styles.rowMeta}>
-              {t.status === 'DONE' ? 'Done' : t.deadlineTime ? `Due ${clock12(t.deadlineTime)}` : 'Due'}
-            </Text>
-          </View>
-          <View style={styles.pillDark}><Text style={styles.pillDarkText}>{KIND_LABEL[t.kind]}</Text></View>
-          <TouchableOpacity style={styles.removeBtn} onPress={() => removeTask(t)} accessibilityLabel={`Remove ${t.title}`}>
-            <Ionicons name="close" size={16} color={ui.color.textMuted} />
-          </TouchableOpacity>
-        </Glass>
+        <ListRow
+          key={r.key} first={first} icon="cal" title={t.title}
+          detail={t.status === 'DONE' ? 'Done' : t.deadlineTime ? `Due ${clockText(t.deadlineTime)}` : 'Due'}
+          end={<>
+            <Tag label={KIND_LABEL[t.kind]} color="coral" />
+            <SmallRound icon="trash" label={`Remove ${t.title}`} onPress={() => removeTask(t)} />
+          </>}
+        />
       );
     }
 
     if (r.type === 'plan') {
       const b = r.block;
       const startable = b.status === 'PLANNED' && b.dateStr >= today;
-      const statusPill =
-        b.status === 'MISSED'      ? { label: 'Missed',      bg: ui.color.danger.bg,  fg: ui.color.danger.text }
-        : b.status === 'SKIPPED'   ? { label: 'Skipped',     bg: ui.color.neutral.bg, fg: ui.color.neutral.text }
-        : b.status === 'IN_PROGRESS' ? { label: 'In progress', bg: ui.color.plan.bg,  fg: ui.color.plan.text }
-        : null;
       return (
-        <Glass key={r.key} style={[styles.row, styles.rowPlan]}>
-          <View style={styles.rowText}>
-            <View style={styles.rowTitleLine}>
-              <View style={[styles.rowDot, { backgroundColor: courseColor(b.categoryId, categories) }]} />
-              <Text style={styles.rowTitle} numberOfLines={1}>{b.taskTitle ?? 'Study'}</Text>
-            </View>
-            <Text style={styles.rowMeta}>Planned by AI · {clock12(b.startTime)} · {b.durationMinutes} min</Text>
-          </View>
-          {startable && (
-            <GlassButton style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
-              <Ionicons name="play" size={10} color={ui.color.onDark} />
-              <Text style={styles.startBtnText}>Start</Text>
-            </GlassButton>
-          )}
-          {statusPill && (
-            <View style={[styles.pill, { backgroundColor: statusPill.bg }]}>
-              <Text style={[styles.pillText, { color: statusPill.fg }]}>{statusPill.label}</Text>
-            </View>
-          )}
-        </Glass>
+        <ListRow
+          key={r.key} first={first} icon="clock" title={b.taskTitle ?? 'Study'}
+          detail={`Planned, ${clockText(b.startTime)}, ${b.durationMinutes} min`}
+          end={
+            startable ? <SmallButton icon="play" label="Start" onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`} />
+            : b.status === 'MISSED' ? <Tag label="Missed" color="coral" />
+            : b.status === 'SKIPPED' ? <Tag label="Skipped" />
+            : b.status === 'IN_PROGRESS' ? <Tag label="In progress" color="foam" />
+            : null
+          }
+        />
       );
     }
 
     const s = r.session;
     const live = s.status === 'ACTIVE';
     const scored = s.completed && s.focusScore !== null;
-    const breaks = s.breaksTaken > 0 ? ` · ${s.breaksTaken} break${s.breaksTaken === 1 ? '' : 's'}` : '';
-    const mode   = s.focusMode ? ` · ${modeLabel(s.focusMode)}` : '';
-    const tries  = s.blockedAttempts ? ` · ${s.blockedAttempts} blocked attempt${s.blockedAttempts === 1 ? '' : 's'}` : '';
+    const detail = [
+      `${s.duration} min`,
+      s.endTime ? clockRange(s.startTime, s.endTime) : clockText(s.startTime),
+      s.breaksTaken > 0 && `${s.breaksTaken} break${s.breaksTaken === 1 ? '' : 's'}`,
+      s.focusMode && modeLabel(s.focusMode),
+      s.blockedAttempts && `${s.blockedAttempts} blocked attempt${s.blockedAttempts === 1 ? '' : 's'}`,
+    ].filter(Boolean).join(', ');
     const row = (
-      <GlassButton
+      <ListRow
         key={live ? r.key : undefined}
-        style={[styles.row, styles.rowDone]}
+        first={first}
+        icon={live ? 'anchor' : scored ? 'check' : 'x'}
+        title={s.title}
+        detail={detail}
         onLongPress={live ? undefined : () => requestDelete(s)}
-        activeOpacity={0.85}
         accessibilityHint={live ? undefined : 'Swipe left or long-press to delete'}
-      >
-        <View style={styles.rowText}>
-          <View style={styles.rowTitleLine}>
-            <View style={[styles.rowDot, { backgroundColor: ui.color.inkStrong }]} />
-            <Text style={styles.rowTitle} numberOfLines={1}>{s.title}</Text>
-          </View>
-          <Text style={styles.rowMeta}>
-            {s.duration} min · {s.startTime}{s.endTime ? `–${s.endTime}` : ''}{breaks}{mode}{tries}
-          </Text>
-        </View>
-        {live ? (
-          <View style={[styles.pill, { backgroundColor: ui.color.plan.bg }]}>
-            <Text style={[styles.pillText, { color: ui.color.plan.text }]}>In progress</Text>
-          </View>
-        ) : scored ? (
-          <View style={styles.pillDark}><Text style={styles.pillDarkText}>{s.focusScore}</Text></View>
-        ) : s.strike ? (
+        accessibilityActions={live ? undefined : [{ name: 'delete', label: 'Delete' }]}
+        onAccessibilityAction={live ? undefined : e => { if (e.nativeEvent.actionName === 'delete') requestDelete(s); }}
+        end={
+          live ? <Tag label="In progress" color="foam" />
+          : scored ? <Tag label={`Score ${s.focusScore}`} />
           // Strict or Hard strike: not a measured score of 0.
-          <View
-            style={[styles.pill, { backgroundColor: ui.color.danger.bg }]}
-            accessibilityLabel={`Strike. ${strikeMessage(s.strikeReason)}`}
-          >
-            <Text style={[styles.pillText, { color: ui.color.danger.text }]}>Strike</Text>
-          </View>
-        ) : (
-          <View style={styles.pillOutline}><Text style={styles.pillOutlineText}>Abandoned</Text></View>
-        )}
-      </GlassButton>
+          : s.strike ? <Tag label="Strike" color="coral" accessibilityLabel={`Strike. ${strikeMessage(s.strikeReason)}`} />
+          : <Tag label="Abandoned" />
+        }
+      />
     );
     // The live, in-progress session can't be deleted.
     if (live) return row;
@@ -531,7 +511,6 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         onRequestDelete={() => requestDelete(s)}
         onCollapsed={() => onCollapsed(s)}
         onTouchStart={() => { rowTouch.current = s.id; }}
-        radius={ui.radius.xl}
       >
         {row}
       </SwipeToDelete>
@@ -541,68 +520,55 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   // ── Calendar card: ‹ label › + (Week) one row / (Month) the grid / (Day) label only ──
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const rangeLabel =
-    view === 'day'  ? longDay(selDay).replace(',', '')                       // "Tuesday 1 Dec"
+    view === 'day'  ? fullDay(selDay)                                        // "Monday 28 December"
     : view === 'week' ? `${dayMonth(weekDays[0])} – ${dayMonth(weekDays[6])}`  // "30 Nov – 6 Dec"
     : monthLabel(month.y, month.m);                                          // "December 2026"
   const unit = view === 'day' ? 'day' : view === 'week' ? 'week' : 'month';
   const calendarCard = (
-    <Card flat padding={0} style={styles.calCard}>
-      <View style={styles.navRow}>
-        <GlassButton style={styles.roundBtn} onPress={() => swipeRef.current(-1)} accessibilityLabel={`Previous ${unit}`}>
-          <Ionicons name="chevron-back" size={15} color={ui.color.ink} />
-        </GlassButton>
-        <Text style={styles.navLabel} numberOfLines={1}>{rangeLabel}</Text>
-        <GlassButton style={styles.roundBtn} onPress={() => swipeRef.current(1)} accessibilityLabel={`Next ${unit}`}>
-          <Ionicons name="chevron-forward" size={15} color={ui.color.ink} />
-        </GlassButton>
+    <Card>
+      <View style={[styles.calCard, view === 'day' && styles.calCardDay]}>
+        <View style={[styles.navRow, view !== 'day' && styles.navRowOver]}>
+          <SmallRound icon="back" label={`Previous ${unit}`} onPress={() => swipeRef.current(-1)} />
+          <Txt t="body16" center numberOfLines={1} style={styles.navLabel}>{rangeLabel}</Txt>
+          <SmallRound icon="next" label={`Next ${unit}`} onPress={() => swipeRef.current(1)} />
+        </View>
+        {view === 'week' && (
+          <View style={styles.weekRows}>
+            <WeekdayHeader />
+            <DayRow days={weekDays} today={today} selected={picked} marks={marksFor} goal={goalFor} onPick={onPickDay} />
+          </View>
+        )}
+        {view === 'month' && (
+          <MonthGrid year={month.y} month={month.m} today={today} selected={picked} marks={marksFor} goal={goalFor} onPick={onPickDay} />
+        )}
       </View>
-      {view === 'week' && (
-        <>
-          <WeekdayHeader />
-          <DayRow days={weekDays} today={today} selected={picked} marks={marksFor} onPick={pickDay} />
-        </>
-      )}
-      {view === 'month' && (
-        <MonthGrid year={month.y} month={month.m} today={today} selected={picked} marks={marksFor} onPick={pickDay} />
-      )}
     </Card>
   );
 
+  const side = GUTTER + sidePadding;
+
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} />
-        {/* Centred on the screen, whatever sits left and right of it. */}
-        <View style={styles.headerTitleWrap} pointerEvents="none">
-          <Text style={styles.headerTitle}>Calendar</Text>
-        </View>
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            style={[styles.headerBtn, deletableInView.length === 0 && styles.headerBtnOff]}
-            onPress={confirmDeleteAll}
-            disabled={deletableInView.length === 0}
-            accessibilityLabel={`Delete all finished sessions from ${viewName}`}
-          >
-            <Ionicons name="trash-outline" size={21} color={ui.color.ink} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.headerBtn} onPress={() => { hLight(); setAddOpen(true); }} accessibilityLabel="Add quiz, exam or assignment">
-            <Ionicons name="add" size={24} color={ui.color.ink} />
-          </TouchableOpacity>
-        </View>
+      <View style={{ paddingHorizontal: sidePadding }}>
+        <TabHeader
+          title="Calendar"
+          top={insets.top}
+          onBack={nav.canGoBack ? nav.goBack : undefined}
+          right={<>
+            <RoundButton
+              icon="trash"
+              label={`Delete all finished sessions from ${viewName}`}
+              onPress={confirmDeleteAll}
+              disabled={deletableInView.length === 0}
+            />
+            <RoundButton icon="plus" label="Add a quiz, exam or assignment" onPress={() => { hLight(); setAddOpen(true); }} />
+          </>}
+        />
       </View>
 
-      <Glass style={[styles.segment, { marginHorizontal: ui.space.l3 + sidePadding }]}>
-        {VIEWS.map(v => (
-          <GlassButton
-            key={v.id}
-            style={[styles.segBtn, view === v.id && styles.segBtnOn]}
-            onPress={() => pickView(v.id)}
-            accessibilityState={{ selected: view === v.id }}
-          >
-            <Text style={[styles.segText, view === v.id && styles.segTextOn]}>{v.label}</Text>
-          </GlassButton>
-        ))}
-      </Glass>
+      <View style={[styles.segment, { paddingHorizontal: side }]}>
+        <Segmented items={VIEWS} value={view} onChange={pickView} />
+      </View>
 
       <Animated.View
         style={styles.swipeArea}
@@ -615,64 +581,62 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
       >
       <Animated.View style={[styles.swipeArea, { transform: [{ translateX: slideX }] }]}>
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[styles.body, { paddingHorizontal: side, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => setOpenRow(null)}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setEventsTick(t => t + 1); }} tintColor={ui.color.inkStrong} />}
+        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setEventsTick(t => t + 1); }} />}
       >
+        <PullSpinner on={refreshing} />
         {calendarCard}
         <CalendarLegend />
 
-        <View style={styles.statsRow}>
-          {[
-            { value: sessionCount,   label: 'Sessions' },
-            { value: completedCount, label: 'Completed' },
-            { value: plannedCount,   label: 'Planned ahead' },
-          ].map(s => (
-            <Card key={s.label} flat padding={ui.space.xl} style={styles.statCard}>
-              <Text style={styles.statValue}>{s.value}</Text>
-              <Text style={styles.statLabel}>{s.label}</Text>
-            </Card>
-          ))}
-        </View>
+        <Stats items={[
+          { value: String(sessionCount),   label: 'Sessions' },
+          { value: String(completedCount), label: 'Completed' },
+          { value: String(plannedCount),   label: 'Planned ahead' },
+        ]} />
 
-        {loading && !feed && <ActivityIndicator color={ui.color.textMuted} style={styles.spinner} />}
+        {loading && !feed && <Spinner style={styles.spinner} />}
 
         {error && (
-          <TouchableOpacity style={styles.emptyBox} onPress={() => { setLoading(true); load(); }}>
-            <Text style={styles.emptyText}>Couldn't load your calendar. Tap to try again.</Text>
-          </TouchableOpacity>
+          <Card>
+            <Pressable
+              style={({ pressed }) => [styles.error, pressed && { opacity: 0.7 }]}
+              onPress={() => { setLoading(true); load(); }}
+              accessibilityRole="button"
+            >
+              <Txt t="body14" tone="muted" center>Couldn't load your calendar. Tap to try again.</Txt>
+            </Pressable>
+          </Card>
         )}
 
         {sections.map(sec => (
-          <View key={sec.day} style={styles.section}>
-            <Text style={styles.sectionLabel}>{dayLabel(sec.day)}</Text>
-            {sec.rows.map(renderRow)}
-          </View>
+          <Section key={sec.day} title={dayLabel(sec.day)}>
+            <Card>{sec.rows.map(renderRow)}</Card>
+          </Section>
         ))}
 
         {feed && !error && sections.length === 0 && (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              Nothing {view === 'day' || picked ? 'on this day' : view === 'week' ? 'this week' : 'this month'}. Tap + to add a quiz, exam or assignment.
-            </Text>
-          </View>
+          <Card style={styles.empty}>
+            <Txt t="head17" center>Nothing {view === 'day' || picked ? 'on this day' : view === 'week' ? 'this week' : 'this month'}</Txt>
+            <Txt t="body14" tone="muted" center>Tap + to add a quiz, exam or assignment.</Txt>
+          </Card>
         )}
       </ScrollView>
       </Animated.View>
       </Animated.View>
 
       {undoFor && (
-        // Above the floating session pill when a session is running.
-        <Glass style={[styles.toast, { bottom: (Platform.OS === 'ios' ? 34 : 20) + (nav.hasLiveSession ? 64 : 0) }]}>
-          <Text style={styles.toastText}>
+        // Above the bottom bar, and the session pill when a session is running.
+        <View style={[styles.toast, {
+          left: side, right: side, bottom: 122 + (nav.hasLiveSession ? 60 : 0),
+          borderColor: c.line, backgroundColor: c.sheet, boxShadow: lift(c),
+        }]}>
+          <Txt t="body14" numberOfLines={1} style={styles.toastText}>
             {undoFor.length === 1 ? 'Session deleted' : `${undoFor.length} sessions deleted`}
-          </Text>
-          <Text style={styles.toastSep}>·</Text>
-          <TouchableOpacity onPress={undoDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Undo delete">
-            <Text style={styles.toastUndo}>Undo</Text>
-          </TouchableOpacity>
-        </Glass>
+          </Txt>
+          <LinkButton label="Undo" onPress={undoDelete} accessibilityLabel="Undo delete" />
+        </View>
       )}
 
       <AddToCalendarSheet
@@ -682,110 +646,33 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
         token={nav.token}
         categories={categories}
         today={today}
-        marks={d => { const m = marksFor(d); return { due: m.due, plan: m.plan }; }}
+        marks={marksFor}
       />
     </View>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
-
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-  },
-  headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...ui.type.title, color: C.ink },
-  headerTitleWrap: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, top: Platform.OS === 'ios' ? 50 : 30,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  headerRight:  { flexDirection: 'row', alignItems: 'center' },
-  headerBtnOff: { opacity: 0.35 },
-
-  // Day / Week / Month: #E1E4EA track (radius 12, 3-px padding), white active segment.
-  segment: {
-    flexDirection: 'row', padding: 3,
-    backgroundColor: C.segment, borderRadius: ui.radius.md,
-  },
-  segBtn:    { flex: 1, height: 34, borderRadius: ui.radius.sm, alignItems: 'center', justifyContent: 'center' },
-  segBtnOn:  { backgroundColor: C.surface },
-  segText:   { fontSize: 14, fontWeight: '600', color: C.textMuted },
-  segTextOn: { color: C.ink },
-
-  body: { paddingTop: ui.space.xl, paddingBottom: 40, gap: ui.space.lg },
-
-  // One white card: radius 16, padding 12 vertical / 10 horizontal.
-  calCard:  { borderRadius: ui.radius.xl, paddingVertical: ui.space.xl, paddingHorizontal: ui.space.lg },
-  navRow:   { flexDirection: 'row', alignItems: 'center', gap: ui.space.md },
-  navLabel: { flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '600', color: C.ink },
-  roundBtn: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: C.neutral.bg,
-    alignItems: 'center', justifyContent: 'center',
-  },
-
+  screen:    { flex: 1 },
+  segment:   { paddingTop: 16 },
   swipeArea: { flex: 1 },
+  body:      { paddingTop: 16, gap: 16 },
 
-  statsRow:  { flexDirection: 'row', gap: ui.space.md },
-  statCard:  { flex: 1, borderRadius: ui.radius.lg },
-  statValue: { fontSize: 18, fontWeight: '700', color: C.ink },
-  statLabel: { fontSize: 11, color: C.textMuted },
+  calCard:    { paddingTop: 8, paddingHorizontal: 10, paddingBottom: 10 },
+  calCardDay: { paddingBottom: 8 },
+  navRow:     { flexDirection: 'row', alignItems: 'center' },
+  navRowOver: { paddingBottom: 6 },
+  navLabel:   { flex: 1 },
+  weekRows:   { gap: 3 },
 
-  spinner: { paddingVertical: ui.space.l6 },
+  spinner: { paddingVertical: 32 },
+  error:   { padding: 16 },
+  empty:   { padding: 20, gap: 4 },
 
-  section:      { gap: ui.space.md },
-  sectionLabel: { ...ui.type.capsLabel, color: C.textMuted, paddingTop: ui.space.md, paddingHorizontal: ui.space.xs },
-
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl,
-    borderRadius: ui.radius.xl, borderWidth: 1,
-  },
-  rowDue:  { backgroundColor: C.due.bg, borderColor: C.due.border },
-  rowPlan: { backgroundColor: C.surface, borderColor: C.plan.border, borderStyle: 'dashed' },
-  rowDone: { backgroundColor: C.surface, borderColor: C.surface },
-  rowEvent: { backgroundColor: C.neutral.bg, borderColor: C.neutral.bg },
-  rowText:      { flex: 1, minWidth: 0 },
-  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm },
-  rowDot:       { width: 8, height: 8, borderRadius: 4 },
-  rowTitle:     { ...ui.type.itemTitle, color: C.ink, flexShrink: 1 },
-  rowMeta:      { ...ui.type.caption, color: C.textMuted, marginTop: 3 },
-
-  pill:            { paddingVertical: 4, paddingHorizontal: 9, borderRadius: ui.radius.pill },
-  pillText:        { fontSize: 11, fontWeight: '700' },
-  pillDark:        { paddingVertical: 4, paddingHorizontal: 9, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong },
-  pillDarkText:    { fontSize: 11, fontWeight: '700', color: C.onDark },
-  pillOutline: {
-    paddingVertical: 4, paddingHorizontal: 9, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.borderStrong, backgroundColor: C.surface,
-  },
-  pillOutlineText: { fontSize: 11, fontWeight: '700', color: C.textMuted },
-  removeBtn:       { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', marginRight: -ui.space.sm },
-  startBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
-  },
-  startBtnText: { fontSize: 12, fontWeight: '600', color: C.onDark },
-
-  emptyBox: {
-    padding: ui.space.l3, borderRadius: ui.radius.xl,
-    borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
-  },
-  emptyText: { ...ui.type.bodySm, color: C.textMuted, textAlign: 'center' },
-
-  // "Session deleted · Undo"
+  // "Session deleted · Undo", like the SessionPill.
   toast: {
-    position: 'absolute', alignSelf: 'center',
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.md,
-    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xxl,
-    borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
+    position: 'absolute', height: 48, borderWidth: 1, borderRadius: radius.pill,
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16,
   },
-  toastText: { fontSize: 13, fontWeight: '600', color: C.onDark },
-  toastSep:  { fontSize: 13, color: C.onDark, opacity: 0.6 },
-  toastUndo: { fontSize: 13, fontWeight: '700', color: C.onDark, textDecorationLine: 'underline' },
+  toastText: { flex: 1 },
 });

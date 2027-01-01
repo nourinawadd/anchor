@@ -97,6 +97,29 @@ export function progressText(p: MilestoneProgress): string {
   return `${p.current} of ${p.target} ${unit}`;
 }
 
+const SHORT_UNIT: Record<string, string> = { hours: ' h', minutes: ' min' };
+
+/** Under a badge: "84 of 100 h", "16 of 30". */
+export function progressShort(p: MilestoneProgress): string {
+  return `${p.current} of ${p.target}${SHORT_UNIT[p.unit] ?? ''}`;
+}
+
+/** The latest earned, newest first. Without a date: last. At the same time: the list's order. */
+export function newestEarned(list: Milestone[], max = 4): Milestone[] {
+  const at = (m: Milestone) => (m.earnedAt && Date.parse(m.earnedAt)) || 0;
+  return list.filter(m => m.earned).sort((a, b) => at(b) - at(a)).slice(0, max);
+}
+
+/** The locked one that is furthest along; the first of them when equal. null when none is counted. */
+export function nextMilestone(list: Milestone[]): (Milestone & { progress: MilestoneProgress }) | null {
+  let best: (Milestone & { progress: MilestoneProgress }) | null = null;
+  for (const m of list) {
+    if (m.earned || !m.progress) continue;
+    if (!best || progressRatio(m.progress) > progressRatio(best.progress)) best = { ...m, progress: m.progress };
+  }
+  return best;
+}
+
 /** How far along, 0–1, for a progress bar. */
 export function progressRatio(p: MilestoneProgress): number {
   return Math.max(0, Math.min(1, p.current / p.target));
@@ -124,29 +147,28 @@ export function mergeEarned(...lists: EarnedMilestone[][]): EarnedMilestone[] {
  * milestones can't carry over to the next summary through the merged params.
  */
 export function milestonesParam(earned: EarnedMilestone[]): { milestonesEarned: string } {
-  return { milestonesEarned: earned.length ? JSON.stringify(earned.map(m => m.title)) : '' };
+  return { milestonesEarned: earned.length ? JSON.stringify(earned.map(({ key, title }) => ({ key, title }))) : '' };
 }
 
-/** The summary's quiet lines: "Milestone: Deep Dive". */
-export function milestoneLines(param: string | undefined): string[] {
+/** The summary's quiet lines: "Milestone: Deep Dive", each with its key (for its badge). */
+export function milestoneLines(param: string | undefined): { key: string; text: string }[] {
   if (!param) return [];
   try {
-    const titles: unknown = JSON.parse(param);
-    return Array.isArray(titles)
-      ? titles.filter((t): t is string => typeof t === 'string' && t.length > 0).map(t => `Milestone: ${t}`)
-      : [];
+    return earnedFromEndReply({ milestonesEarned: JSON.parse(param) })
+      .filter(m => m.title)
+      .map(m => ({ key: m.key, text: `Milestone: ${m.title}` }));
   } catch {
     return [];
   }
 }
 
 /**
- * Lifetime focus for the Profile: "45m" under an hour, then hours rounded
- * down to 0.1 ("12.5h"), the same rounding as the Fathoms milestones.
+ * Lifetime focus for the Profile: "45 min" under an hour, then hours rounded
+ * down to 0.1 ("12.5 h"), the same rounding as the Fathoms milestones.
  */
 export function focusTotalText(totalFocusSec: number): string {
   const sec = Math.max(0, totalFocusSec || 0);
-  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} min`;
   const tenths = Math.floor((sec / 3600) * 10);
-  return tenths % 10 === 0 ? `${tenths / 10}h` : `${(tenths / 10).toFixed(1)}h`;
+  return tenths % 10 === 0 ? `${tenths / 10} h` : `${(tenths / 10).toFixed(1)} h`;
 }

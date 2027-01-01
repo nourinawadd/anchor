@@ -3,22 +3,17 @@
 // (POST /api/ai/coach/conversations…). Answers come in labelled sections —
 // measured data vs AI suggestion — which are shown as such.
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, Modal, ScrollView, TextInput,
-  KeyboardAvoidingView, Platform, ActivityIndicator, Animated,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { ui } from '../constants/theme';
+import { Animated, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import AppModal from './AppModal';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Bubble, Chip, Composer, GUTTER, SheetHead, Txt, useSheetFrame, useUI } from '../ui';
 import {
   startCoachConversation, sendCoachMessage, rateCoachMessage,
   type CoachMessage, type CoachAssistantMessage,
 } from '../api/coach';
 import { hLight, hSelection } from '../utils/haptics';
 import { useSheetDrag } from './useSheetDrag';
-import { GlassButton, GlassFill, glassAvailable } from './Glass';
-
-// The sheet is glass tinted with the sheet white (see BottomSheet).
-const SHEET_GLASS = 0.82;
+import { ChatNotice, Labelled, RateButtons, useKeyboardUp, Waiting } from './chat';
 
 const SUGGESTIONS = [
   'Why was my focus low this week?',
@@ -40,18 +35,19 @@ type Props = {
 };
 
 export default function FocusCoachSheet({ visible, onClose, token }: Props) {
+  const c = useUI();
+  const frame = useSheetFrame();
+  const { bottom } = useSafeAreaInsets();
+  const typing = useKeyboardUp();
   const [convoId, setConvoId] = useState<string | null>(null);
   const [thread,  setThread]  = useState<ThreadItem[]>([]);
   const [draft,   setDraft]   = useState('');
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
-  // Swipe down on the grabber / header to close. Only that area has the pan
-  // handlers, so scrolling the chat never moves the sheet. Taps (the close
-  // button) pass through: the pan claims only a clear downward drag.
   // Swipe down anywhere on the card to close it, as in iOS: on the
   // conversation, once it's scrolled to the top.
-  const drag = useSheetDrag(visible, onClose);
+  const drag = useSheetDrag(visible, onClose, scrollRef);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -109,48 +105,30 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   };
 
   const renderItem = (item: ThreadItem) => {
-    if (item.role === 'user') {
-      return <View key={item.id} style={styles.userBubble}><Text style={styles.userText}>{item.content}</Text></View>;
-    }
+    if (item.role === 'user') return <Bubble key={item.id} mine>{item.content}</Bubble>;
     if (item.role === 'notice') {
       return (
-        <View key={item.id} style={styles.noticeBubble}>
-          <Text style={styles.noticeText}>{item.text}</Text>
-          {item.retry && (
-            <GlassButton style={styles.retryBtn} onPress={() => send(item.retry!)}>
-              <Ionicons name="refresh" size={13} color={ui.color.onDark} />
-              <Text style={styles.retryText}>Try again</Text>
-            </GlassButton>
-          )}
-        </View>
+        <ChatNotice
+          key={item.id}
+          text={item.text}
+          buttons={item.retry ? [{ icon: 'redo', label: 'Try again', onPress: () => send(item.retry!) }] : []}
+        />
       );
     }
     const m = item;
     return (
-      <View key={m.id} style={styles.aiBubble}>
-        {m.status === 'unavailable' ? (
-          <Text style={styles.aiText}>{m.notice ?? "The coach couldn't answer right now. Please try again in a moment."}</Text>
-        ) : (
-          m.sections.map((s, i) => (
-            <View key={i} style={styles.section}>
-              <Text style={styles.sectionLabel}>{s.kind === 'measured_data' ? 'FROM YOUR DATA' : 'SUGGESTION'}</Text>
-              <Text style={styles.aiText}>{s.text}</Text>
-            </View>
-          ))
-        )}
-        {m.dataGaps.length > 0 && (
-          <Text style={styles.gapText}>Not in your data yet: {m.dataGaps.join(' · ')}</Text>
-        )}
-        {m.status === 'ok' && (
-          <View style={styles.rateRow}>
-            <TouchableOpacity style={styles.rateBtn} onPress={() => rate(m, 'up')} accessibilityLabel="Helpful" accessibilityState={{ selected: m.feedback === 'up' }}>
-              <Ionicons name={m.feedback === 'up' ? 'thumbs-up' : 'thumbs-up-outline'} size={16} color={m.feedback === 'up' ? ui.color.ink : ui.color.textMuted} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.rateBtn} onPress={() => rate(m, 'down')} accessibilityLabel="Not helpful" accessibilityState={{ selected: m.feedback === 'down' }}>
-              <Ionicons name={m.feedback === 'down' ? 'thumbs-down' : 'thumbs-down-outline'} size={16} color={m.feedback === 'down' ? ui.color.ink : ui.color.textMuted} />
-            </TouchableOpacity>
-          </View>
-        )}
+      <View key={m.id}>
+        <Bubble>
+          {m.status === 'unavailable'
+            ? <Labelled>{m.notice ?? "The coach couldn't answer right now. Please try again in a moment."}</Labelled>
+            : m.sections.map((s, i) => (
+              s.kind === 'measured_data'
+                ? <Labelled key={i} label="From your data" color="foam">{s.text}</Labelled>
+                : <Labelled key={i} label="Suggestion" color="sea">{s.text}</Labelled>
+            ))}
+          {m.dataGaps.length > 0 && <Txt t="small13" tone="muted">Not in your data yet: {m.dataGaps.join(', ')}</Txt>}
+        </Bubble>
+        {m.status === 'ok' && <RateButtons value={m.feedback} onRate={r => rate(m, r)} />}
       </View>
     );
   };
@@ -158,173 +136,76 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
   const canSend = draft.trim().length > 0 && !sending;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <AppModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.wrap}>
-        <Animated.View style={[styles.scrim, { opacity: drag.backdropOpacity }]} pointerEvents="none" />
+        <Animated.View style={[styles.scrim, { backgroundColor: c.scrim, opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <Animated.View style={[styles.dragWrap, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
-        <KeyboardAvoidingView style={[styles.sheet, glassAvailable() && styles.sheetGlass]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <GlassFill color={C.surface} alpha={SHEET_GLASS} radius={styles.sheetRadius} />
-          <View {...drag.handleHandlers}>
-          <View style={styles.grabber} />
-          <View style={styles.header}>
-            <View style={styles.headerIcon}>
-              <Ionicons name="sparkles" size={17} color={ui.color.accent} />
-            </View>
-            <View style={styles.headerText}>
-              <Text style={styles.headerTitle}>Focus Coach</Text>
-              <Text style={styles.headerSub}>Answers use your focus data only</Text>
-            </View>
-            <GlassButton style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close coach">
-              <Ionicons name="close" size={18} color={ui.color.ink} />
-            </GlassButton>
-          </View>
-          </View>
+        <KeyboardAvoidingView style={[frame, styles.sheet]} {...drag.holdProps} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <SheetHead title="Focus Coach" onClose={onClose} closeLabel="Close coach" handle={drag.handleHandlers}>
+            <Txt t="small13" tone="muted" style={{ marginTop: -4 }}>Answers use your focus data only</Txt>
+          </SheetHead>
 
           <Animated.ScrollView
             ref={scrollRef}
             style={[styles.thread, { transform: [{ translateY: drag.scrollShift }] }]}
-            contentContainerStyle={styles.threadBody}
+            keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             {...drag.scrollProps}
           >
-            {thread.length === 0 && (
-              <Text style={styles.intro}>
-                Hi! Ask me anything about your focus sessions, distractions or your insights. Try one of these:
-              </Text>
-            )}
-            {thread.map(renderItem)}
-            {sending && (
-              <View style={[styles.aiBubble, styles.typing]}>
-                <ActivityIndicator size="small" color={ui.color.textMuted} />
-              </View>
-            )}
+            <View style={styles.threadBody} {...drag.holdProps}>
+              {thread.length === 0 && (
+                <Txt t="body14" tone="muted">
+                  Hi! Ask me anything about your focus sessions, distractions or your insights. Try one of these:
+                </Txt>
+              )}
+              {thread.map(renderItem)}
+              {sending && <Waiting />}
+            </View>
           </Animated.ScrollView>
 
           <ScrollView
             horizontal
             style={styles.chipsScroll}
-            contentContainerStyle={styles.chips}
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {SUGGESTIONS.map(q => (
-              <GlassButton key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
-                <Text style={styles.chipText}>{q}</Text>
-              </GlassButton>
-            ))}
+            <View style={styles.chips} {...drag.holdProps}>
+              {SUGGESTIONS.map(q => <Chip key={q} tall label={q} onPress={() => send(q)} disabled={sending} />)}
+            </View>
           </ScrollView>
 
-          <View style={styles.inputRow}>
-            <TextInput
-              style={styles.input}
+          <View style={[styles.input, { paddingBottom: typing ? 12 : Math.max(20, bottom - 4) }]}>
+            <Composer
               value={draft}
               onChangeText={setDraft}
               placeholder="Ask about your focus…"
-              placeholderTextColor={ui.color.textMuted}
+              accessibilityLabel="Ask about your focus"
               maxLength={MAX_LEN}
               returnKeyType="send"
               onSubmitEditing={() => send(draft)}
-              accessibilityLabel="Ask about your focus"
+              onSend={() => send(draft)}
+              canSend={canSend}
             />
-            <GlassButton
-              style={[styles.sendBtn, !canSend && styles.sendBtnOff]}
-              onPress={() => send(draft)}
-              disabled={!canSend}
-              accessibilityLabel="Send"
-            >
-              <Ionicons name="paper-plane-outline" size={18} color={ui.color.onDark} />
-            </GlassButton>
           </View>
         </KeyboardAvoidingView>
         </Animated.View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  wrap:  { flex: 1, justifyContent: 'flex-end' },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: C.scrim },
-  dragWrap: { flex: 1 },
-  sheet: {
-    flex: 1, marginTop: Platform.OS === 'ios' ? 96 : 64, backgroundColor: C.surface,
-    borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet,
-  },
-  sheetGlass:  { backgroundColor: 'transparent' },   // iOS 26: the GlassFill draws the surface
-  sheetRadius: { borderTopLeftRadius: ui.radius.sheet, borderTopRightRadius: ui.radius.sheet },
-  grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: C.border, alignSelf: 'center', marginTop: ui.space.lg },
+  wrap:     { flex: 1, justifyContent: 'flex-end' },
+  scrim:    { ...StyleSheet.absoluteFillObject },
+  // The sheet grows with the conversation, up to 96 from the top.
+  dragWrap: { flex: 1, justifyContent: 'flex-end' },
+  sheet:    { flexShrink: 1, minHeight: '67%', marginTop: 96 },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
-    paddingTop: ui.space.lg, paddingHorizontal: ui.space.l5, paddingBottom: ui.space.xl,
-    borderBottomWidth: 1, borderBottomColor: C.track,
-  },
-  headerIcon:  { width: 40, height: 40, borderRadius: ui.radius.md, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
-  headerText:  { flex: 1 },
-  headerTitle: { fontSize: 16, fontWeight: '700', color: C.ink },
-  headerSub:   { ...ui.type.caption, color: C.textMuted },
-  closeBtn: {
-    width: 40, height: 40, borderRadius: 20, backgroundColor: C.ground,
-    alignItems: 'center', justifyContent: 'center',
-  },
+  thread:     { flexGrow: 1, flexShrink: 1 },
+  threadBody: { paddingTop: 16, paddingBottom: 12, paddingHorizontal: GUTTER, gap: 16 },
 
-  thread:     { flex: 1 },
-  threadBody: { paddingVertical: ui.space.l3, paddingHorizontal: ui.space.l5, gap: ui.space.lg },
-  intro:      { ...ui.type.body, color: C.textMuted },
-
-  userBubble: {
-    alignSelf: 'flex-end', maxWidth: '80%', backgroundColor: C.inkStrong,
-    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xxl,
-    borderTopLeftRadius: ui.radius.xxl, borderTopRightRadius: ui.radius.xxl,
-    borderBottomLeftRadius: ui.radius.xxl, borderBottomRightRadius: 4,
-  },
-  userText: { fontSize: 14, lineHeight: 20, color: C.onDark },
-
-  aiBubble: {
-    alignSelf: 'flex-start', maxWidth: '86%', backgroundColor: C.ground,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl, gap: ui.space.lg,
-    borderTopLeftRadius: ui.radius.xxl, borderTopRightRadius: ui.radius.xxl,
-    borderBottomRightRadius: ui.radius.xxl, borderBottomLeftRadius: 4,
-  },
-  typing:       { paddingVertical: ui.space.xl, paddingHorizontal: ui.space.l4 },
-  section:      { gap: 3 },
-  sectionLabel: { fontSize: 10, fontWeight: '600', letterSpacing: 0.8, color: C.textMuted },
-  aiText:       { fontSize: 14, lineHeight: 21, color: C.ink },
-  gapText:      { ...ui.type.caption, color: C.textMuted, lineHeight: 17 },
-  rateRow:      { flexDirection: 'row', justifyContent: 'flex-end', gap: ui.space.xs, marginTop: -ui.space.sm },
-  rateBtn:      { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-
-  noticeBubble: {
-    alignSelf: 'flex-start', maxWidth: '86%', gap: ui.space.lg,
-    backgroundColor: C.due.bg, borderWidth: 1, borderColor: C.due.border,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.xxl,
-  },
-  noticeText: { ...ui.type.bodySm, color: C.due.text },
-  retryBtn: {
-    alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: ui.space.sm,
-    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
-  },
-  retryText: { ...ui.type.buttonSm, fontSize: 12, color: C.onDark },
-
-  chipsScroll: { flexGrow: 0 },
-  chips:       { paddingTop: ui.space.lg, paddingHorizontal: ui.space.l3, gap: ui.space.md },
-  chip: {
-    height: 36, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.border, backgroundColor: C.surface, justifyContent: 'center',
-  },
-  chipText: { fontSize: 13, fontWeight: '500', color: C.ink },
-
-  inputRow: {
-    flexDirection: 'row', gap: ui.space.md,
-    paddingTop: ui.space.lg, paddingHorizontal: ui.space.l3, paddingBottom: Platform.OS === 'ios' ? 34 : ui.space.l6,
-  },
-  input: {
-    flex: 1, height: 46, borderRadius: ui.radius.pill, borderWidth: 1, borderColor: C.border,
-    paddingHorizontal: ui.space.l3, fontSize: 14, color: C.ink, backgroundColor: C.surfaceSunk,
-  },
-  sendBtn:    { width: 46, height: 46, borderRadius: 23, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
-  sendBtnOff: { opacity: 0.5 },
+  chipsScroll: { flexGrow: 0, flexShrink: 0 },
+  chips:       { flexDirection: 'row', paddingTop: 4, paddingHorizontal: GUTTER, gap: 8 },
+  input:       { paddingTop: 16, paddingHorizontal: GUTTER },
 });

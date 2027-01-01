@@ -7,23 +7,22 @@
 // chatId = a saved chat to open, or '' for a new one. A new chat is created on
 // the server with the first question.
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, TextInput, Platform, TouchableOpacity,
-  KeyboardAvoidingView, ActivityIndicator,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NavProps } from '../App';
+import { ChatNotice, RateButtons, useKeyboardUp, Waiting } from '../components/chat';
+import { MessageCard } from '../components/PlanCard';
 import PageSheet, { type PageRef } from '../components/course/PageSheet';
 import StudyAnswer from '../components/course/StudyAnswer';
-import { NavProps } from '../App';
-import { ui, courseColor } from '../constants/theme';
+import { CourseHeader, LoadError, Loading } from '../components/course/shared';
+import { Bubble, Chip, Composer, GUTTER } from '../ui';
 import {
   courseForCategory, createChat, getChat, sendMessage, rateMessage,
   type ChatMessage, type Citation, type Rating,
 } from '../api/study';
 import { setCourseTab } from './CourseScreen';
 import { hLight, hSelection } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
+import { useResponsive } from '../utils/responsive';
 
 const MAX_LEN = 1000;
 
@@ -38,9 +37,11 @@ const SUGGESTIONS = [
 ];
 
 export default function CourseChatScreen({ nav }: { nav: NavProps }) {
+  const { bottom } = useSafeAreaInsets();
+  const side = GUTTER + useResponsive().sidePadding;
   const categories = nav.user.categories ?? [];
   const courseId = nav.params.courseId;
-  const course = categories.find(c => c.id === courseId) ?? null;
+  const course = categories.find(x => x.id === courseId) ?? null;
   const name = course?.name ?? 'this course';
 
   const [studyId,  setStudyId]  = useState<string | null>(null);
@@ -56,6 +57,8 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   const scrollRef = useRef<ScrollView>(null);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+
+  const typing = useKeyboardUp();
 
   // The study course (once per open) and, for a saved chat, its messages.
   const load = async () => {
@@ -136,9 +139,9 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
     catch { if (alive.current) set(m.feedback ?? null); }
   };
 
-  const openCite = (c: Citation) => {
+  const openCite = (cite: Citation) => {
     hLight();
-    setViewCite({ materialId: c.materialId, fileName: c.fileName, page: c.page, quote: c.quote });
+    setViewCite({ materialId: cite.materialId, fileName: cite.fileName, page: cite.page, quote: cite.quote });
   };
 
   const goUpload = () => {
@@ -154,70 +157,36 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
     setItems([]);
   };
 
-  const renderAssistant = (m: ChatMessage) => {
-    return (
-      <View style={styles.aiGroup}>
-        <View style={styles.aiBubble}>
-          <StudyAnswer
-            status={m.status ?? 'answered'}
-            text={m.content}
-            citations={m.citations}
-            notice={m.notice}
-            onOpenCite={openCite}
-            onUpload={goUpload}
-          />
-        </View>
+  const renderAnswer = (m: ChatMessage) => (
+    <View key={m.id}>
+      <Bubble>
+        <StudyAnswer
+          status={m.status ?? 'answered'}
+          text={m.content}
+          citations={m.citations}
+          onOpenCite={openCite}
+          onUpload={goUpload}
+        />
+      </Bubble>
 
-        {chatId && (
-          <View style={styles.rateRow}>
-            {(['up', 'down'] as const).map(r => (
-              <TouchableOpacity
-                key={r}
-                style={styles.rateBtn}
-                onPress={() => rate(m, r)}
-                hitSlop={6}
-                accessibilityLabel={r === 'up' ? 'Helpful' : 'Not helpful'}
-                accessibilityState={{ selected: m.feedback === r }}
-              >
-                <Ionicons
-                  name={r === 'up'
-                    ? (m.feedback === 'up' ? 'thumbs-up' : 'thumbs-up-outline')
-                    : (m.feedback === 'down' ? 'thumbs-down' : 'thumbs-down-outline')}
-                  size={14}
-                  color={m.feedback === r ? C.ink : C.textMuted}
-                />
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-      </View>
-    );
-  };
+      {chatId && <RateButtons value={m.feedback} onRate={r => rate(m, r)} />}
+    </View>
+  );
 
   const renderItem = (it: Item) => {
     if (it.kind === 'notice') {
       return (
-        <View key={it.id} style={styles.noticeBubble}>
-          <Text style={styles.noticeText}>{it.text}</Text>
-          {it.retry && (
-            <GlassButton style={styles.smallBtn} onPress={() => send(it.retry!)}>
-              <Ionicons name="refresh" size={13} color={C.onDark} />
-              <Text style={styles.smallBtnText}>Try again</Text>
-            </GlassButton>
-          )}
-          {it.chatFull && (
-            <GlassButton style={styles.smallBtn} onPress={newChat}>
-              <Ionicons name="add" size={13} color={C.onDark} />
-              <Text style={styles.smallBtnText}>New chat</Text>
-            </GlassButton>
-          )}
-        </View>
+        <ChatNotice
+          key={it.id}
+          text={it.text}
+          buttons={[
+            ...(it.retry ? [{ icon: 'redo' as const, label: 'Try again', onPress: () => send(it.retry!) }] : []),
+            ...(it.chatFull ? [{ icon: 'plus' as const, label: 'New chat', onPress: newChat }] : []),
+          ]}
+        />
       );
     }
-    if (it.m.role === 'user') {
-      return <View key={it.id} style={styles.userBubble}><Text style={styles.userText}>{it.m.content}</Text></View>;
-    }
-    return <React.Fragment key={it.id}>{renderAssistant(it.m)}</React.Fragment>;
+    return it.m.role === 'user' ? <Bubble key={it.id} mine>{it.m.content}</Bubble> : renderAnswer(it.m);
   };
 
   const ready = !loading && !loadErr && !!studyId;
@@ -226,82 +195,46 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
-        <View style={[styles.headerTile, { backgroundColor: courseColor(courseId, categories) }]}>
-          <Text style={styles.headerTileText}>{name.charAt(0).toUpperCase()}</Text>
-        </View>
-        <View style={styles.headerText}>
-          <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
-          <Text style={styles.headerSub} numberOfLines={1}>{name}</Text>
-        </View>
-      </View>
+      <CourseHeader nav={nav} courseId={courseId} title={title} small={name} />
 
       <ScrollView
         ref={scrollRef}
-        style={styles.thread}
-        contentContainerStyle={styles.threadBody}
+        style={styles.screen}
+        contentContainerStyle={[styles.thread, { paddingHorizontal: side }]}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {loading && <ActivityIndicator color={C.textMuted} style={styles.spinner} />}
-        {loadErr && (
-          <TouchableOpacity style={styles.intro} onPress={load}>
-            <Text style={styles.introText}>Couldn't open this chat. Tap to try again.</Text>
-          </TouchableOpacity>
-        )}
+        {loading && <Loading />}
+        {loadErr && <LoadError text="Couldn't open this chat." onRetry={load} />}
         {empty && (
-          <View style={styles.intro}>
-            <Text style={styles.introText}>
-              Ask anything about {name}. Answers come from your uploaded notes, with the page they're on. This chat is saved in the course.
-            </Text>
-          </View>
+          <MessageCard>
+            {`Ask anything about ${name}. Answers come from your uploaded notes, with the page they're on. This chat is saved in the course.`}
+          </MessageCard>
         )}
         {items.map(renderItem)}
-        {sending && (
-          <View style={[styles.aiBubble, styles.typing]}>
-            <ActivityIndicator size="small" color={C.textMuted} />
-          </View>
-        )}
+        {sending && <Waiting />}
       </ScrollView>
 
       {empty && (
-        <ScrollView
-          horizontal
-          style={styles.chipsScroll}
-          contentContainerStyle={styles.chips}
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {SUGGESTIONS.map(q => (
-            <GlassButton key={q} style={styles.chip} onPress={() => send(q)} disabled={sending}>
-              <Text style={styles.chipText}>{q}</Text>
-            </GlassButton>
-          ))}
-        </ScrollView>
+        <View style={[styles.chips, { paddingHorizontal: side }]}>
+          {SUGGESTIONS.map(q => <Chip key={q} label={q} onPress={() => send(q)} />)}
+        </View>
       )}
 
-      <View style={styles.inputRow}>
-        <TextInput
-          style={styles.input}
+      <View style={{ paddingTop: 12, paddingHorizontal: side, paddingBottom: typing ? 12 : nav.hasLiveSession ? bottom + 68 : Math.max(20, bottom - 4) }}>
+        <Composer
           value={draft}
           onChangeText={setDraft}
           placeholder={`Ask about ${name}…`}
-          placeholderTextColor={C.textMuted}
+          accessibilityLabel={`Ask about ${name}`}
           maxLength={MAX_LEN}
           editable={ready}
           returnKeyType="send"
           onSubmitEditing={() => send(draft)}
-          accessibilityLabel={`Ask about ${name}`}
+          onSend={() => send(draft)}
+          canSend={canSend}
         />
-        <GlassButton
-          style={[styles.sendBtn, !canSend && styles.sendBtnOff]}
-          onPress={() => send(draft)}
-          disabled={!canSend}
-          accessibilityLabel="Send"
-        >
-          <Ionicons name="paper-plane-outline" size={18} color={C.onDark} />
-        </GlassButton>
       </View>
 
       <PageSheet pageRef={viewCite} token={nav.token} onClose={() => setViewCite(null)} />
@@ -309,83 +242,9 @@ export default function CourseChatScreen({ nav }: { nav: NavProps }) {
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.surface },
+  screen: { flex: 1 },
+  thread: { paddingTop: 20, paddingBottom: 12, gap: 14 },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-    borderBottomWidth: 1, borderBottomColor: C.track,
-  },
-  headerBtn:      { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTile:     { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  headerTileText: { fontSize: 13, fontWeight: '700', color: C.onDark },
-  headerText:     { flex: 1, minWidth: 0, paddingLeft: ui.space.sm },
-  headerTitle:    { fontSize: 15, fontWeight: '700', color: C.ink },
-  headerSub:      { ...ui.type.caption, color: C.textMuted },
-
-  thread:     { flex: 1, backgroundColor: C.surfaceSunk },
-  threadBody: { padding: ui.space.l3, gap: ui.space.lg },
-  spinner:    { paddingVertical: ui.space.l3 },
-  intro: {
-    padding: ui.space.xxl, borderRadius: ui.radius.lg,
-    borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
-  },
-  introText: { ...ui.type.bodySm, color: C.textMuted, lineHeight: 20 },
-
-  userBubble: {
-    alignSelf: 'flex-end', maxWidth: '80%', backgroundColor: C.inkStrong,
-    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xxl,
-    borderTopLeftRadius: ui.radius.xxl, borderTopRightRadius: ui.radius.xxl,
-    borderBottomLeftRadius: ui.radius.xxl, borderBottomRightRadius: 4,
-  },
-  userText: { fontSize: 14, lineHeight: 20, color: C.onDark },
-
-  aiGroup:  { gap: ui.space.xs },
-  aiBubble: {
-    alignSelf: 'flex-start', maxWidth: '88%', backgroundColor: C.surface,
-    borderWidth: 1, borderColor: C.track, gap: ui.space.lg,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl,
-    borderTopLeftRadius: ui.radius.xxl, borderTopRightRadius: ui.radius.xxl,
-    borderBottomRightRadius: ui.radius.xxl, borderBottomLeftRadius: 4,
-  },
-  typing:       { paddingHorizontal: ui.space.l4 },
-
-  rateRow: { flexDirection: 'row', gap: ui.space.xs, paddingLeft: ui.space.sm },
-  rateBtn: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
-
-  noticeBubble: {
-    alignSelf: 'flex-start', maxWidth: '88%', gap: ui.space.lg,
-    backgroundColor: C.due.bg, borderWidth: 1, borderColor: C.due.border,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.xxl,
-  },
-  noticeText: { ...ui.type.bodySm, color: C.due.text },
-  smallBtn: {
-    alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: ui.space.sm,
-    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
-  },
-  smallBtnText: { fontSize: 12, fontWeight: '600', color: C.onDark },
-
-  chipsScroll: { flexGrow: 0 },
-  chips:       { paddingTop: ui.space.lg, paddingHorizontal: ui.space.l3, gap: ui.space.md },
-  chip: {
-    height: 34, paddingHorizontal: ui.space.xxl, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.border, backgroundColor: C.surface, justifyContent: 'center',
-  },
-  chipText: { fontSize: 13, fontWeight: '500', color: C.ink },
-
-  inputRow: {
-    flexDirection: 'row', gap: ui.space.md,
-    paddingTop: ui.space.lg, paddingHorizontal: ui.space.l3, paddingBottom: Platform.OS === 'ios' ? 34 : ui.space.l6,
-  },
-  input: {
-    flex: 1, minWidth: 0, height: 46, borderRadius: ui.radius.pill, borderWidth: 1, borderColor: C.border,
-    paddingHorizontal: ui.space.l3, fontSize: 14, color: C.ink, backgroundColor: C.surfaceSunk,
-  },
-  sendBtn:    { width: 46, height: 46, borderRadius: 23, backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center' },
-  sendBtnOff: { opacity: 0.5 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 10, paddingTop: 12 },
 });

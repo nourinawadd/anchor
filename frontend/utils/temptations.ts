@@ -110,12 +110,29 @@ export function readTemptationsParam(param: string | undefined): TemptationSumma
   }
 }
 
+/**
+ * The SessionComplete nav param for a Hard strike: what the attempts were on. Not
+ * temptations resisted, so they are never added to the total. Always set, like the one above.
+ */
+export function strikeAppsParam(apps: AppCount[]): { strikeApps: string } {
+  return { strikeApps: apps.length > 0 ? JSON.stringify(apps) : '' };
+}
+
+export function readStrikeAppsParam(param: string | undefined): AppCount[] {
+  try {
+    const v = JSON.parse(param || '[]');
+    return Array.isArray(v) ? v.filter(a => a && typeof a.key === 'string' && Number.isFinite(a.count)) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The summary's line. iOS doesn't tell Anchor the app's name, so it says "blocked apps". */
 export function temptationLine(total: number): string {
   if (total <= 0) return 'Not a single reach. Fully anchored.';
   return total === 1
-    ? 'You reached for a blocked app once and stayed anchored.'
-    : `You reached for blocked apps ${total} times and stayed anchored.`;
+    ? 'Reached for a blocked app once, stayed anchored.'
+    : `Reached for blocked apps ${total} times, stayed anchored.`;
 }
 
 /** The user id in an access token: each account on this phone keeps its own counts. */

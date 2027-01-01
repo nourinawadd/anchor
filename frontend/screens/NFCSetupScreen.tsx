@@ -1,18 +1,18 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  Platform, Modal, TextInput, ActivityIndicator, Alert, Animated, Easing,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+// The user's NFC tags: register a new one (scan, then name it), rename or remove
+// one. Opened from Settings, from New session and from an unknown tag.
+import React, { useState, useEffect } from 'react';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps, UserTag } from '../App';
-import Card from '../components/Card';
+import BottomBar from '../components/BottomBar';
+import Dialog, { DialogButtons, DialogText } from '../components/Dialog';
 import { apiFetch } from '../api/client';
+import {
+  Button, Card, Field, GUTTER, Icon, LinkButton, Picture, Row, ScanPulse, Section, SubHeader, Txt,
+} from '../ui';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
 import { hMedium, hSuccess, hWarning, hError } from '../utils/haptics';
-import { colors, spacing, radii, fontSize } from '../constants/theme';
 import { useResponsive } from '../utils/responsive';
-import { GlassButton } from '../components/Glass';
 
 type ScanPhase = 'idle' | 'scanning' | 'naming' | 'saving';
 
@@ -20,6 +20,7 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
   const { sidePadding } = useResponsive();
   const [scanPhase, setScanPhase]   = useState<ScanPhase>('idle');
   const [scannedUid, setScannedUid] = useState('');
+  const { top } = useSafeAreaInsets();
   const [labelInput, setLabelInput] = useState('');
   const [nfcReady,   setNfcReady]   = useState(false);
 
@@ -31,42 +32,12 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
   // Opened from New Session ("Add an NFC tag"): a saved tag returns there.
   const cameFromNewSession = nav.params.from === 'CreateSession';
 
-  // Pulsing ring animation for the scan modal
-  const pulse1  = useRef(new Animated.Value(1)).current;
-  const pulse2  = useRef(new Animated.Value(1)).current;
-  const opacity1 = useRef(new Animated.Value(0.45)).current;
-  const opacity2 = useRef(new Animated.Value(0.25)).current;
-
   useEffect(() => {
     initNFC()
       .then(() => isNFCSupported())
       .then(supported => setNfcReady(supported))
       .catch(() => setNfcReady(false));
   }, []);
-
-  const startPulse = () => {
-    const ring = (scale: Animated.Value, op: Animated.Value, delay: number) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.parallel([
-            Animated.timing(scale, { toValue: 1.9, duration: 1500, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-            Animated.timing(op,    { toValue: 0,   duration: 1500, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-          ]),
-          Animated.parallel([
-            Animated.timing(scale, { toValue: 1, duration: 0, useNativeDriver: true }),
-            Animated.timing(op,    { toValue: delay === 0 ? 0.45 : 0.25, duration: 0, useNativeDriver: true }),
-          ]),
-        ])
-      );
-    ring(pulse1, opacity1, 0).start();
-    ring(pulse2, opacity2, 750).start();
-  };
-
-  const stopPulse = () => {
-    pulse1.stopAnimation(); pulse1.setValue(1); opacity1.setValue(0.45);
-    pulse2.stopAnimation(); pulse2.setValue(1); opacity2.setValue(0.25);
-  };
 
   const openScanModal = async () => {
     if (!nfcReady) {
@@ -75,10 +46,8 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
     }
     hMedium();
     setScanPhase('scanning');
-    startPulse();
     try {
       const uid = await readTag();
-      stopPulse();
 
       // Check if already registered on this account
       const already = nav.userTags.some(t => t.tagId.uid === uid);
@@ -94,7 +63,6 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
       setLabelInput('');
       setScanPhase('naming');
     } catch (e: any) {
-      stopPulse();
       setScanPhase('idle');
       const msg: string = e?.message ?? String(e) ?? '';
       if (!/cancel/i.test(msg)) {
@@ -106,7 +74,6 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
 
   const cancelModal = () => {
     cancelScan();
-    stopPulse();
     setScanPhase('idle');
     setScannedUid('');
     setLabelInput('');
@@ -191,275 +158,116 @@ export default function NFCSetupScreen({ nav }: { nav: NavProps }) {
     uid.length > 14 ? uid.slice(0, 11) + '…' : uid;
 
   return (
-    <View style={s.screen}>
-      <View style={s.header}>
-        <HeaderLeft nav={nav} style={s.backBtn} size={26} color={colors.ink} />
-        <Text style={s.title}>Hardware Setup</Text>
-        <View style={s.headerSpacer} />
-      </View>
+    <View style={s.root}>
+      <ScrollView
+        style={s.root}
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: 12 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <SubHeader title="NFC tags" onBack={nav.goBack} top={top} />
 
-      <ScrollView contentContainerStyle={[s.body, { paddingHorizontal: spacing.xl + sidePadding }]} showsVerticalScrollIndicator={false}>
-        <Text style={s.sectionLabel}>REGISTERED TAGS</Text>
-
-        {nav.userTags.length === 0 ? (
-          <Card padding={0} style={s.emptyCard}>
-            <Ionicons name="radio-outline" size={36} color={colors.muted} />
-            <Text style={s.emptyTitle}>No tags yet</Text>
-            <Text style={s.emptyDesc}>
-              Register an NFC tag to verify your physical presence at your focus location.
-            </Text>
-          </Card>
-        ) : (
-          nav.userTags.map(tag => (
-            <TouchableOpacity key={tag._id} onPress={() => openEdit(tag)} activeOpacity={0.7}>
-              <Card padding={spacing.md} style={s.tagCard}>
-              <View style={s.tagIcon}>
-                <Ionicons name="radio-outline" size={20} color={colors.ink} />
-              </View>
-              <View style={s.tagInfo}>
-                <Text style={s.tagLabel}>{tag.label}</Text>
-                <Text style={s.tagUid}>{formatUid(tag.tagId.uid)}</Text>
-              </View>
-              <Ionicons name="checkmark" size={18} color={colors.mutedLight} />
+        <View style={s.column}>
+          {nav.userTags.length === 0 ? (
+            <Card style={s.empty}>
+              <Picture name="tag-logo" size={96} />
+              <Txt t="head17" center>No tags yet</Txt>
+              <Txt t="body14" tone="muted" center>
+                Register an NFC tag to verify your physical presence at your focus location.
+              </Txt>
+            </Card>
+          ) : (
+            <Section title="Registered tags" foot="Tap a tag to rename or remove it.">
+              <Card>
+                {nav.userTags.map((tag, i) => (
+                  <Row
+                    key={tag._id}
+                    first={i === 0}
+                    lead={<Picture name="tag-logo" size={40} />}
+                    title={tag.label}
+                    detail={formatUid(tag.tagId.uid)}
+                    end={<Icon name="next" size={16} />}
+                    onPress={() => openEdit(tag)}
+                  />
+                ))}
               </Card>
-            </TouchableOpacity>
-          ))
-        )}
+            </Section>
+          )}
+        </View>
       </ScrollView>
 
-      <View style={s.footer}>
-        <GlassButton
-          style={[s.registerBtn, !nfcReady && s.registerBtnDisabled]}
+      <BottomBar pill={nav.hasLiveSession}>
+        <Button
+          icon="nfc"
+          label={nfcReady ? 'Register a new tag' : 'NFC not available'}
           onPress={openScanModal}
-          activeOpacity={0.85}
           disabled={!nfcReady}
-        >
-          <Text style={s.registerBtnText}>
-            {nfcReady ? 'Register New Tag' : 'NFC Not Available'}
-          </Text>
-        </GlassButton>
-      </View>
+        />
+      </BottomBar>
 
-      {/* Scan / Name modal (register a new tag) */}
-      <Modal visible={scanPhase !== 'idle'} transparent animationType="fade">
-        <View style={s.modalOverlay}>
-          <View style={s.modalCard}>
-            {scanPhase === 'scanning' && (
-              <>
-                <View style={s.ringContainer}>
-                  <Animated.View style={[s.ring, { transform: [{ scale: pulse1 }], opacity: opacity1 }]} />
-                  <Animated.View style={[s.ring, { transform: [{ scale: pulse2 }], opacity: opacity2 }]} />
-                  <View style={s.centerCircle}>
-                    <Ionicons name="radio-outline" size={28} color="#fff" />
-                  </View>
-                </View>
-                <Text style={s.modalTitle}>Hold tag to iPhone</Text>
-                <Text style={s.modalSub}>Bring your NFC tag close to the top of your phone.</Text>
-                <GlassButton style={s.cancelBtn} onPress={cancelModal}>
-                  <Text style={s.cancelBtnText}>Cancel</Text>
-                </GlassButton>
-              </>
-            )}
-
-            {scanPhase === 'naming' && (
-              <>
-                <View style={s.successIcon}>
-                  <Ionicons name="checkmark-circle" size={48} color={colors.lime} />
-                </View>
-                <Text style={s.modalTitle}>Tag Detected</Text>
-                <Text style={s.modalSub}>Give this tag a name so you can identify it later.</Text>
-                <View style={s.idBox}>
-                  <Text style={s.idBoxLabel}>NFC ID</Text>
-                  <Text style={s.idBoxValue}>{scannedUid}</Text>
-                </View>
-                <TextInput
-                  style={s.labelInput}
-                  placeholder="e.g. Desk Tag, Library"
-                  placeholderTextColor={colors.muted}
-                  value={labelInput}
-                  onChangeText={setLabelInput}
-                  maxLength={32}
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={saveTag}
-                />
-                <View style={s.modalActions}>
-                  <GlassButton style={s.cancelBtn} onPress={cancelModal}>
-                    <Text style={s.cancelBtnText}>Cancel</Text>
-                  </GlassButton>
-                  <GlassButton
-                    style={[s.saveBtn, !labelInput.trim() && s.saveBtnDisabled]}
-                    onPress={saveTag}
-                    disabled={!labelInput.trim()}
-                  >
-                    <Text style={s.saveBtnText}>Save Tag</Text>
-                  </GlassButton>
-                </View>
-              </>
-            )}
-
-            {scanPhase === 'saving' && (
-              <>
-                <ActivityIndicator size="large" color={colors.ink} style={{ marginBottom: 16 }} />
-                <Text style={s.modalTitle}>Saving…</Text>
-              </>
-            )}
-          </View>
-        </View>
-      </Modal>
-
-      {/* Edit modal (rename / view id / remove) */}
-      <Modal visible={editTag !== null} transparent animationType="fade" onRequestClose={closeEdit}>
-        <View style={s.modalOverlay}>
-          <View style={s.modalCard}>
-            <Text style={s.modalTitle}>Edit Tag</Text>
-
-            <View style={s.idBox}>
-              <Text style={s.idBoxLabel}>NFC ID</Text>
-              <Text style={s.idBoxValue}>{editTag?.tagId.uid}</Text>
-            </View>
-
-            <Text style={s.fieldLabel}>TAG NAME</Text>
-            <TextInput
-              style={s.labelInput}
-              placeholder="Tag name"
-              placeholderTextColor={colors.muted}
-              value={editLabel}
-              onChangeText={setEditLabel}
+      {/* Register a new tag: scan it, then name it. */}
+      <Dialog visible={scanPhase !== 'idle'} atTop={scanPhase === 'scanning'}>
+        {scanPhase === 'scanning' ? (
+          <>
+            <View style={s.pulse}><ScanPulse compact /></View>
+            <DialogText title="Hold tag to iPhone" text="Bring your NFC tag close to the top of your phone." />
+            <Button kind="secondary" label="Cancel" onPress={cancelModal} />
+          </>
+        ) : (
+          <>
+            <Picture name="tag-logo" size={104} style={s.tag} />
+            <DialogText title="Tag detected" text="Give this tag a name you’ll recognise." space={4} small={`ID ${scannedUid}`} />
+            <Field
+              label="Tag name"
+              placeholder="e.g. Desk tag, Library"
+              value={labelInput}
+              onChangeText={setLabelInput}
               maxLength={32}
+              autoFocus
               returnKeyType="done"
-              onSubmitEditing={saveRename}
-              editable={!editBusy}
+              onSubmitEditing={saveTag}
+              editable={scanPhase !== 'saving'}
             />
+            <DialogButtons
+              onCancel={cancelModal}
+              cancelDisabled={scanPhase === 'saving'}
+              action={{ label: 'Save tag', onPress: saveTag, disabled: !labelInput.trim(), busy: scanPhase === 'saving', busyLabel: 'Saving…' }}
+            />
+          </>
+        )}
+      </Dialog>
 
-            <View style={s.modalActions}>
-              <GlassButton style={s.cancelBtn} onPress={closeEdit} disabled={editBusy}>
-                <Text style={s.cancelBtnText}>Cancel</Text>
-              </GlassButton>
-              <GlassButton
-                style={[s.saveBtn, (!editLabel.trim() || editBusy) && s.saveBtnDisabled]}
-                onPress={saveRename}
-                disabled={!editLabel.trim() || editBusy}
-              >
-                {editBusy
-                  ? <ActivityIndicator size="small" color={colors.white} />
-                  : <Text style={s.saveBtnText}>Save</Text>}
-              </GlassButton>
-            </View>
-
-            <TouchableOpacity
-              style={s.removeBtn}
-              onPress={() => editTag && deleteTag(editTag)}
-              disabled={editBusy}
-            >
-              <Ionicons name="trash-outline" size={16} color={colors.danger} />
-              <Text style={s.removeBtnText}>Remove Tag</Text>
-            </TouchableOpacity>
-          </View>
+      {/* Rename or remove a tag */}
+      <Dialog visible={editTag !== null} onRequestClose={closeEdit}>
+        <Picture name="tag-logo" size={104} style={s.tag} />
+        <DialogText title="Edit tag" small={`ID ${editTag?.tagId.uid}`} />
+        <Field
+          label="Tag name"
+          placeholder="e.g. Desk tag, Library"
+          value={editLabel}
+          onChangeText={setEditLabel}
+          maxLength={32}
+          returnKeyType="done"
+          onSubmitEditing={saveRename}
+          editable={!editBusy}
+        />
+        <DialogButtons
+          onCancel={closeEdit}
+          cancelDisabled={editBusy}
+          action={{ label: 'Save', onPress: saveRename, disabled: !editLabel.trim(), busy: editBusy }}
+        />
+        <View style={s.remove}>
+          <LinkButton tone="danger" label="Remove tag" onPress={() => editTag && deleteTag(editTag)} disabled={editBusy} />
         </View>
-      </Modal>
+      </Dialog>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
-  header:  {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
-    paddingTop: Platform.OS === 'ios' ? 60 : 44,
-    paddingBottom: spacing.sm, backgroundColor: colors.bg,
-  },
-  backBtn:      { width: 40, height: 40, justifyContent: 'center' },
-  title:        { fontSize: fontSize.xl, fontWeight: '700', color: colors.ink },
-  headerSpacer: { width: 40 },
-
-  body:         { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.xl },
-  sectionLabel: { fontSize: 11, fontWeight: '700', color: colors.muted, letterSpacing: 1.2, marginBottom: 12 },
-
-  // Card surfaces are now the frosted glass <Card>; these keep layout only
-  // (the glass owns the fill; tagCard keeps its own Pale Slate rim).
-  emptyCard: {
-    alignItems: 'center', paddingVertical: 40, paddingHorizontal: 24,
-    borderRadius: radii.lg,
-    marginBottom: spacing.lg, gap: 10,
-  },
-  emptyTitle: { fontSize: fontSize.lg, fontWeight: '700', color: colors.ink },
-  emptyDesc:  { fontSize: fontSize.sm, color: colors.muted, textAlign: 'center', lineHeight: 20 },
-
-  tagCard: {
-    flexDirection: 'row', alignItems: 'center',
-    borderRadius: radii.lg,
-    borderWidth: 1, borderColor: colors.border,
-    marginBottom: spacing.md,
-    gap: spacing.md,
-  },
-  tagIcon: {
-    width: 38, height: 38, borderRadius: radii.sm,
-    borderWidth: 1, borderColor: colors.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  tagInfo:  { flex: 1 },
-  tagLabel: { fontSize: fontSize.md, fontWeight: '700', color: colors.ink },
-  tagUid:   { fontSize: fontSize.xs + 1, color: colors.muted, marginTop: 3, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
-
-  footer: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    paddingTop: spacing.md,
-  },
-  registerBtn: {
-    backgroundColor: colors.ink, borderRadius: radii.lg,
-    paddingVertical: 18, alignItems: 'center',
-  },
-  registerBtnDisabled: { backgroundColor: colors.border },
-  registerBtnText:     { fontSize: fontSize.md, fontWeight: '700', color: colors.white },
-
-  // Modal
-  modalOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center', justifyContent: 'center', padding: 32,
-  },
-  modalCard: {
-    backgroundColor: colors.white, borderRadius: radii.xl,
-    padding: 28, alignItems: 'center', width: '100%', maxWidth: 340,
-  },
-  ringContainer: {
-    width: 140, height: 140,
-    alignItems: 'center', justifyContent: 'center', marginBottom: 24,
-  },
-  ring: {
-    position: 'absolute', width: 110, height: 110, borderRadius: 55,
-    backgroundColor: colors.ink,
-  },
-  centerCircle: {
-    width: 72, height: 72, borderRadius: 36,
-    backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center',
-  },
-  successIcon:   { marginBottom: 16 },
-  modalTitle:    { fontSize: fontSize.xl - 1, fontWeight: '700', color: colors.ink, marginBottom: 8, textAlign: 'center' },
-  modalSub:      { fontSize: fontSize.sm, color: colors.muted, textAlign: 'center', lineHeight: 20, marginBottom: 20 },
-
-  idBox: {
-    width: '100%', backgroundColor: colors.bg, borderRadius: radii.md,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm, marginBottom: spacing.lg,
-  },
-  idBoxLabel: { fontSize: 10, fontWeight: '700', color: colors.muted, letterSpacing: 1 },
-  idBoxValue: { fontSize: fontSize.sm, color: colors.ink, marginTop: 3, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
-
-  fieldLabel: { alignSelf: 'flex-start', fontSize: 10, fontWeight: '700', color: colors.muted, letterSpacing: 1, marginBottom: 6 },
-  labelInput: {
-    width: '100%', borderWidth: 1.5, borderColor: colors.border,
-    borderRadius: radii.md, paddingHorizontal: spacing.md, paddingVertical: 12,
-    fontSize: fontSize.md, color: colors.ink, marginBottom: 20,
-  },
-  modalActions: { flexDirection: 'row', gap: 12, width: '100%' },
-  cancelBtn:    { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: radii.md, backgroundColor: colors.border },
-  cancelBtnText: { fontSize: fontSize.md, fontWeight: '600', color: colors.inkSoft },
-  saveBtn:      { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: radii.md, backgroundColor: colors.ink },
-  saveBtnDisabled: { backgroundColor: colors.border },
-  saveBtnText:  { fontSize: fontSize.md, fontWeight: '700', color: colors.white },
-
-  removeBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.lg, paddingVertical: 6 },
-  removeBtnText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.danger },
+  root:   { flex: 1 },
+  column: { paddingTop: 16, paddingHorizontal: GUTTER, gap: 20 },
+  empty:  { alignItems: 'center', gap: 6, padding: 20 },
+  pulse:  { alignSelf: 'center', marginTop: 12, marginBottom: 8 },
+  tag:    { alignSelf: 'center' },
+  remove: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });

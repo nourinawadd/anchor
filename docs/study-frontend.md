@@ -9,7 +9,7 @@ The backend is in `main` (PRs #12, #14):
 This file maps **which existing screens to connect, what each shows, and which endpoint each action calls.**
 
 Most screens already exist and say *"coming soon"*:
-- `SubjectsScreen`
+- `StudyScreen` (the Study tab; it replaced `SubjectsScreen`)
 - `CourseScreen` (Chats / Materials / Quizzes tabs)
 - `CourseChatScreen`
 
@@ -30,7 +30,7 @@ All calls go through `apiFetch` in `frontend/api/client.ts`, with paths relative
 | 5 | **new** `QuizScreen.tsx` | Take a quiz, get it scored, see the results (§5) | medium |
 | 6 | Assistant chat (AI Insights) | Handle study answers, the new actions, the nudges, and an "Add to calendar" confirm card (§6) | medium |
 | 7 | **new** `MemoryScreen.tsx` + Settings or Profile entry | "My memory": on/off switch, list, edit, delete (§7) | small |
-| 8 | `SubjectsScreen.tsx` | Remove the "coming soon" text; optionally show file and page counts per course (§1) | tiny |
+| 8 | `StudyScreen.tsx` | Done: remove the "coming soon" text; optionally show file and page counts per course (§1) | tiny |
 
 ---
 
@@ -48,7 +48,7 @@ course = { id, name, categoryId, createdAt, materialCount, pageCount }
 
 In `CourseScreen` and `CourseChatScreen`: on mount, call it with `nav.params.courseId` (the category id) and keep `course.id` as **`studyCourseId`** for every call below. Call it **once per screen open**, not before every request.
 
-`SubjectsScreen` can show `materialCount` and `pageCount` per course ("2 files · 30 pages") by calling it per category, or `GET /study/courses` (which lists `categoryId` for each course).
+`StudyScreen` can show `materialCount` and `pageCount` per course ("2 files · 30 pages") by calling it per category, or `GET /study/courses` (which lists `categoryId` for each course).
 
 ---
 
@@ -134,8 +134,8 @@ type Message = {
 
 | `status` | Show |
 |---|---|
-| `answered` | The text contains markers like `[p. 4]` or `[lecture.pdf, p. 4]`. Make them tappable chips, and list `citations` under the answer ("p. 4 · lecture.pdf"). Tapping opens that page (§3, *View a page*). Pill: **"From your notes"**. |
-| `general` | The text, plus a clear grey label with **`notice`** (*"Not from your notes — a general explanation…"*). No citations. **The label is required:** it tells the student this answer didn't come from their notes. |
+| `answered` | The text contains markers like `[p. 4]` or `[lecture.pdf, p. 4]`. Make them tappable chips, and list `citations` under the answer ("lecture, p. 4"). Tapping opens that page (§3, *View a page*). Pill: **"From your notes"**. |
+| `general` | The text with the pill **"General explanation"**, and *"Not from your notes."* under it (the app's own words, not `notice`). No citations. **The line is required:** it tells the student this answer didn't come from their notes. |
 | `not_found` | The text as is (*"I couldn't find this in your notes…"* or *"…outside what I can help with here"*), plus an "Upload notes" button. |
 
 - `cached: true` needs nothing special; it just means the answer cost no AI tokens.
@@ -158,8 +158,8 @@ type Message = {
   - `409 NO_MATERIALS`: "Upload notes first"
   - `404 TOPIC_NOT_FOUND`: "Couldn't find that topic in your notes"
   - `503 UNAVAILABLE` or `DAILY_LIMIT`: try again later
-- **No topic given:** the server picks the student's weak topic, if memory is on. `usedWeakTopic: true` → show *"Focused on a topic you found hard"*.
-- **Every question and card has `page` and `fileName`.** Show "From p. 4" so the student can go back to the notes.
+- **No topic given:** the server picks the student's weak topic, if memory is on. `usedWeakTopic: true` → show *"“Linking words” was added because you found it hard."* under the list.
+- **Every question and card has `page` and `fileName`.** Show "lecture, p. 4" so the student can go back to the notes.
 - **The attempt response:**
   ```
   { correct, total,
@@ -190,7 +190,7 @@ type Message = {
 code: … | 'FOCUS_RISK' | 'WEAK_TOPIC'
 
 // new actions
-| { type: 'OPEN_STUDY' }                                     // → SubjectsScreen
+| { type: 'OPEN_STUDY' }                                     // → StudyScreen
 | { type: 'OPEN_COURSE'; courseId: string }                  // → CourseScreen for that course*
 | { type: 'START_QUIZ'; courseId: string; topic: string | null }  // → POST study-sets { kind: 'quiz', topic } → QuizScreen
 ```

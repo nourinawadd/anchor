@@ -18,17 +18,19 @@ It is currently in beta on iOS through TestFlight, with an App Store release on 
 
 **Analytics.** Review your focus across day, week, and month, including your most productive hours and your completion rate.
 
-**AI insights.** Anchor studies your recent sessions to suggest your best focus hours, an ideal session length, and a weekly schedule, plus a quick daily tip.
+**AI insights.** Anchor studies your recent sessions to say when you focus best, how long your sessions should be, and how likely you are to get distracted.
 
 **Live session timer.** Keep an eye on the countdown from your Lock Screen and the Dynamic Island without opening the app.
+
+**Day and night.** The whole app, its icon, and the Lock Screen timer follow your phone's light or dark setting, and everything that moves stands still when Reduce Motion is on.
 
 **Accounts.** Sign in with email, Google, or Apple. Email accounts are verified by code and support password reset and change.
 
 <h2><img src="assets/readme/compass.svg" height="22" alt="" /> How it works</h2>
 
 1. Create a session, choose Countdown or Pomodoro, set a duration, and pick any apps to block.
-2. Start the timer. Blocked apps are shielded and a live activity appears on your Lock Screen.
-3. When the time is up, tap your NFC tag to check in.
+2. Tap your NFC tag to show you are at your spot, or start without it. Chosen apps are shielded and a live activity appears on your Lock Screen.
+3. When the time is up, the anchor drops and your summary opens by itself.
 4. Anchor saves the session, updates your streak and stats, and refines its insights.
 
 <h2><img src="assets/readme/ship-wheel.svg" height="22" alt="" /> Tech stack</h2>

@@ -1,22 +1,25 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Platform,
-  Alert, Animated, Modal, Easing, AppState,
+  Alert, AppState, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import AppModal from '../components/AppModal';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import {
   toDateStr, fmtHHMM, normalizeBreakState, recordedBreakMs,
   type BreakPlan, type BreakRecord, type RawBreakState, type SessionBreakState,
 } from '../store/sessions';
-import CircularProgress from '../components/CircularProgress';
-import { colors, spacing, radii, fontSize } from '../constants/theme';
+import BottomSheet from '../components/BottomSheet';
+import {
+  Button, Card, DialogSurface, GUTTER, Icon, Note, OctoThinking, PhaseSwap, Pick, ScanPulse, SessionDial,
+  StepperRow, Txt, useUI, type IconName, type SessionDialHandle,
+} from '../ui';
 import { apiFetch } from '../api/client';
 import { startBreak, endBreak, BreakError } from '../api/breaks';
 import { hLight, hMedium, hSuccess } from '../utils/haptics';
 import { initNFC, readTag, cancelScan, isNFCSupported } from '../utils/nfc';
 import { isPadDevice, useResponsive } from '../utils/responsive';
-import { addSessionEvent } from '../utils/calendar';
+import { addSessionEvent, sessionCopyNote } from '../utils/calendar';
 import {
   scheduleSessionAlert, cancelSessionAlert, scheduleStrictWarning, cancelStrictWarning,
 } from '../notifications';
@@ -30,8 +33,8 @@ import { queueEnd, isRetryable } from '../utils/pendingEnds';
 import { streakFromEndReply, streakParams } from '../utils/streak';
 import { earnedFromEndReply, mergeEarned, milestonesParam, type EarnedMilestone } from '../utils/milestones';
 import { recallParam } from '../utils/recall';
-import { breakRanges, temptationsParam } from '../utils/temptations';
-import { recordTemptations } from '../utils/temptationStore';
+import { breakRanges, strikeAppsParam, temptationsParam } from '../utils/temptations';
+import { recordTemptations, strikeApps } from '../utils/temptationStore';
 import { hardLockPlan, HARD_MAX_ATTEMPTS } from '../utils/hardLock';
 import { rememberStrikeLock } from '../utils/strikeLock';
 import { readAttempts } from '../utils/shieldAttempts';
@@ -59,15 +62,28 @@ import {
 } from 'anchor-live-activity';
 import { liveActivityName } from '../utils/liveActivityPrivacy';
 
-// Slate background of the focus screen (matches the dark blue-grey mockup).
-const SLATE      = '#313852';
-const RING_TRACK = 'rgba(255,255,255,0.12)';
-const RING_ARC   = 'rgba(255,255,255,0.92)';
+const DIAL_H     = 354;   // the timer's own size (ui/motion/SessionDial)
+const DIAL_W     = 310;
+const SMALL_H    = 700;   // a window shorter than this gets the smaller timer
+const DIAL_SMALL = 0.85;
 
 function fmt(secs: number) {
   const m = Math.floor(secs / 60).toString().padStart(2, '0');
   const s = (secs % 60).toString().padStart(2, '0');
   return `${m}:${s}`;
+}
+
+/** "24 minutes 10 seconds", for VoiceOver. */
+function spoken(secs: number) {
+  const part = (n: number, word: string) => (n > 0 ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
+  return [part(Math.floor(secs / 60), 'minute'), part(secs % 60, 'second')].filter(Boolean).join(' ') || '0 seconds';
+}
+
+/** The last thing shown while `on`, so a side that fades out keeps its words and buttons. */
+function useHeld(on: boolean, node: React.ReactNode): React.ReactNode {
+  const held = useRef<React.ReactNode>(null);
+  if (on) held.current = node;
+  return held.current;
 }
 
 type NfcModalPhase = 'scanning' | 'unregistered';
@@ -99,8 +115,9 @@ function parseBreakPlanParam(raw: string | undefined): BreakPlan | null {
 // The screen stays mounted for the whole session (App hides it while the user
 // is elsewhere); `visible` is false then, and its popups stay hidden.
 export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavProps; visible?: boolean }) {
-  const { isWide } = useResponsive();
-  const ringSize    = isWide ? 320 : 250;
+  const c = useUI();
+  const { height, sidePadding } = useResponsive();
+  const fontScale   = Math.min(1.3, useWindowDimensions().fontScale);
   const totalSecs   = parseInt(nav.params.plannedDuration ?? '45') * 60;
   const isPomo      = nav.params.pomodoro === 'true';
   const pomoWork    = parseInt(nav.params.pomodoroWork  ?? '25');
@@ -218,6 +235,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const rec = nav.sessions.find(s => s.id === resumeId);
     return rec ? normalizeBreakState(rec) : null;
   });
+  const { top: safeTop, bottom: safeBottom } = useSafeAreaInsets();
   const [nfcModal,     setNfcModal]     = useState(false);
   const [nfcPhase,     setNfcPhase]     = useState<NfcModalPhase>('scanning');
   const [stLabel,      setStLabel]      = useState('');  // "1 category · 2 apps" shielded by Screen Time
@@ -256,7 +274,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     resumeBreakInfo?.open ? Math.max(1, Math.round((resumeBreakInfo.openCapMs - Date.now()) / 1000)) : 0);
   const [breakSheet,         setBreakSheet]         = useState(false);
   const [breakBusy,          setBreakBusy]          = useState(false);  // waiting on the server
-  const [customPick,         setCustomPick]         = useState<number | null>(null);
+  const [presetPick,         setPresetPick]         = useState(ON_DEMAND_PRESETS[0]);
+  const [customPick,         setCustomPick]         = useState<number | null>(null);   // set = Custom is chosen
   const [allowanceExhausted, setAllowanceExhausted] = useState(false);
   const customBreakRef   = useRef<CustomBreak | null>(customBreak);
   const breakDeadlineRef = useRef(0);
@@ -300,35 +319,17 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const remainingRef = useRef(remaining);
   useEffect(() => { remainingRef.current = remaining; }, [remaining]);
 
-  // NFC pulse refs for the end-session modal
-  const nfcPulse1   = useRef(new Animated.Value(1)).current;
-  const nfcPulse2   = useRef(new Animated.Value(1)).current;
-  const nfcOpacity1 = useRef(new Animated.Value(0.45)).current;
-  const nfcOpacity2 = useRef(new Animated.Value(0.25)).current;
-
-  const startNfcPulse = () => {
-    const ring = (scale: Animated.Value, op: Animated.Value, delay: number) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.parallel([
-            Animated.timing(scale, { toValue: 1.9, duration: 1500, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-            Animated.timing(op,    { toValue: 0,   duration: 1500, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-          ]),
-          Animated.parallel([
-            Animated.timing(scale, { toValue: 1, duration: 0, useNativeDriver: true }),
-            Animated.timing(op,    { toValue: delay === 0 ? 0.45 : 0.25, duration: 0, useNativeDriver: true }),
-          ]),
-        ])
-      );
-    ring(nfcPulse1, nfcOpacity1, 0).start();
-    ring(nfcPulse2, nfcOpacity2, 750).start();
-  };
-
-  const stopNfcPulse = () => {
-    nfcPulse1.stopAnimation(); nfcPulse1.setValue(1); nfcOpacity1.setValue(0.45);
-    nfcPulse2.stopAnimation(); nfcPulse2.setValue(1); nfcOpacity2.setValue(0.25);
-  };
+  // ── The end of a session: the scene (docs/focus-modes.md "Stopping") ──
+  const dialRef      = useRef<SessionDialHandle>(null);
+  const finishingRef = useRef(false);
+  const [finishing, setFinishing] = useState(false);
+  // Scenes after which the session was still running (the server refused the
+  // end). Also the dial's key: a new dial has its anchor back in place.
+  const [refusals, setRefusals] = useState(0);
+  // Heights of the two bottoms (focus, break): they lie over each other, so the
+  // page has to be told how much room they take.
+  const [focusH, setFocusH] = useState(0);
+  const [breakH, setBreakH] = useState(0);
 
   useEffect(() => {
     // Resumed sessions already exist server-side — adopt the id, don't re-create.
@@ -497,6 +498,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const inBreak  = !!customBreakRef.current;
     const phase0   = inBreak ? 'break' : initialState.phase;
     const left     = inBreak ? breakRemaining : initialState.remaining;
+    const length0  = customBreakRef.current ? customBreakRef.current.duration * 60 : phase0 === 'focus' ? FOCUS_SECS : BREAK_SECS;
     const endDateMs = Date.now() + left * 1000;
     liveActivityName(sessionName).then(name => {
       if (cancelled) return;
@@ -509,6 +511,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         endDateMs,
         paused:        false,
         remainingSecs: left,
+        totalSecs:     length0,
         endsSession:   phaseEndsSession(phase0, initialState.round, inBreak),
       });
     }).catch(() => {});
@@ -520,13 +523,6 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creating]);
-
-  const tickAnim = useRef(new Animated.Value(1)).current;
-  const pulseTick = () =>
-    Animated.sequence([
-      Animated.timing(tickAnim, { toValue: 1.024, duration: 70,  useNativeDriver: true }),
-      Animated.timing(tickAnim, { toValue: 1,     duration: 180, useNativeDriver: true }),
-    ]).start();
 
   // Total focus seconds = banked runs + the in-flight run (if currently focusing).
   // A live run never counts past its phase deadline: if the timer expired while
@@ -716,6 +712,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         over -= BREAK_SECS;                      // break fully skipped (not focus, not banked)
       } else {
         if (r + 1 > maxRounds) {                 // break → done
+          setPhase(p);                           // the last break of the last round,
+          setRound(r);                           // so the session reads as over
           setRunning(false);
           setRemaining(0);
           return true;
@@ -754,10 +752,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const id = setInterval(() => {
       if (startDuePlannedBreak()) { clearInterval(id); return; }
       const left = Math.max(0, Math.round((deadlineRef.current - Date.now()) / 1000));
-      setRemaining(prev => {
-        if (left < prev) pulseTick();
-        return left;
-      });
+      setRemaining(left);
       if (left <= 0) clearInterval(id);
     }, 250);
     // Cleanup ends the active segment (pause / phase change / unmount): stop the
@@ -786,15 +781,15 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const nextPhaseAlert = (): { title: string; body: string } | null => {
     if (!isPomo) {
       return phase === 'focus'
-        ? { title: 'Session complete! 🎯', body: 'Great work — tap to see your results.' }
+        ? { title: 'Session complete', body: 'Great work — tap to see your results.' }
         : null;
     }
     if (phase === 'focus') {
-      return { title: 'Time for a break 🌿', body: `Round ${round} done. Step away for ${pomoBreak} min.` };
+      return { title: 'Time for a break', body: `Round ${round} done. Step away for ${pomoBreak} min.` };
     }
     return round < maxRounds
-      ? { title: 'Break over — back to focus 💪', body: `Starting round ${round + 1} of ${maxRounds}.` }
-      : { title: 'Session complete! 🎯', body: 'You finished all your rounds — tap to see your results.' };
+      ? { title: 'Break over, back to focus', body: `Starting round ${round + 1} of ${maxRounds}.` }
+      : { title: 'Session complete', body: 'You finished all your rounds — tap to see your results.' };
   };
 
   // The single alert to hold right now. Pomodoro / plan-less: the phase-deadline
@@ -807,7 +802,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       const leadSecs = cb.duration <= 2 ? 30 : 60;
       return {
         date:  new Date(breakDeadlineRef.current - leadSecs * 1000),
-        title: leadSecs === 60 ? 'Break ends in 1 minute ⏳' : 'Break ends in 30 seconds ⏳',
+        title: leadSecs === 60 ? 'Break ends in 1 minute' : 'Break ends in 30 seconds',
         body:  'Get ready to jump back into focus.',
       };
     }
@@ -817,7 +812,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         const mins = planRef.current!.planned[i].duration;
         return {
           date:  new Date(focusCapMsRef.current),
-          title: 'Break starting 🌿',
+          title: 'Break starting',
           body:  `Your ${mins}-min break starts now. Open Anchor to begin it.`,
         };
       }
@@ -864,6 +859,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         endDateMs:     running ? breakDeadlineRef.current : Date.now() + breakRemaining * 1000,
         paused:        !running,
         remainingSecs: breakRemaining,
+        totalSecs:     customBreak.duration * 60,
         endsSession:   false,
       }).catch(() => {});
       return;
@@ -874,10 +870,18 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       endDateMs:     focusRunning ? deadlineRef.current : Date.now() + remaining * 1000,
       paused:        !focusRunning,
       remainingSecs: remaining,
+      totalSecs:     phase === 'focus' ? FOCUS_SECS : BREAK_SECS,
       endsSession:   phaseEndsSession(phase, round, false),
     }).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, focusRunning, phase, round, customBreak]);
+
+  // Everything there is to focus on is done, so the session ends by itself.
+  // focusDone() can't be used here: in a Pomodoro it is also true for a moment
+  // at the end of every part. A Pomodoro's last break is skipped.
+  const allFocusDone = !creating && !customBreak && (isPomo
+    ? round >= maxRounds && (phase === 'break' || remaining === 0)
+    : remaining === 0);
 
   // Report the timer to App for the floating "session in progress" pill, at the
   // same transitions as the Live Activity (the deadlines above are fresh by now).
@@ -885,7 +889,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const frozen = (label: 'Paused' | 'Starting…' | 'Complete', secs: number) =>
       nav.reportSession({ name: sessionName, label, endsAtMs: null, frozenSecs: secs });
     if (creating)            frozen('Starting…', remaining);
-    else if (remaining <= 0 && !customBreak) frozen('Complete', 0);
+    else if (allFocusDone)   frozen('Complete', 0);
     else if (!running)       frozen('Paused', customBreak ? breakRemaining : remaining);
     else if (customBreak)    nav.reportSession({ name: sessionName, label: 'Break', endsAtMs: breakDeadlineRef.current, frozenSecs: 0 });
     else nav.reportSession({
@@ -895,7 +899,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       frozenSecs: 0,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, focusRunning, phase, round, customBreak, creating, remaining <= 0]);
+  }, [running, focusRunning, phase, round, customBreak, creating, allFocusDone]);
 
   // Snap the timer to real elapsed time the instant we return to foreground
   // (don't wait for the next tick). For Pomodoro, reconcile any phases that
@@ -924,6 +928,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     if (remaining !== 0) return;
     if (!isPomo) { setRunning(false); return; }
     const t = setTimeout(() => {
+      if (finishingRef.current) return;   // the last round is over: no break in the middle of the scene
       if (phaseRef.current === 'focus') {
         setPhase('break');
         setRemaining(BREAK_SECS);
@@ -982,11 +987,14 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // `left` is set when a Strict session ends because the user left the app:
   // it carries when the 10 s ran out and the focus time at the moment they left.
   // `outOfAttempts` is set when a Hard session ends at the attempt limit.
+  // `defer`: don't open the summary, but return the function that does (for the
+  // wave). Nothing is returned when the session goes on (the end was refused).
   const doEnd = async (
     nfcTagUid: string | null,
     left?: { endedAt: Date; focusSecs: number },
     outOfAttempts = false,
-  ) => {
+    defer = false,
+  ): Promise<(() => void) | undefined> => {
     // Once only: the Strict timer, a foreground check and the Stop button can race.
     if (endStartedRef.current) return;
     endStartedRef.current = true;
@@ -1134,6 +1142,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       ? await recordTemptations(sessionIdRef.current, nav.token, breakTimesRef.current)
       : null;
     if (resisted) milestonesEarned = mergeEarned(milestonesEarned, resisted.earned);
+    const triedApps = strike && outOfAttempts && sessionIdRef.current
+      ? await strikeApps(sessionIdRef.current, unlockedBreaks()) : [];
     // Otherwise the session's lock and count are over.
     // Queued behind any lock call still running, so it can't be set again.
     if (shields && !strike) {
@@ -1149,33 +1159,39 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         title:     sessionName,
         startDate: new Date(endedAt.getTime() - actualMinutes * 60_000),
         endDate:   endedAt,
-        notes:     `Focus score: ${finalScore}/100`,
+        notes:     sessionCopyNote(finalScore),
       }).catch(() => {});
     }
 
     completed ? hSuccess() : hMedium();
-    nav.endLiveSession();   // the session is over: App unmounts this screen as we leave
-    nav.navigate('SessionComplete', {
-      ...nav.params,
-      actualMinutes: String(actualMinutes),
-      focusScore:    String(finalScore),
-      // Only a shielded session (Medium, Hard, or no mode) has blocked apps to report.
-      blockedLabel:    shields ? blockedLabel : '',
-      blockedAttempts: String(blockedAttemptsVal),
-      ...streakParams(streakInfo),
-      ...milestonesParam(milestonesEarned),
-      ...recall,
-      ...temptationsParam(resisted?.summary ?? null),
-      finishedWhileClosed: '',
-      // Always set (0 when none) so a previous session's values can't carry over
-      // through the merged nav params. Pomodoro breaks aren't Custom Breaks.
-      breaksTaken:   String(isPomo ? 0 : breaksTaken),
-      breakMinutes:  String(isPomo ? 0 : breakMinutes),
-      // Always set, so a previous session's strike can't carry over.
-      strike:        strike ? '1' : '',
-      strikeReason:  strike?.reason ?? '',
-    });
+    const open = () => {
+      nav.endLiveSession();   // the session is over: App unmounts this screen as we leave
+      // Under the wave the screens change without a slide.
+      (defer ? nav.replace : nav.navigate)('SessionComplete', {
+        ...nav.params,
+        actualMinutes: String(actualMinutes),
+        focusScore:    String(finalScore),
+        // Only a shielded session (Medium, Hard, or no mode) has blocked apps to report.
+        blockedLabel:    shields ? blockedLabel : '',
+        blockedAttempts: String(blockedAttemptsVal),
+        ...streakParams(streakInfo),
+        ...milestonesParam(milestonesEarned),
+        ...recall,
+        ...temptationsParam(resisted?.summary ?? null),
+        ...strikeAppsParam(triedApps),
+        finishedWhileClosed: '',
+        // Always set (0 when none) so a previous session's values can't carry over
+        // through the merged nav params. Pomodoro breaks aren't Custom Breaks.
+        breaksTaken:   String(isPomo ? 0 : breaksTaken),
+        breakMinutes:  String(isPomo ? 0 : breakMinutes),
+        // Always set, so a previous session's strike can't carry over.
+        strike:        strike ? '1' : '',
+        strikeReason:  strike?.reason ?? '',
+      });
+    };
+    if (!defer) open();
     if (isStrict) endBackgroundTask();
+    return defer ? open : undefined;
   };
   // The Strict guard's listeners outlive renders; they call the latest doEnd.
   const doEndRef = useRef(doEnd);
@@ -1433,11 +1449,9 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const openNfcEndModal = async () => {
     setNfcModal(true);
     setNfcPhase('scanning');
-    startNfcPulse();
     try {
       await initNFC();
       const uid = await readTag();
-      stopNfcPulse();
 
       const match = nav.userTags.find(t => t.tagId.uid === uid);
       if (!match) {
@@ -1446,31 +1460,22 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       }
 
       setNfcModal(false);
-      doEnd(uid);
+      await doEnd(uid);
+      // Refused, and the time ran out meanwhile: end it the usual way.
+      if (readyToEndRef.current) finishRef.current();
     } catch {
       // User cancelled the iOS sheet — dismiss modal silently
-      stopNfcPulse();
       setNfcModal(false);
     }
   };
 
   const dismissNfcModal = () => {
     cancelScan();
-    stopNfcPulse();
     setNfcModal(false);
   };
 
-  const phaseDuration = phase === 'focus' ? FOCUS_SECS : BREAK_SECS;
-  const progress      = customBreak
-    ? breakRemaining / Math.max(1, customBreak.duration * 60)
-    : phaseDuration > 0 ? remaining / phaseDuration : 0;
-
-  // Top-right lock indicator: green while focus apps are shielded, otherwise
-  // reflects the paused / break state. (A Custom Break counts as a break.)
-  const locked    = focusRunning && phase === 'focus';
-  // Easy / Strict shield nothing, so focus reads "Focusing" rather than "Locked".
-  const lockLabel = creating ? 'Starting…' : locked ? (shields ? 'Locked' : 'Focusing') : !running ? 'Paused' : 'Break';
-  const lockColor = locked ? colors.success : !running ? colors.mutedLight : colors.amber;
+  // The apps are open in a break: a Pomodoro's, or a Custom one whose plan says so.
+  const appsOpen = breakUnlocks || phase === 'break';
 
   // On-demand allowance. Values come from the server's last reply; before the
   // first reply the full allowance from the plan applies. null = no limit.
@@ -1484,15 +1489,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const showTakeBreak = !!allowance && !allowanceUsedUp && !customBreak
     && focusRunning && phase === 'focus' && remaining > 0 && !creating;
   const customValue = customPick ?? Math.min(5, odMinutesLeft);
+  const pickedMinutes = customPick !== null ? customValue : presetPick;
 
-  // Meta line under the session name, e.g. "Study · 45 min · Pomodoro 2/3".
-  const categoryName = nav.user.categories?.find(c => c.id === nav.params.categoryId)?.name || 'Focus';
+  // The line under the session name: "ielts, 45 min, Countdown".
+  const categoryName = nav.user.categories?.find(x => x.id === nav.params.categoryId)?.name || 'Focus';
   const plannedMin   = parseInt(nav.params.plannedDuration ?? '45');
-  const metaLine     = [
-    categoryName,
-    `${plannedMin} min`,
-    isPomo ? `Pomodoro ${round}/${maxRounds}` : 'Countdown',
-  ].join('  ·  ');
+  const metaLine     = `${categoryName}, ${plannedMin} min, ${isPomo ? `round ${round} of ${maxRounds}` : 'Countdown'}`;
 
   // "1 category · 2 apps"; the old count when the summary isn't available.
   const blockedLabel = stLabel || (blockedApps.length > 0 ? `${blockedApps.length} apps` : '');
@@ -1500,393 +1502,366 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   const hasNfc       = nav.userTags.length > 0 && !isPadDevice;
   const tagToStop    = tagNeededToStop(focusMode, hasNfc);
 
+  // ─── The end of a session ─────────────────────────────────────────────────
+  // With all focus done the session finishes by itself: the anchor drops, the
+  // wave crosses the screen and the summary is under it. Only while the user is
+  // looking at it: minimised, the pill says "Complete" until they come back.
+  // A session with no mode that needs the tag still waits for Stop.
+  const autoEnd = allFocusDone && (!tagToStop || isHard);
+  // About to play the scene, or playing it. After a refused end it's over.
+  const ending  = finishing || (autoEnd && refusals === 0);
+  const atEnd   = finishing || autoEnd || (allFocusDone && remaining === 0);
+
+  const finishWithScene = async () => {
+    if (finishingRef.current || endStartedRef.current) return;
+    finishingRef.current = true;
+    try {
+      // Three taps on a blocked app: a strike, and a strike has no scene.
+      if (isHard && sessionIdRef.current) {
+        const a = await readAttempts(sessionIdRef.current, true, unlockedBreaks());
+        if (endStartedRef.current) return;
+        if (a.limitReached) { await doEndRef.current(null, undefined, true); return; }
+      }
+      setFinishing(true);
+      setBreakSheet(false);              // sheets and dialogs would cover the wave
+      if (nfcModal) dismissNfcModal();
+      cancelSessionAlert();              // "Session complete" would show over the scene
+      const summary = doEndRef.current(null, undefined, false, true);   // sends /end now
+      await dialRef.current?.playEnd();
+      // The wave stays over the screen until the answer is there.
+      await nav.waveTo(async () => {
+        const open = await summary.catch(e => { console.warn('[session] could not end', e); return undefined; });
+        if (open) open();
+        else setRefusals(n => n + 1);
+      });
+    } finally {
+      finishingRef.current = false;
+      setFinishing(false);
+    }
+  };
+  // The listener below outlives renders; it reads the latest values.
+  const finishRef = useRef(finishWithScene);
+  finishRef.current = finishWithScene;
+  const readyToEndRef = useRef(false);
+  readyToEndRef.current = autoEnd && visible;
+  useEffect(() => {
+    if (autoEnd && visible && AppState.currentState === 'active') finishRef.current();
+  }, [autoEnd, visible]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active' && readyToEndRef.current) finishRef.current();
+    });
+    return () => sub.remove();
+  }, []);
+
+  // ─── What is on the screen ────────────────────────────────────────────────
+  const inBreak = onBreak && !atEnd;
+  const mode    = inBreak ? 'break' : 'focus';
+  const paused  = !running && !creating && !atEnd;
+  const clock   = atEnd ? 0 : customBreak ? breakRemaining : remaining;
+  const side    = GUTTER + sidePadding;
+  const small   = height < SMALL_H;
+  const canMinimise = !isStrict || onBreak;   // Strict keeps the user here, except during a break
+
+  // The buttons stay as they were while the scene plays.
+  const takeBreakShown = useRef(showTakeBreak);
+  if (!ending) takeBreakShown.current = showTakeBreak;
+
+  const openBreakSheet = () => {
+    hLight();
+    const presetFits = ON_DEMAND_PRESETS[0] <= odMinutesLeft;
+    setPresetPick(ON_DEMAND_PRESETS[0]);
+    setCustomPick(presetFits ? null : odMinutesLeft);
+    setBreakSheet(true);
+  };
+  const closeBreakSheet = () => {
+    if (breakBusy) return;
+    setBreakSheet(false);
+    setCustomPick(null);
+  };
+
+  const status = (icon: IconName, word: string) => (
+    <View style={styles.status}>
+      <Icon name={icon} size={17} />
+      <Txt t="body15" numberOfLines={1}>{word}</Txt>
+    </View>
+  );
+  const pauseAndStop = (
+    <View style={styles.pair}>
+      <Button
+        kind="secondary"
+        icon={paused ? 'play' : 'pause'}
+        label={paused ? 'Resume' : 'Pause'}
+        onPress={() => { if (ending) return; hLight(); setRunning(r => !r); }}
+        disabled={creating || (remaining === 0 && !ending)}
+        style={styles.half}
+      />
+      <Button
+        kind="coral"
+        icon="stop"
+        label="Stop"
+        onPress={() => { if (ending) return; hMedium(); onStop(); }}
+        disabled={creating}
+        style={styles.half}
+      />
+    </View>
+  );
+
+  // Each part that changes over when a break starts or ends: its focus side and
+  // its break side. The side that fades out keeps what it showed last.
+  const focusStatus = useHeld(!inBreak,
+    creating ? status('clock', 'Starting…')
+      : paused ? status('pause', 'Paused')
+      : shields ? status('lock', 'Locked')
+      : status('clock', 'Focusing'));   // Easy and Strict block nothing
+  const breakStatus = useHeld(inBreak, paused ? status('pause', 'Paused') : status('cup', 'Break'));
+
+  const focusLine = useHeld(!inBreak, <Txt t="body14" tone="muted" center numberOfLines={1} style={styles.line}>{metaLine}</Txt>);
+  const breakLine = useHeld(inBreak, (
+    <Txt t="body14" tone="muted" center numberOfLines={1} style={styles.line}>
+      {customBreak || round < maxRounds
+        ? `Focus resumes with ${fmt(customBreak ? customBreak.savedFocusSecs : FOCUS_SECS)} left`
+        : metaLine}
+    </Txt>
+  ));
+
+  const focusBottom = useHeld(!inBreak, (
+    <View style={styles.bottom} onLayout={e => setFocusH(e.nativeEvent.layout.height)}>
+      {/* Blocked apps: Medium, Hard, or a session with no mode. */}
+      {shields && (
+        <Card style={styles.blocked}>
+          <View style={styles.blockedRow}>
+            <Icon name="shield" size={22} />
+            <View style={styles.grow}>
+              <Txt t="body15" style={styles.lh21}>{blockedLabel ? `${blockedLabel} blocked` : 'Screen Time shield'}</Txt>
+              <Txt t="small13" tone="muted">
+                {isHard ? 'Only your NFC tag ends it early'
+                  : tagToStop ? 'NFC tag required to stop' : 'Shielded during focus'}
+              </Txt>
+            </View>
+          </View>
+          {blockedAttemptsSupported() && (
+            <View style={[styles.blockedRow, { borderTopWidth: 1, borderTopColor: c.hair }]}>
+              <Txt t="body15" style={[styles.grow, styles.lh21]}>Blocked attempts</Txt>
+              <Txt t="number18">{isHard ? `${blockedAttempts} of ${HARD_MAX_ATTEMPTS}` : blockedAttempts}</Txt>
+            </View>
+          )}
+        </Card>
+      )}
+      {takeBreakShown.current && (
+        <Button
+          kind="secondary" icon="cup" label="Take a break"
+          onPress={() => { if (!ending) openBreakSheet(); }}
+        />
+      )}
+      {allowance && allowanceUsedUp && (remaining > 0 || ending) && (
+        <Txt t="small13" tone="muted" center>You’ve used all your breaks for this session. Keep it up!</Txt>
+      )}
+      {pauseAndStop}
+    </View>
+  ));
+  const breakBottom = useHeld(inBreak, (
+    <View style={styles.bottom} onLayout={e => setBreakH(e.nativeEvent.layout.height)}>
+      {shields && (
+        <Note icon="shield">
+          {appsOpen ? 'Blocked apps are open during this break.' : 'Apps stay blocked during breaks'}
+        </Note>
+      )}
+      {customBreak && <Button icon="skip" label="End break" onPress={finishBreak} />}
+      {pauseAndStop}
+    </View>
+  ));
+
+  // Hidden while the user is elsewhere in the app: nothing is drawn, so nothing moves.
+  if (!visible) return null;
 
   return (
     <View style={styles.screen}>
-
-      <View style={styles.topBar}>
-        <View style={styles.topLeft}>
-          {/* Minimise: browse the app while the session keeps running. Strict
-              keeps the user here, except during a break. */}
-          {(!isStrict || onBreak) && (
-            <TouchableOpacity
-              onPress={() => { hLight(); if (nav.canGoBack) nav.goBack(); else nav.reset('Dashboard'); }}
-              hitSlop={10}
+      {/* One page on every phone; on a very small one, or with large text, it scrolls. */}
+      <ScrollView
+        contentContainerStyle={[styles.page, { paddingBottom: Math.max(20, safeBottom) }]}
+        showsVerticalScrollIndicator={false}
+        alwaysBounceVertical={false}
+      >
+        <View style={[styles.header, { marginTop: safeTop + 1, paddingRight: side, paddingLeft: canMinimise ? side - 12 : side }]}>
+          {/* Minimise: browse the app while the session keeps running. */}
+          {canMinimise && (
+            <Pressable
+              style={({ pressed }) => [styles.minimise, pressed && styles.pressed]}
+              onPress={() => { if (ending) return; hLight(); if (nav.canGoBack) nav.goBack(); else nav.reset('Dashboard'); }}
+              accessibilityRole="button"
               accessibilityLabel="Minimise session"
             >
-              <Ionicons name="chevron-down" size={22} color="rgba(255,255,255,0.75)" />
-            </TouchableOpacity>
+              <Icon name="down" size={20} />
+            </Pressable>
           )}
-          <Text style={styles.modeLabel}>
-            {focusMode ? `${modeLabel(focusMode).toUpperCase()} MODE` : 'FOCUS MODE'}
-          </Text>
-        </View>
-        <View style={styles.lockWrap}>
-          <View style={[styles.lockDot, { backgroundColor: lockColor }]} />
-          <Text style={[styles.lockLabel, { color: lockColor }]}>{lockLabel}</Text>
-        </View>
-      </View>
-
-      <View style={styles.center}>
-        <CircularProgress
-          progress={progress}
-          size={ringSize}
-          strokeWidth={4}
-          color={RING_ARC}
-          trackColor={RING_TRACK}
-          style={styles.ring}
-        >
-          <Animated.Text style={[styles.timerText, { transform: [{ scale: tickAnim }] }]}>
-            {fmt(customBreak ? breakRemaining : remaining)}
-          </Animated.Text>
-          <Text style={styles.timerSub}>
-            {customBreak ? 'BREAK' : remaining === 0 ? 'COMPLETE' : phase === 'break' ? 'BREAK' : 'REMAINING'}
-          </Text>
-        </CircularProgress>
-
-        <Text style={styles.sessionName} numberOfLines={2} ellipsizeMode="tail">{sessionName}</Text>
-        <Text style={styles.metaLine}>{metaLine}</Text>
-        {customBreak && (
-          <Text style={styles.metaLine}>Focus resumes with {fmt(customBreak.savedFocusSecs)} left</Text>
-        )}
-
-        {isPomo && maxRounds > 1 && (
-          <View style={styles.dotsRow}>
-            {Array.from({ length: maxRounds }).map((_, i) => (
-              <View key={i} style={[styles.dot, i < round ? styles.dotFilled : styles.dotEmpty]} />
-            ))}
-          </View>
-        )}
-      </View>
-
-      <View style={styles.bottom}>
-        <View style={styles.controlRow}>
-          <TouchableOpacity
-            style={styles.pausePill}
-            onPress={() => { hLight(); setRunning(r => !r); }}
-            activeOpacity={0.8}
-            disabled={remaining === 0 || creating}
-          >
-            <Ionicons name={running ? 'pause' : 'play'} size={13} color={colors.white} />
-            <Text style={styles.pausePillText}>{running ? 'Pause' : 'Resume'}</Text>
-          </TouchableOpacity>
-
-          {customBreak && (
-            <TouchableOpacity
-              style={styles.pausePill}
-              onPress={finishBreak}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="play-skip-forward" size={13} color={colors.white} />
-              <Text style={styles.pausePillText}>End break</Text>
-            </TouchableOpacity>
-          )}
-
-          {showTakeBreak && (
-            <TouchableOpacity
-              style={styles.pausePill}
-              onPress={() => { hLight(); setCustomPick(null); setBreakSheet(true); }}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="cafe-outline" size={13} color={colors.white} />
-              <Text style={styles.pausePillText}>Take a break</Text>
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            style={styles.stopPill}
-            onPress={() => { hMedium(); onStop(); }}
-            activeOpacity={0.8}
-            disabled={creating}
-          >
-            <Ionicons name="stop" size={13} color={colors.danger} />
-            <Text style={styles.stopPillText}>Stop</Text>
-          </TouchableOpacity>
+          <Txt t="body15" numberOfLines={1}>{focusMode ? `${modeLabel(focusMode)} mode` : 'Focus mode'}</Txt>
+          <PhaseSwap mode={mode} focus={focusStatus} rest={breakStatus} style={styles.statusBox} />
         </View>
 
-        {allowance && allowanceUsedUp && !customBreak && remaining > 0 && (
-          <Text style={styles.breakNote}>You've used all your breaks for this session. Keep it up!</Text>
-        )}
-
-        {/* Blocked apps: Medium, Hard, or a session with no mode. */}
-        {shields && (
-          <View style={styles.blockedCard}>
-            <Ionicons name="lock-closed-outline" size={18} color={colors.mutedLight} style={styles.blockedIcon} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.blockedTitle}>
-                {blockedLabel ? `${blockedLabel} blocked` : 'Screen Time shield'}
-              </Text>
-              <Text style={styles.blockedSub}>
-                {isHard ? 'Until the end. Only your NFC tag ends it early'
-                  : tagToStop ? 'NFC tag required to stop' : 'Shielded during focus'}
-              </Text>
-            </View>
+        <View style={[styles.dialBox, small && { height: DIAL_H * DIAL_SMALL }]}>
+          <View style={small && styles.dialSmall}>
+            <SessionDial
+              key={refusals}
+              ref={dialRef}
+              mode={mode}
+              done={atEnd ? 1 : phase === 'break' ? 0 : 1 - remaining / FOCUS_SECS}
+              clock={fmt(clock)}
+              label={paused ? 'paused' : 'remaining'}
+              accessibilityLabel={`${spoken(clock)} ${inBreak ? 'of the break ' : ''}remaining${paused ? ', paused' : ''}`}
+            />
           </View>
-        )}
+        </View>
 
-        {shields && blockedAttemptsSupported() && (
-          <View style={styles.riskRow}>
-            <Text style={styles.riskLabel}>BLOCKED ATTEMPTS</Text>
-            <Text style={styles.riskValue}>
-              {isHard ? `${blockedAttempts} of ${HARD_MAX_ATTEMPTS}` : blockedAttempts}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      {/* Take-a-break sheet (on-demand Custom Break) */}
-      <Modal
-        visible={breakSheet && visible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => { if (!breakBusy) setBreakSheet(false); }}
-      >
-        <View style={styles.sheetOverlay}>
-          <View style={styles.sheetCard}>
-            <Text style={styles.modalTitle}>Take a break</Text>
-            <Text style={styles.modalSub}>
-              {allowanceLeft?.minutes == null
-                ? 'How long do you need?'
-                : `${allowanceLeft.minutes} break minute${allowanceLeft.minutes === 1 ? '' : 's'} left`}
-              {allowanceLeft?.breaks != null
-                ? ` · ${allowanceLeft.breaks} break${allowanceLeft.breaks === 1 ? '' : 's'} left`
-                : ''}
-            </Text>
-
-            <View style={styles.sheetOptions}>
-              {ON_DEMAND_PRESETS.map(m => {
-                const off = m > odMinutesLeft || breakBusy;
+        <View style={[styles.words, { paddingHorizontal: side }]}>
+          <Txt t="sheet22" center numberOfLines={1} accessibilityRole="header">{sessionName}</Txt>
+          <PhaseSwap mode={mode} focus={focusLine} rest={breakLine} style={{ height: 20 * fontScale }} />
+          {isPomo && maxRounds > 1 && (
+            <View style={styles.rounds} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              {Array.from({ length: maxRounds }).map((_, i) => {
+                // The rounds behind us are full; so is this one in its break and at the end.
+                const full = i < round - 1 || (i === round - 1 && (phase === 'break' || atEnd));
+                const half = !full && i === round - 1;
                 return (
-                  <TouchableOpacity
-                    key={m}
-                    style={[styles.sheetChip, off && styles.sheetChipDisabled]}
-                    onPress={() => { hLight(); takeOnDemandBreak(m); }}
-                    disabled={off}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.sheetChipText}>{m} min</Text>
-                  </TouchableOpacity>
+                  <View key={i} style={[styles.round, { borderColor: c.line }, !full && !half && styles.roundLater]}>
+                    {(full || half) && <View style={[styles.roundWater, { height: full ? '100%' : '50%', backgroundColor: c.water }]} />}
+                  </View>
                 );
               })}
-              <TouchableOpacity
-                style={[
-                  styles.sheetChip,
-                  customPick !== null && styles.sheetChipActive,
-                  breakBusy && styles.sheetChipDisabled,
-                ]}
-                onPress={() => { hLight(); setCustomPick(customPick === null ? customValue : null); }}
-                disabled={breakBusy}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.sheetChipText, customPick !== null && styles.sheetChipTextActive]}>Custom</Text>
-              </TouchableOpacity>
             </View>
-
-            {customPick !== null && (
-              <View style={styles.sheetStepper}>
-                <TouchableOpacity
-                  style={[styles.sheetStepBtn, (customValue <= 1 || breakBusy) && styles.sheetChipDisabled]}
-                  onPress={() => { hLight(); setCustomPick(Math.max(1, customValue - 1)); }}
-                  disabled={customValue <= 1 || breakBusy}
-                  hitSlop={6}
-                  accessibilityLabel="Shorter break"
-                >
-                  <Ionicons name="remove" size={18} color={colors.ink} />
-                </TouchableOpacity>
-                <Text style={styles.sheetStepValue}>{customValue} min</Text>
-                <TouchableOpacity
-                  style={[styles.sheetStepBtn, (customValue >= odMinutesLeft || breakBusy) && styles.sheetChipDisabled]}
-                  onPress={() => { hLight(); setCustomPick(Math.min(odMinutesLeft, customValue + 1)); }}
-                  disabled={customValue >= odMinutesLeft || breakBusy}
-                  hitSlop={6}
-                  accessibilityLabel="Longer break"
-                >
-                  <Ionicons name="add" size={18} color={colors.ink} />
-                </TouchableOpacity>
-              </View>
-            )}
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.modalCancelBtn}
-                onPress={() => { setBreakSheet(false); setCustomPick(null); }}
-                disabled={breakBusy}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              {customPick !== null && (
-                <TouchableOpacity
-                  style={[styles.modalSkipBtn, (breakBusy || customValue < 1) && { opacity: 0.6 }]}
-                  onPress={() => takeOnDemandBreak(customValue)}
-                  disabled={breakBusy || customValue < 1}
-                >
-                  <Text style={styles.modalSkipText}>{breakBusy ? 'Starting…' : `Start ${customValue} min`}</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-            {breakBusy && customPick === null && (
-              <Text style={styles.sheetBusy}>Starting your break…</Text>
-            )}
-          </View>
+          )}
         </View>
-      </Modal>
 
-      {/* NFC end-session modal */}
-      <Modal visible={nfcModal && visible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            {nfcPhase === 'scanning' && (
+        <View style={styles.space} />
+
+        <View pointerEvents={ending ? 'none' : 'auto'} style={{ paddingHorizontal: side }}>
+          <PhaseSwap mode={mode} focus={focusBottom} rest={breakBottom} style={{ height: Math.max(focusH, breakH) }} />
+        </View>
+      </ScrollView>
+
+      {/* Take a break (on-demand Custom Break): choose first, then start. */}
+      <BottomSheet visible={breakSheet} onClose={closeBreakSheet} title="Take a break">
+        <Txt t="body14" tone="muted" style={styles.left}>
+          {[
+            allowanceLeft?.minutes == null
+              ? 'How long do you need?'
+              : `${allowanceLeft.minutes} break minute${allowanceLeft.minutes === 1 ? '' : 's'} left`,
+            ...(allowanceLeft?.breaks != null
+              ? [`${allowanceLeft.breaks} break${allowanceLeft.breaks === 1 ? '' : 's'} left`]
+              : []),
+          ].join(allowanceLeft?.minutes == null ? ' ' : ', ')}
+        </Txt>
+        <View style={styles.picks}>
+          {/* Only the lengths that still fit in the allowance. */}
+          {ON_DEMAND_PRESETS.filter(m => m <= odMinutesLeft).map(m => (
+            <Pick
+              key={m}
+              label={`${m} min`}
+              on={customPick === null && presetPick === m}
+              onPress={() => { hLight(); setPresetPick(m); setCustomPick(null); }}
+              disabled={breakBusy}
+              style={styles.pick}
+            />
+          ))}
+          <Pick
+            label="Custom"
+            on={customPick !== null}
+            onPress={() => { hLight(); setCustomPick(customValue); }}
+            disabled={breakBusy}
+            style={styles.pick}
+          />
+        </View>
+        {customPick !== null && (
+          <Card>
+            <StepperRow
+              first
+              label="Break length"
+              value={`${customValue} min`}
+              canLess={customValue > 1 && !breakBusy}
+              canMore={customValue < odMinutesLeft && !breakBusy}
+              onLess={() => { hLight(); setCustomPick(Math.max(1, customValue - 1)); }}
+              onMore={() => { hLight(); setCustomPick(Math.min(odMinutesLeft, customValue + 1)); }}
+            />
+          </Card>
+        )}
+        <Button
+          label={`Start ${pickedMinutes} min break`}
+          onPress={() => takeOnDemandBreak(pickedMinutes)}
+          busy={breakBusy}
+          disabled={pickedMinutes < 1 || pickedMinutes > odMinutesLeft}
+        />
+        {breakBusy && <Txt t="small13" tone="muted" center>Starting your break…</Txt>}
+      </BottomSheet>
+
+      {/* The tag scan that ends a session. At the top, not in the middle as on
+          the board: iOS covers the lower half with its own NFC sheet. */}
+      <AppModal visible={nfcModal} transparent animationType="fade">
+        <View style={[styles.scrim, { backgroundColor: c.scrim, paddingTop: safeTop + 12 }]}>
+          <DialogSurface>
+            {nfcPhase === 'scanning' ? (
               <>
-                <View style={styles.nfcRingContainer}>
-                  <Animated.View style={[styles.nfcRing, { transform: [{ scale: nfcPulse1 }], opacity: nfcOpacity1 }]} />
-                  <Animated.View style={[styles.nfcRing, { transform: [{ scale: nfcPulse2 }], opacity: nfcOpacity2 }]} />
-                  <View style={styles.nfcCenter}>
-                    <Ionicons name="radio-outline" size={28} color="#fff" />
-                  </View>
+                <View style={styles.pulse}><ScanPulse compact /></View>
+                <View>
+                  <Txt t="head21" center accessibilityRole="header">Hold tag to end session</Txt>
+                  <Txt t="body14" tone="muted" center style={styles.dialogText}>Scan your NFC tag to end this session.</Txt>
                 </View>
-                <Text style={styles.modalTitle}>Hold tag to end session</Text>
-                <Text style={styles.modalSub}>Scan your registered NFC tag to end this session.</Text>
-                <View style={styles.modalActions}>
-                  <TouchableOpacity style={styles.modalCancelBtn} onPress={dismissNfcModal}>
-                    <Text style={styles.modalCancelText}>Cancel</Text>
-                  </TouchableOpacity>
+                <Button kind="secondary" label="Cancel" onPress={dismissNfcModal} />
+              </>
+            ) : (
+              <>
+                <View style={styles.octopus}><OctoThinking size={112} /></View>
+                <View>
+                  <Txt t="head21" center accessibilityRole="header">Unknown tag</Txt>
+                  <Txt t="body14" tone="muted" center style={styles.dialogText}>This tag isn’t registered to your account.</Txt>
+                </View>
+                <View style={styles.pair}>
+                  <Button kind="secondary" label="Cancel" onPress={dismissNfcModal} style={styles.half} />
+                  <Button label="Try again" onPress={() => { setNfcPhase('scanning'); openNfcEndModal(); }} style={styles.half} />
                 </View>
               </>
             )}
-
-            {nfcPhase === 'unregistered' && (
-              <>
-                <View style={styles.modalWarnIcon}>
-                  <Ionicons name="alert-circle" size={48} color="#313852" />
-                </View>
-                <Text style={styles.modalTitle}>Unknown Tag</Text>
-                <Text style={styles.modalSub}>
-                  This tag isn't registered to your account.
-                </Text>
-                <View style={styles.modalActions}>
-                  <TouchableOpacity style={styles.modalCancelBtn} onPress={dismissNfcModal}>
-                    <Text style={styles.modalCancelText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.modalSkipBtn} onPress={() => { setNfcPhase('scanning'); openNfcEndModal(); }}>
-                    <Text style={styles.modalSkipText}>Try Again</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            )}
-          </View>
+          </DialogSurface>
         </View>
-      </Modal>
-
+      </AppModal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1, backgroundColor: SLATE,
-    paddingTop: Platform.OS === 'ios' ? 60 : 44,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 28,
-    paddingHorizontal: spacing.xl,
-  },
+  screen:  { flex: 1 },
+  page:    { flexGrow: 1 },
+  pressed: { opacity: 0.7 },
+  grow:    { flex: 1, minWidth: 0 },
+  lh21:    { lineHeight: 21 },
 
-  topBar:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  topLeft:    { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  modeLabel:  { fontSize: fontSize.xs, fontWeight: '600', color: 'rgba(255,255,255,0.55)', letterSpacing: 1.5 },
-  lockWrap:   { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  lockDot:    { width: 7, height: 7, borderRadius: 4 },
-  lockLabel:  { fontSize: fontSize.sm, fontWeight: '500' },
+  header:    { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  minimise:  { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  statusBox: { flex: 1, height: 44 },
+  status:    { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
 
-  center:     { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  ring:       { marginBottom: spacing.xxxl },
-  timerText:  { fontSize: 52, fontWeight: '700', color: colors.white, letterSpacing: 1 },
-  timerSub:   { fontSize: fontSize.xs, color: 'rgba(255,255,255,0.5)', letterSpacing: 2, marginTop: 6 },
+  dialBox:   { width: DIAL_W, height: DIAL_H, marginTop: 2, alignSelf: 'center' },
+  dialSmall: { transform: [{ scale: DIAL_SMALL }], transformOrigin: 'top' },
 
-  sessionName:{ fontSize: fontSize.xxl, fontWeight: '700', color: colors.white, marginTop: spacing.xs, textAlign: 'center', paddingHorizontal: spacing.md },
-  metaLine:   { fontSize: fontSize.sm, color: 'rgba(255,255,255,0.55)', marginTop: spacing.sm },
+  words:      { paddingTop: 12 },
+  line:       { lineHeight: 20 },
+  rounds:     { flexDirection: 'row', justifyContent: 'center', gap: 5, marginTop: 8 },
+  round:      { width: 13, height: 13, borderWidth: 1, borderRadius: 6.5, overflow: 'hidden', justifyContent: 'flex-end' },
+  roundLater: { borderStyle: 'dashed' },
+  roundWater: { width: '100%' },
 
-  dotsRow:    { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.lg },
-  dot:        { width: 9, height: 9, borderRadius: 5 },
-  dotFilled:  { backgroundColor: colors.white },
-  dotEmpty:   { borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.35)' },
+  space:      { flex: 1, minHeight: 12 },
+  bottom:     { gap: 10 },
+  blocked:    { marginBottom: 12 },
+  blockedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
+  pair:       { flexDirection: 'row', gap: 12 },
+  half:       { flex: 1 },
 
-  bottom:     { alignSelf: 'center', width: '100%', maxWidth: 460 },
-  controlRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.md, marginBottom: spacing.xl },
-  breakNote:  { fontSize: fontSize.sm, color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginTop: -spacing.md, marginBottom: spacing.lg },
-  pausePill:  {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 9, paddingHorizontal: spacing.xl,
-    borderRadius: radii.full, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)',
-  },
-  pausePillText: { color: colors.white, fontSize: fontSize.sm, fontWeight: '600' },
-  stopPill:  {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 9, paddingHorizontal: spacing.xl,
-    borderRadius: radii.full, borderWidth: 1, borderColor: '#ff0000',
-  },
-  stopPillText: { color: "#ff0000", fontSize: fontSize.sm, fontWeight: '600' },
+  left:  { lineHeight: 20, marginTop: -10 },
+  picks: { flexDirection: 'row', gap: 8 },
+  pick:  { flex: 1, paddingHorizontal: 4 },
 
-  blockedCard: {
-    flexDirection: 'row', alignItems: 'center',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', borderRadius: radii.lg,
-    paddingVertical: spacing.lg, paddingHorizontal: spacing.lg,
-  },
-  blockedIcon:  { marginRight: spacing.md },
-  blockedTitle: { fontSize: fontSize.md, fontWeight: '600', color: colors.white },
-  blockedSub:   { fontSize: fontSize.sm, color: 'rgba(255,255,255,0.5)', marginTop: 3 },
-
-  riskRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.xl },
-  riskLabel: { fontSize: fontSize.xs, fontWeight: '600', color: 'rgba(255,255,255,0.45)', letterSpacing: 1.2 },
-  riskValue: { fontSize: fontSize.xs, fontWeight: '700', color: 'rgba(255,255,255,0.7)', letterSpacing: 1.2 },
-
-  // NFC end modal
-  modalOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.65)',
-    alignItems: 'center', justifyContent: 'center', padding: 32,
-  },
-  modalCard: {
-    backgroundColor: colors.white, borderRadius: radii.xl,
-    padding: 28, alignItems: 'center', width: '100%', maxWidth: 340,
-  },
-  nfcRingContainer: {
-    width: 130, height: 130,
-    alignItems: 'center', justifyContent: 'center', marginBottom: 20,
-  },
-  nfcRing: {
-    position: 'absolute', width: 100, height: 100, borderRadius: 50,
-    backgroundColor: colors.ink,
-  },
-  nfcCenter: {
-    width: 66, height: 66, borderRadius: 33,
-    backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center',
-  },
-  modalWarnIcon: { marginBottom: 12 },
-  modalTitle:    { fontSize: fontSize.xl - 1, fontWeight: '700', color: colors.ink, marginBottom: 8, textAlign: 'center' },
-  modalSub:      { fontSize: fontSize.sm, color: colors.muted, textAlign: 'center', lineHeight: 20, marginBottom: 20 },
-  modalActions:  { flexDirection: 'row', gap: 12, width: '100%' },
-  modalCancelBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: radii.md, backgroundColor: colors.border },
-  modalCancelText: { fontSize: fontSize.md, fontWeight: '600', color: colors.inkSoft },
-  modalSkipBtn:   { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: radii.md, backgroundColor: colors.ink },
-  modalSkipText:  { fontSize: fontSize.md, fontWeight: '700', color: colors.white },
-
-  // Take-a-break sheet — the end-session modal's card, docked to the bottom.
-  sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
-  sheetCard: {
-    backgroundColor: colors.white,
-    borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl,
-    padding: 28, paddingBottom: Platform.OS === 'ios' ? 44 : 28,
-    alignItems: 'center', width: '100%', maxWidth: 520, alignSelf: 'center',
-  },
-  sheetOptions:      { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm + 2, marginBottom: spacing.lg },
-  sheetChip:         { paddingVertical: spacing.sm, paddingHorizontal: 18, borderRadius: radii.full, backgroundColor: colors.border },
-  sheetChipActive:   { backgroundColor: colors.ink },
-  sheetChipDisabled: { opacity: 0.4 },
-  sheetChipText:     { fontSize: fontSize.sm + 1, fontWeight: '600', color: colors.inkSoft },
-  sheetChipTextActive: { color: colors.white },
-  sheetStepper:      { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginBottom: spacing.lg },
-  sheetStepBtn:      {
-    width: 36, height: 36, borderRadius: radii.full, backgroundColor: colors.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  sheetStepValue:    { minWidth: 72, textAlign: 'center', fontSize: fontSize.lg, fontWeight: '700', color: colors.ink },
-  sheetBusy:         { fontSize: fontSize.sm, color: colors.muted, marginTop: spacing.md },
+  scrim:      { flex: 1 },
+  pulse:      { alignSelf: 'center', marginTop: 12, marginBottom: 8 },
+  octopus:    { alignItems: 'center' },
+  dialogText: { lineHeight: 20, marginTop: 6 },
 });

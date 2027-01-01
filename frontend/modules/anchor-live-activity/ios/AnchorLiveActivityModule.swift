@@ -15,6 +15,8 @@ struct AnchorSessionAttributes: ActivityAttributes {
     /// Paused (or finished) — render the frozen remainingSecs instead of ticking.
     var paused: Bool
     var remainingSecs: Int
+    /// Length of the current phase. The water starts at endDate - totalSecs, so a pause doesn't empty it.
+    var totalSecs: Int
     /// The current phase is the session's last (Countdown focus, or the
     /// break after the final Pomodoro round). Once it goes stale the widget shows Complete
     /// on its own; any other stale phase asks the user to open Anchor.
@@ -32,6 +34,7 @@ struct LiveActivityContent: Record {
   @Field var endDateMs: Double = 0
   @Field var paused: Bool = false
   @Field var remainingSecs: Int = 0
+  @Field var totalSecs: Int = 0
   @Field var endsSession: Bool = false
 }
 
@@ -44,6 +47,7 @@ struct LiveActivityStart: Record {
   @Field var endDateMs: Double = 0
   @Field var paused: Bool = false
   @Field var remainingSecs: Int = 0
+  @Field var totalSecs: Int = 0
   @Field var endsSession: Bool = false
 }
 
@@ -90,7 +94,7 @@ public class AnchorLiveActivityModule: Module {
         let state = Self.contentState(
           phase: opts.phase, round: opts.round, endDateMs: opts.endDateMs,
           paused: opts.paused, remainingSecs: opts.remainingSecs,
-          endsSession: opts.endsSession
+          totalSecs: opts.totalSecs, endsSession: opts.endsSession
         )
         do {
           _ = try Activity.request(
@@ -113,7 +117,7 @@ public class AnchorLiveActivityModule: Module {
         let state = Self.contentState(
           phase: opts.phase, round: opts.round, endDateMs: opts.endDateMs,
           paused: opts.paused, remainingSecs: opts.remainingSecs,
-          endsSession: opts.endsSession
+          totalSecs: opts.totalSecs, endsSession: opts.endsSession
         )
         for activity in Activity<AnchorSessionAttributes>.activities {
           await activity.update(Self.content(state))
@@ -163,7 +167,7 @@ public class AnchorLiveActivityModule: Module {
   @available(iOS 16.2, *)
   private static func contentState(
     phase: String, round: Int, endDateMs: Double, paused: Bool, remainingSecs: Int,
-    endsSession: Bool
+    totalSecs: Int, endsSession: Bool
   ) -> AnchorSessionAttributes.ContentState {
     AnchorSessionAttributes.ContentState(
       phase: phase,
@@ -171,6 +175,7 @@ public class AnchorLiveActivityModule: Module {
       endDate: Date(timeIntervalSince1970: endDateMs / 1000),
       paused: paused,
       remainingSecs: remainingSecs,
+      totalSecs: totalSecs,
       endsSession: endsSession
     )
   }

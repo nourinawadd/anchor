@@ -122,9 +122,10 @@ export async function getOrCreateAnchorCalendarId(): Promise<string | null> {
   if (!isCalendarSupported()) return null;
   try {
     const cached = await AsyncStorage.getItem(ANCHOR_CAL_ID_KEY);
-    if (cached) return cached;
-
     const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+    // The user may have deleted it in Apple's Calendar app.
+    if (cached && calendars.some(c => c.id === cached)) return cached;
+
     const existing = calendars.find(c => c.title === ANCHOR_CAL_NAME);
     if (existing) {
       await AsyncStorage.setItem(ANCHOR_CAL_ID_KEY, existing.id);
@@ -147,6 +148,39 @@ export async function getOrCreateAnchorCalendarId(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+// Every copy of a session has this note (ActiveSessionScreen). It tells them from
+// events the user put in the Anchor calendar.
+const COPY_NOTE = /^Focus score: \S+\/100$/;
+export const sessionCopyNote = (score: number | string | null) => `Focus score: ${score}/100`;
+const COPY_YEARS = 3;   // iOS looks through at most four years at a time
+
+/** The copies of finished sessions in the Anchor calendar, as event ids. Never prompts: none without access. */
+export async function findSessionCopies(): Promise<string[]> {
+  if (!isCalendarSupported() || !(await hasCalendarPermission())) return [];
+  try {
+    const anchorId = await AsyncStorage.getItem(ANCHOR_CAL_ID_KEY);
+    const ids = (await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT))
+      .filter(c => c.id === anchorId || c.title === ANCHOR_CAL_NAME)
+      .map(c => c.id);
+    if (ids.length === 0) return [];
+    const from = new Date();
+    from.setFullYear(from.getFullYear() - COPY_YEARS);
+    const events = await Calendar.getEventsAsync(ids, from, new Date(Date.now() + 24 * 60 * 60 * 1000));
+    return events.filter(e => COPY_NOTE.test((e.notes ?? '').trim())).map(e => e.id);
+  } catch {
+    return [];
+  }
+}
+
+/** Deletes these copies. Returns how many could not be deleted. */
+export async function deleteSessionCopies(ids: string[]): Promise<number> {
+  let failed = 0;
+  for (const id of ids) {
+    try { await Calendar.deleteEventAsync(id); } catch { failed += 1; }
+  }
+  return failed;
 }
 
 /** Best-effort: adds a completed session as an event in the Anchor calendar. */
@@ -208,11 +242,14 @@ export async function getEvents(start: Date, end: Date, opts: { excludeAnchor?: 
   }
 }
 
-/** Today's events across all of the device's calendars, sorted by start time. */
+/**
+ * Today's events across the device's calendars, sorted by start time. Without the
+ * Anchor calendar: its copies of finished sessions stay there after a session is deleted.
+ */
 export async function getTodayEvents(): Promise<CalendarEvent[]> {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const end = new Date();
   end.setHours(23, 59, 59, 999);
-  return getEvents(start, end);
+  return getEvents(start, end, { excludeAnchor: true });
 }

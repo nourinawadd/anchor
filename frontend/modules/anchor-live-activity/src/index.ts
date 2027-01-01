@@ -9,6 +9,8 @@ export interface LiveActivityContent {
   /** Paused (or finished) — the widget freezes on remainingSecs instead of ticking. */
   paused: boolean;
   remainingSecs: number;
+  /** Length of the current phase, in seconds. */
+  totalSecs: number;
   /** This phase is the session's last: once it runs out (stale), the widget
    *  shows Complete by itself; any other stale phase shows "Open Anchor". */
   endsSession: boolean;

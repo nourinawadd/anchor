@@ -160,20 +160,26 @@ Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested 
 
 ### During a session
 - Medium applies the Screen Time shield, and Hard its own lock (see [Hard lock](#hard-lock-native)). A session with no mode (resumed from before Focus Modes) is still shielded, as before.
-- The top label shows the mode ("STRICT MODE"). In Easy and Strict the status reads "Focusing", not "Locked".
+- The top label shows the mode ("Strict mode"). In Easy and Strict the status reads "Focusing", not "Locked".
 - The blocked-apps card and the blocked-attempts row show only when apps are shielded (Medium, Hard, or a session with no mode). Hard shows "1 of 3".
 
 ### Stopping
 - **Easy and Medium:** Stop asks "End Session?" and ends the session. No NFC tag is needed, even with one registered.
 - **Strict:** Stop before the end shows the strike warning (below), then ends. No NFC tag is needed.
 - **Hard:** Stop before the end needs the tag scan. If the server refuses the end (403), the session keeps running.
-- **Timer finished:** in every mode, Stop opens "Session Complete! / View Summary" with no tag.
-- **No mode** (a session from before Focus Modes): unchanged. With a registered tag, Stop needs the tag scan.
+- **Timer finished:** in every mode, the session ends by itself with no tag: the anchor drops, a wave crosses the screen and the summary is under it (`finishWithScene` in `ActiveSessionScreen`).
+  - `/end` is sent as the scene starts. The wave stays over the screen until the server has answered (or the request has failed, which is an offline end).
+  - It only starts while the session is on screen and Anchor is active. If the session ended while minimised, the pill says "Complete" and the scene plays once the user opens it. If the phone was locked, it plays on return.
+  - A Pomodoro ends after the focus of its last round. The last break is skipped.
+  - Three attempts found at that moment (Hard) end the session with the strike, with no scene. Stopping early and strikes open the summary as before.
+  - If the server refuses the end, the session is still there and Stop works.
+- **No mode** (a session from before Focus Modes): unchanged. With a registered tag, Stop needs the tag scan, also when the time is over.
 - Starting with NFC is unchanged. Only Hard needs the tag to stop early (`tagNeededToStop` in `utils/focusMode.ts`).
 
 ### Summary
-- The summary shows the mode ("STRICT MODE") above the title. Sessions with no mode show none.
-- "Blocked" and "Blocked attempts" show only for shielded sessions (Medium, Hard, or no mode).
+- The summary shows the mode after the session name ("IELTS writing, Hard mode"). Sessions with no mode show none. A strike shows its reason there instead.
+- "Blocked attempts" shows only for shielded sessions (Medium, Hard, or no mode).
+- A Hard strike from 3 attempts also lists the apps they were on, with a count each (`strikeApps` in `utils/temptationStore.ts`). It needs a build with the label, and stays on the phone.
 - The strike comes from the server's `/end` reply. When there's no reply (offline, or the session never reached the server), the app works out the same result locally (`localStrike`): a Strict session that isn't completed is a strike with score 0, and so is a Hard one with 3 attempts.
 
 - While a Hard strike still blocks the apps, the summary and the Dashboard show "Apps blocked until 3:45 PM" with an "Unblock with NFC tag" button (`components/StrikeLockCard.tsx`).

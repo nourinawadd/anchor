@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addSession, breakRanges, countedAttempts, EMPTY_TEMPTATIONS, parseTemptations, readTemptationsParam,
-  summarize, temptationLine, temptationsParam, topApps, userIdOf,
+  addSession, breakRanges, countedAttempts, EMPTY_TEMPTATIONS, parseTemptations, readStrikeAppsParam,
+  readTemptationsParam, strikeAppsParam, summarize, temptationLine, temptationsParam, topApps, userIdOf,
 } from './temptations.ts';
 
 const at = (sec: number, key = 'A') => ({ ms: sec * 1000, key });
@@ -58,12 +58,20 @@ test('damaged saved data starts from empty', () => {
 
 test('the line is never judgmental, and zero has its own', () => {
   assert.equal(temptationLine(0), 'Not a single reach. Fully anchored.');
-  assert.equal(temptationLine(1), 'You reached for a blocked app once and stayed anchored.');
-  assert.equal(temptationLine(6), 'You reached for blocked apps 6 times and stayed anchored.');
+  assert.equal(temptationLine(1), 'Reached for a blocked app once, stayed anchored.');
+  assert.equal(temptationLine(6), 'Reached for blocked apps 6 times, stayed anchored.');
 });
 
 test('the user id in an access token', () => {
   const jwt = `h.${Buffer.from(JSON.stringify({ id: '64ab?>~', iat: 1 })).toString('base64url')}.s`;
   assert.equal(userIdOf(jwt), '64ab?>~');
   for (const bad of [null, '', 'x', 'a.b.c', 'a.e30.c']) assert.equal(userIdOf(bad), null);
+});
+
+test('a strike lists every app, also with one attempt on each', () => {
+  const { apps } = summarize([at(0, 'A'), at(10, 'B'), at(20, 'C')]);
+  assert.deepEqual(apps, [{ key: 'A', count: 1 }, { key: 'B', count: 1 }, { key: 'C', count: 1 }]);
+  assert.deepEqual(readStrikeAppsParam(strikeAppsParam(apps).strikeApps), apps);
+  assert.deepEqual(strikeAppsParam([]), { strikeApps: '' });
+  for (const bad of [undefined, '', 'x', '{}', 'null', '[null,{"key":1}]']) assert.deepEqual(readStrikeAppsParam(bad), []);
 });

@@ -4,11 +4,11 @@
 // the result: stayed, locked, left or unknown. See docs/focus-modes.md
 // ("Lock detection") and the checklist in TESTING.md.
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Platform, AppState } from 'react-native';
-import HeaderLeft from '../components/HeaderLeft';
+import { AppState, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SettingsSection, SettingsRow, SwitchRow } from '../components/SettingsList';
 import { NavProps } from '../App';
-import { ui } from '../constants/theme';
+import { GUTTER, SubHeader, Txt, useUI, type BadgeColor } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { getFacts } from 'anchor-app-presence';
 import {
@@ -17,13 +17,8 @@ import {
 } from '../utils/presenceRecorder';
 import { TRUST_LOCK_WITHOUT_PASSCODE, type PresenceResult } from '../utils/presence';
 
-const C = ui.color;
-
-const RESULT_STYLE: Record<PresenceResult, { bg: string; text: string }> = {
-  stayed:  C.neutral,
-  locked:  C.success,
-  left:    { bg: C.danger.bg, text: C.danger.text },
-  unknown: { bg: C.due.bg, text: C.due.text },
+const RESULT_COLOR: Record<PresenceResult, BadgeColor> = {
+  stayed: 'sea', locked: 'foam', left: 'coral', unknown: 'urchin',
 };
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -52,6 +47,8 @@ function signalLine(e: PresenceLogEntry): string {
 }
 
 export default function PresenceTestScreen({ nav }: { nav: NavProps }) {
+  const c = useUI();
+  const { top, bottom } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const [recording, setRecording] = useState(false);
   const [log, setLog] = useState<PresenceLogEntry[]>([]);
@@ -80,43 +77,43 @@ export default function PresenceTestScreen({ nav }: { nav: NavProps }) {
   return (
     <View style={s.root}>
       <ScrollView
-        contentContainerStyle={[s.container, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: Math.max(34, bottom) + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={s.header}>
-          <HeaderLeft nav={nav} style={s.headerBtn} size={24} />
-          <Text style={s.title}>Lock detection</Text>
+        <SubHeader title="Lock detection" onBack={nav.goBack} top={top} />
+
+        <View style={s.column}>
+          <SettingsSection
+            footnote="While on, each time you leave Anchor is recorded and classified when you come back (or at the next launch if Anchor was closed). It survives restarts. Not connected to sessions."
+          >
+            <SwitchRow label="Record" value={recording} onChange={toggle} />
+          </SettingsSection>
+
+          <SettingsSection label="This device">
+            <SettingsRow label="Native module" value={facts.nativeReady ? 'Loaded' : 'Missing (rebuild)'} />
+            <SettingsRow label="Lock listener" value={facts.lockSignal ? 'On' : 'Off'} />
+            <SettingsRow label="Passcode" value={passcode} />
+            <SettingsRow label="Trust lock without passcode" value={TRUST_LOCK_WITHOUT_PASSCODE ? 'Yes' : 'No'} />
+            <SettingsRow label="Last lock" value={facts.lockAtMs ? clock(facts.lockAtMs) : '—'} />
+          </SettingsSection>
+
+          <SettingsSection label={`Last ${PRESENCE_LOG_LIMIT} results`}>
+            {log.length === 0
+              ? <SettingsRow label="Nothing recorded yet" />
+              : log.map((e, i) => <Entry key={`${e.startedAtMs}-${i}`} e={e} first={i === 0} />)}
+            {log.length > 0 && (
+              <SettingsRow label="Clear results" labelStyle={{ color: c.danger }} onPress={() => clearPresenceLog()} chevron={false} />
+            )}
+          </SettingsSection>
         </View>
-
-        <SettingsSection
-          footnote="While on, each time you leave Anchor is recorded and classified when you come back (or at the next launch if Anchor was closed). It survives restarts. Not connected to sessions."
-        >
-          <SwitchRow label="Record" value={recording} onChange={toggle} />
-        </SettingsSection>
-
-        <SettingsSection label="THIS DEVICE">
-          <SettingsRow label="Native module" value={facts.nativeReady ? 'Loaded' : 'Missing (rebuild)'} />
-          <SettingsRow label="Lock listener" value={facts.lockSignal ? 'On' : 'Off'} />
-          <SettingsRow label="Passcode" value={passcode} />
-          <SettingsRow label="Trust lock without passcode" value={TRUST_LOCK_WITHOUT_PASSCODE ? 'Yes' : 'No'} />
-          <SettingsRow label="Last lock" value={facts.lockAtMs ? clock(facts.lockAtMs) : '—'} />
-        </SettingsSection>
-
-        <SettingsSection label={`LAST ${PRESENCE_LOG_LIMIT} RESULTS`}>
-          {log.length === 0
-            ? <SettingsRow label="Nothing recorded yet" />
-            : log.map((e, i) => <Entry key={`${e.startedAtMs}-${i}`} e={e} />)}
-          {log.length > 0 && (
-            <SettingsRow label="Clear results" labelStyle={s.clear} onPress={() => clearPresenceLog()} chevron={false} />
-          )}
-        </SettingsSection>
       </ScrollView>
     </View>
   );
 }
 
-function Entry({ e }: { e: PresenceLogEntry }) {
-  const st = RESULT_STYLE[e.result];
+function Entry({ e, first }: { e: PresenceLogEntry; first: boolean }) {
+  const c = useUI();
+  const color = c.badge[RESULT_COLOR[e.result]];
   const end = e.returnedAtMs ?? e.checkedAtMs;
   const lines = [
     e.returnedAtMs != null
@@ -127,27 +124,21 @@ function Entry({ e }: { e: PresenceLogEntry }) {
     signalLine(e),
   ].filter(Boolean);
   return (
-    <View style={s.entry}>
-      <View style={[s.pill, { backgroundColor: st.bg }]}>
-        <Text style={[s.pillText, { color: st.text }]}>{e.result.toUpperCase()}</Text>
+    <View style={[s.entry, !first && { borderTopWidth: 1, borderTopColor: c.hair }]}>
+      <View style={[s.pill, { backgroundColor: color.bg }]}>
+        <Txt t="tab12" style={{ color: color.fg }}>{e.result}</Txt>
       </View>
       <View style={{ flex: 1 }}>
-        {lines.map((l, i) => <Text key={i} style={i === 0 ? s.entryMain : s.entrySub}>{l}</Text>)}
+        {lines.map((l, i) => <Txt key={i} t={i === 0 ? 'strong14' : 'tiny12'} tone={i === 0 ? 'ink' : 'muted'} style={i > 0 && s.entrySub}>{l}</Txt>)}
       </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  root:      { flex: 1, backgroundColor: 'transparent' },
-  container: { paddingTop: Platform.OS === 'ios' ? 60 : 44, paddingBottom: 48, gap: ui.space.lg },
-  header:    { flexDirection: 'row', alignItems: 'center', gap: ui.space.xs, marginBottom: ui.space.lg },
-  headerBtn: { width: 40, height: 40, justifyContent: 'center' },
-  title:     { fontSize: 26, fontWeight: '700', color: C.ink },
-  clear:     { color: C.danger.text },
-  entry:     { flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.lg, paddingHorizontal: 16, paddingVertical: 12 },
-  pill:      { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, minWidth: 72, alignItems: 'center' },
-  pillText:  { fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
-  entryMain: { fontSize: 14, fontWeight: '600', color: C.ink },
-  entrySub:  { fontSize: 12, color: C.textMuted, marginTop: 2 },
+  root:     { flex: 1 },
+  column:   { paddingTop: 16, paddingHorizontal: GUTTER, gap: 20 },
+  entry:    { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  pill:     { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, minWidth: 72, alignItems: 'center' },
+  entrySub: { marginTop: 2 },
 });

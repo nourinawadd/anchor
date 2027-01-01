@@ -1,126 +1,55 @@
 // frontend/screens/OnboardingScreen.tsx
-// First-launch intro. A deep-indigo canvas with soft "aura" orbs that drift,
-// breathe, and slide as you page — so the two screens' glows flow into one
-// another. Page 1 is the brand (logo + name); page 2 is a minimal feature list.
-// Built entirely on the native-driven RN Animated API (no extra native deps),
-// so transforms/opacity run at 60fps off the JS thread.
+// First-launch intro, two pages of one screen. Page 1 is the brand (logo + name);
+// page 2 is a short feature list. The sea at the bottom belongs to both and stays
+// still while the pages move over it: the boat fades with page 1, the lighthouse
+// with page 2.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Animated, ScrollView, TouchableOpacity,
-  StyleSheet, useWindowDimensions, Platform, Image, Easing,
+  View, Animated, ScrollView, Pressable,
+  StyleSheet, useWindowDimensions, Easing,
   NativeSyntheticEvent, NativeScrollEvent,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useFonts } from 'expo-font';
-// import { BlurView } from 'expo-blur';   // ← re-enable after the rebuild; importing now crashes the dev client (resolves native at import). Then delete the `BlurView` stub below + set BLUR_ENABLED = true.
-import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import { hLight, hMedium, hSelection } from '../utils/haptics';
+import { useResponsive } from '../utils/responsive';
+import { Button, Card, GUTTER, Icon, Lighthouse, Picture, Txt, Water, useUI, type IconName } from '../ui';
 
 // Seen-flag: shown once per install, before sign-up. (Reinstalling re-runs it.)
 export const INTRO_ONBOARDING_KEY = 'onboarding.intro.seen';
 
-// Palette — a near-black navy canvas with a luminous blue glow concentrated up
-// top that falls off to dark at the bottom (mesh-gradient look from the ref).
-const BASE       = '#0C1020';  // near-black navy canvas
-const MESH_CORE  = '#AEC6FF';  // soft near-white blue (bright core highlight)
-const MESH_GLOW  = '#5B86F5';  // luminous periwinkle-blue
-const MESH_BLUE  = '#2E5BD0';  // royal blue
-const MESH_DEEP  = '#1B2C66';  // deep blue (lower transition)
-const MESH_INDIGO = '#313852'; // Twilight Indigo (brand nod, low)
-const GLOW_SLATE = '#C3CAD4';  // Pale Slate highlight
-const PORCELAIN  = '#F6F7F1';
+const SEA = 238;                 // height of the water
+const LIGHTHOUSE = 92;
+const LIGHTHOUSE_BOTTOM = 214;
+const LOGO = 210;
+const LOGO_RATIO = 463 / 420;    // the file is a little taller than wide
+// Under the logo on page 1: the gaps, the name and the tagline.
+const BRAND_TEXT = 114;
+// Kept free above the waves on page 1, for the boat.
+const BOAT_ROOM = 66;
 
-// Real Gaussian blur over the mesh, for the soft "frosted" look from the ref.
-// Disabled until the rebuild bundles expo-blur (see the commented import above).
-// To enable post-rebuild: uncomment the import, delete this stub, set true.
-const BlurView: any = null;
-const BLUR_ENABLED = false;
-
-const FEATURES = [
-  { icon: 'timer-outline',       label: 'Timed focus sessions',     sub: 'Countdown or Pomodoro, your call' },
-  { icon: 'shield-checkmark-outline', label: 'Block distractions',  sub: 'Shield apps while you work' },
-  { icon: 'radio-outline',       label: 'Tap to begin',             sub: 'Scan an NFC tag to prove you showed up' },
-  { icon: 'stats-chart-outline', label: 'See your progress',        sub: 'Streaks, focus score and AI insights' },
-] as const;
-
-// ─── Soft radial "bloom" faked from concentric translucent circles ───────────
-function Bloom({ size, color }: { size: number; color: string }) {
-  // Many thin concentric rings with a very low per-ring opacity integrate into a
-  // soft, near-gaussian radial falloff (far smoother / blurrier than a few rings).
-  const RINGS = 28;
-  return (
-    <View pointerEvents="none" style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      {Array.from({ length: RINGS }).map((_, i) => {
-        const t = i / (RINGS - 1);          // 0 outer → 1 inner
-        const d = size * (1 - t * 0.96);    // outer ring ≈ full size, inner ≈ small core
-        return (
-          <View
-            key={i}
-            style={{
-              position: 'absolute',
-              width: d, height: d, borderRadius: d / 2,
-              backgroundColor: color,
-              opacity: 0.015 + t * t * 0.045,   // quadratic ramp → soft edge, denser core
-            }}
-          />
-        );
-      })}
-    </View>
-  );
-}
-
-// ─── One animated aura orb: continuous drift + breathing scale + page slide ───
-function AuraBlob({
-  scrollX, screenW, size, color, x, y, pageDX, range = 22, dur = 7000, delay = 0,
-}: {
-  scrollX: Animated.Value; screenW: number; size: number; color: string;
-  x: number; y: number; pageDX: number; range?: number; dur?: number; delay?: number;
-}) {
-  const drift   = useRef(new Animated.Value(0)).current;
-  const breathe = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const osc = (v: Animated.Value, d: number, dl: number) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(v, { toValue: 1, duration: d, delay: dl, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-          Animated.timing(v, { toValue: 0, duration: d, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        ]),
-      );
-    const a = osc(drift, dur, delay);
-    const b = osc(breathe, dur * 0.85, delay);
-    a.start(); b.start();
-    return () => { a.stop(); b.stop(); };
-  }, []);
-
-  const translateX = Animated.add(
-    drift.interpolate({ inputRange: [0, 1], outputRange: [-range, range] }),
-    scrollX.interpolate({ inputRange: [0, screenW], outputRange: [0, pageDX], extrapolate: 'clamp' }),
-  );
-  const translateY = drift.interpolate({ inputRange: [0, 1], outputRange: [range, -range] });
-  const scale      = breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] });
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{ position: 'absolute', left: x - size / 2, top: y - size / 2, transform: [{ translateX }, { translateY }, { scale }] }}
-    >
-      <Bloom size={size} color={color} />
-    </Animated.View>
-  );
-}
+const FEATURES: { icon: IconName; label: string; sub: string }[] = [
+  { icon: 'clock',  label: 'Timed focus sessions', sub: 'Countdown or Pomodoro, your call' },
+  { icon: 'shield', label: 'Block distractions',   sub: 'Shield apps while you work' },
+  { icon: 'nfc',    label: 'Tap to begin',         sub: 'Scan an NFC tag to prove you showed up' },
+  { icon: 'chart',  label: 'See your progress',    sub: 'Streaks, focus score and AI insights' },
+];
 
 export default function OnboardingScreen({ nav }: { nav: NavProps }) {
-  // Live window size (reacts to rotation) drives the paging width and the
-  // aura-blob positions, so the two-page swipe and the glow stay aligned.
+  const c = useUI();
+  const insets = useSafeAreaInsets();
+  const { sidePadding } = useResponsive();
+  // Live window size (reacts to rotation) drives the paging width.
   const { width: W, height: H } = useWindowDimensions();
-  // Brand wordmark font — bundled via expo-font from the rebuild onward, so the
-  // wordmark renders in Garogier once loaded.
-  const [fontsLoaded] = useFonts({ Garogier: require('../assets/fonts/Garogier.ttf') });
   const scrollRef = useRef<ScrollView>(null);
   const scrollX   = useRef(new Animated.Value(0)).current;
+  // The same position for the dots: a width can't run on the native driver.
+  const dotX      = useRef(new Animated.Value(0)).current;
   const [page, setPage] = useState(0);
+  // Where page 2's list ends. On a small phone it reaches the place of the
+  // lighthouse, which is then left out.
+  const [listEnd, setListEnd] = useState(0);
 
   // Page-1 entrance: logo + name rise and fade in.
   const intro = useRef(new Animated.Value(0)).current;
@@ -144,52 +73,34 @@ export default function OnboardingScreen({ nav }: { nav: NavProps }) {
     else finish();
   };
 
+  const fade = (from: number, to: number) =>
+    scrollX.interpolate({ inputRange: [0, W], outputRange: [from, to], extrapolate: 'clamp' });
   // Cross-fade the two pages' content so they hand off rather than just slide.
-  const page1Opacity = scrollX.interpolate({ inputRange: [0, W], outputRange: [1, 0.15], extrapolate: 'clamp' });
-  const page2Opacity = scrollX.interpolate({ inputRange: [0, W], outputRange: [0.15, 1], extrapolate: 'clamp' });
+  const page1Opacity = fade(1, 0.15);
+  const page2Opacity = fade(0.15, 1);
   const introStyle = {
     opacity: intro,
     transform: [{ translateY: intro.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
   };
 
+  const side     = GUTTER + sidePadding;
+  const bottom   = Math.max(20, insets.bottom);
+  const brandTop = insets.top + 79;
+  // Full size on the board's phone; smaller when the boat would touch the tagline.
+  const logoH    = Math.max(90, Math.min(LOGO * LOGO_RATIO, H - SEA - BOAT_ROOM - brandTop - BRAND_TEXT));
+  const showLighthouse = listEnd > 0 && listEnd <= H - LIGHTHOUSE_BOTTOM - LIGHTHOUSE;
+
   return (
-    <View style={[styles.screen, { backgroundColor: BASE }]}>
-      {/* ── Animated mesh-gradient layer ───────────────────────────────────── */}
-      {/* A bright blue glow clusters up top (a wide royal-blue field + a soft
-          near-white core + side accents) and falls off into the near-black
-          base toward the bottom. Each bloom drifts/breathes and slides with the
-          page, so the whole mesh shimmers and morphs between screens. */}
-      <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} pointerEvents="none">
-        {/* Hero glow — wide royal-blue field, upper-centre */}
-        <AuraBlob scrollX={scrollX} screenW={W} size={W * 1.55} color={MESH_BLUE} x={W * 0.50} y={H * 0.24} pageDX={W * 0.45}  dur={9000}  range={24} />
-        {/* Bright soft core */}
-        <AuraBlob scrollX={scrollX} screenW={W} size={W * 0.85} color={MESH_CORE} x={W * 0.46} y={H * 0.20} pageDX={W * 0.55}  dur={8000}  range={20} delay={200} />
-        {/* Periwinkle accent, upper-right */}
-        <AuraBlob scrollX={scrollX} screenW={W} size={W * 0.95} color={MESH_GLOW} x={W * 0.84} y={H * 0.12} pageDX={-W * 0.55} dur={10500} range={28} delay={350} />
-        {/* Cool patch, upper-left */}
-        <AuraBlob scrollX={scrollX} screenW={W} size={W * 0.90} color={MESH_GLOW} x={W * 0.12} y={H * 0.34} pageDX={W * 0.60}  dur={9500}  range={26} delay={500} />
-        {/* Deep-blue transition into the dark lower half */}
-        <AuraBlob scrollX={scrollX} screenW={W} size={W * 1.25} color={MESH_DEEP} x={W * 0.62} y={H * 0.58} pageDX={-W * 0.4} dur={11000} range={22} delay={150} />
-        {/* Faint brand-indigo nod, low — keeps the bottom dark but not flat */}
-        <AuraBlob scrollX={scrollX} screenW={W} size={W * 1.00} color={MESH_INDIGO} x={W * 0.22} y={H * 0.88} pageDX={W * 0.5} dur={10000} range={18} delay={700} />
+    <View style={styles.screen}>
+      {/* ── The sea, behind both pages ─────────────────────────────────────── */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        {showLighthouse && (
+          <Animated.View style={[styles.lighthouse, { left: 34 + sidePadding, opacity: fade(0, 1) }]}>
+            <Lighthouse size={LIGHTHOUSE} />
+          </Animated.View>
+        )}
+        <Water tall={SEA} boat={0.78} size={92} boatOpacity={fade(1, 0)} style={styles.sea} />
       </View>
-
-      {/* Frosted-glass blur that melts the moving blobs into a soft mesh.
-          Sits above the bloom layer (blurs what's behind it) but below the
-          content, so headings/buttons stay crisp. Disabled pre-rebuild. */}
-      {BLUR_ENABLED && (
-        <BlurView
-          intensity={80}
-          tint="dark"
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
-      )}
-
-      {/* ── Skip ───────────────────────────────────────────────────────────── */}
-      <TouchableOpacity style={styles.skip} onPress={finish} hitSlop={10} activeOpacity={0.7}>
-        <Text style={styles.skipText}>Skip</Text>
-      </TouchableOpacity>
 
       {/* ── Pages ──────────────────────────────────────────────────────────── */}
       <Animated.ScrollView
@@ -198,97 +109,103 @@ export default function OnboardingScreen({ nav }: { nav: NavProps }) {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         scrollEventThrottle={16}
-        onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+          useNativeDriver: true,
+          listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => dotX.setValue(e.nativeEvent.contentOffset.x),
+        })}
         onMomentumScrollEnd={onMomentumEnd}
       >
         {/* Page 1 — brand */}
-        <View style={{ width: W }}>
-          <Animated.View style={[styles.page, { opacity: page1Opacity }]}>
-            <Animated.View style={[styles.brandWrap, introStyle]}>
-              <Image source={require('../assets/anchor-logo.png')} style={styles.logo} resizeMode="contain" />
-              <Text style={[styles.brand, fontsLoaded && { fontFamily: 'Garogier' }]}>Anchor</Text>
-              <Text style={styles.tagline}>Stay anchored to what matters.</Text>
-            </Animated.View>
+        <Animated.View style={{ width: W, opacity: page1Opacity }}>
+          <Animated.View style={[styles.brand, { paddingTop: brandTop, paddingHorizontal: side }, introStyle]}>
+            <Picture name="logo" size={logoH / LOGO_RATIO} style={{ height: logoH }} label="Anchor logo" />
+            <Txt t="title30" accessibilityRole="header" style={styles.name}>Anchor</Txt>
+            <Txt t="body15" tone="muted" center style={styles.tagline}>Stay anchored to what matters.</Txt>
           </Animated.View>
-        </View>
+        </Animated.View>
 
-        {/* Page 2 — minimal feature list */}
-        <View style={{ width: W }}>
-          <Animated.View style={[styles.page, { opacity: page2Opacity }]}>
-            <Text style={styles.featuresTitle}>Everything you need{'\n'}to focus</Text>
-            <View style={styles.featureList}>
-              {FEATURES.map(f => (
-                <View key={f.label} style={styles.featureRow}>
-                  <View style={styles.featureIcon}>
-                    <Ionicons name={f.icon as any} size={20} color={PORCELAIN} />
+        {/* Page 2 — feature list. Scrolls when large text makes it too long. */}
+        <Animated.View style={{ width: W, opacity: page2Opacity }}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            alwaysBounceVertical={false}
+            contentContainerStyle={{ paddingBottom: bottom + 100 }}
+          >
+            <View
+              style={{ paddingTop: insets.top + 81, paddingHorizontal: side }}
+              onLayout={e => setListEnd(e.nativeEvent.layout.height)}
+            >
+              <Txt t="title30" accessibilityRole="header" style={styles.featuresTitle}>{'Everything you need\nto focus'}</Txt>
+              <Card style={styles.features}>
+                {FEATURES.map((f, i) => (
+                  <View key={f.label} style={[styles.feature, i > 0 && { borderTopWidth: 1, borderTopColor: c.hair }]}>
+                    <View style={styles.featureIcon}><Icon name={f.icon} size={20} weight={1.6} /></View>
+                    <View style={styles.featureText}>
+                      <Txt t="body16">{f.label}</Txt>
+                      <Txt t="small13" tone="muted">{f.sub}</Txt>
+                    </View>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.featureLabel}>{f.label}</Text>
-                    <Text style={styles.featureSub}>{f.sub}</Text>
-                  </View>
-                </View>
-              ))}
+                ))}
+              </Card>
             </View>
-          </Animated.View>
-        </View>
+          </ScrollView>
+        </Animated.View>
       </Animated.ScrollView>
 
-      {/* ── Footer: dots + CTA ─────────────────────────────────────────────── */}
-      <View style={[styles.footer, { paddingBottom: Platform.OS === 'ios' ? 44 : 28 }]}>
-        <View style={styles.dots}>
+      {/* ── Skip ───────────────────────────────────────────────────────────── */}
+      <Pressable
+        onPress={finish}
+        hitSlop={10}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.skip, { top: insets.top + 9, right: side }, pressed && styles.pressed]}
+      >
+        <Txt t="strong14" tone="link" style={styles.skipText}>Skip</Txt>
+      </Pressable>
+
+      {/* ── Footer: dots + button ──────────────────────────────────────────── */}
+      <View style={[styles.footer, { left: side, right: side, bottom }]} pointerEvents="box-none">
+        <View style={styles.dots} pointerEvents="none">
           {[0, 1].map(i => {
-            const range = [(i - 1) * W, i * W, (i + 1) * W];
-            const scale   = scrollX.interpolate({ inputRange: range, outputRange: [1, 1.6, 1], extrapolate: 'clamp' });
-            const opacity = scrollX.interpolate({ inputRange: range, outputRange: [0.3, 1, 0.3], extrapolate: 'clamp' });
-            return <Animated.View key={i} style={[styles.dot, { opacity, transform: [{ scale }] }]} />;
+            const on = (yes: any, no: any) => dotX.interpolate({
+              inputRange: [0, W], outputRange: i === 0 ? [yes, no] : [no, yes], extrapolate: 'clamp',
+            });
+            return (
+              <Animated.View
+                key={i}
+                style={[styles.dot, { width: on(22, 8), borderColor: c.ink, backgroundColor: on(c.ink, c.solid) }]}
+              />
+            );
           })}
         </View>
-
-        <TouchableOpacity style={styles.cta} onPress={goNext} activeOpacity={0.85}>
-          <Text style={styles.ctaText}>{page === 0 ? 'Next' : 'Get Started'}</Text>
-          <Ionicons name="arrow-forward" size={18} color={BASE} />
-        </TouchableOpacity>
+        <Button label={page === 0 ? 'Next' : 'Get started'} onPress={goNext} />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  skip: {
-    position: 'absolute', top: Platform.OS === 'ios' ? 58 : 40, right: 22, zIndex: 10,
-    paddingVertical: 6, paddingHorizontal: 10,
-  },
-  skipText: { color: GLOW_SLATE, fontSize: 15, fontWeight: '600' },
-
-  page: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 36 },
+  screen:     { flex: 1 },
+  sea:        { position: 'absolute', left: 0, bottom: 0 },
+  lighthouse: { position: 'absolute', bottom: LIGHTHOUSE_BOTTOM, width: LIGHTHOUSE, height: LIGHTHOUSE },
 
   // Page 1
-  brandWrap: { alignItems: 'center' },
-  logo:    { width: 132, height: 132, marginBottom: 18 },
-  brand:   { fontSize: 46, fontWeight: '800', color: PORCELAIN, letterSpacing: 0.5 },
-  tagline: { fontSize: 16, color: GLOW_SLATE, marginTop: 12, textAlign: 'center' },
+  brand:   { alignItems: 'center' },
+  name:    { fontSize: 50, lineHeight: 57, letterSpacing: -1.5, marginTop: 32 },
+  tagline: { lineHeight: 21, marginTop: 4 },
 
   // Page 2
-  featuresTitle: { fontSize: 30, fontWeight: '800', color: PORCELAIN, textAlign: 'center', lineHeight: 36, marginBottom: 36 },
-  featureList: { width: '100%', gap: 18 },
-  featureRow:  { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  featureIcon: {
-    width: 46, height: 46, borderRadius: 23,
-    backgroundColor: 'rgba(255,255,255,0.10)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  featureLabel: { fontSize: 16, fontWeight: '700', color: PORCELAIN },
-  featureSub:   { fontSize: 13, color: GLOW_SLATE, marginTop: 2 },
+  featuresTitle: { lineHeight: 37 },
+  features:      { marginTop: 24 },
+  feature:       { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 68, paddingVertical: 8, paddingHorizontal: 16 },
+  featureIcon:   { width: 24, alignItems: 'center' },
+  featureText:   { flex: 1 },
+
+  skip:     { position: 'absolute', height: 44, justifyContent: 'center' },
+  skipText: { textDecorationLine: 'underline' },
+  pressed:  { opacity: 0.8 },
 
   // Footer
-  footer: { paddingHorizontal: 28, paddingTop: 8 },
-  dots:   { flexDirection: 'row', justifyContent: 'center', gap: 10, marginBottom: 22 },
-  dot:    { width: 8, height: 8, borderRadius: 4, backgroundColor: PORCELAIN },
-  cta: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: PORCELAIN, borderRadius: 16, paddingVertical: 17,
-  },
-  ctaText: { color: BASE, fontSize: 16, fontWeight: '700' },
+  footer: { position: 'absolute', gap: 24 },
+  dots:   { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  dot:    { height: 8, borderRadius: 4, borderWidth: 1 },
 });

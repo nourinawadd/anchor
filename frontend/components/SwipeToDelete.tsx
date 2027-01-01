@@ -1,4 +1,4 @@
-// Swipe-left-to-delete for a list row, like iOS Mail: a red "Delete" action
+// Swipe-left-to-delete for a list row, like iOS Mail: a coral bin
 // sits behind the row. A short swipe snaps open to show it; a swipe past 55 %
 // of the row deletes straight away. PanResponder + Animated only (no
 // react-native-gesture-handler in this build).
@@ -6,11 +6,12 @@
 // The parent owns the state: which row is open (only one at a time) and which
 // row is collapsing. Deleting asks the parent (onRequestDelete); the parent
 // sets `collapsing`, the row shrinks to nothing, then calls onCollapsed.
+// VoiceOver can't swipe the row: give the row itself a "delete" accessibility action.
 import React, { useEffect, useRef } from 'react';
 import {
-  Text, TouchableOpacity, Animated, PanResponder, StyleSheet, type LayoutChangeEvent,
+  Animated, PanResponder, Pressable, StyleSheet, type LayoutChangeEvent,
 } from 'react-native';
-import { ui } from '../constants/theme';
+import { Icon, useUI } from '../ui';
 
 const ACTION_W  = 84;     // the revealed Delete button
 const FULL_SWIPE = 0.55;  // share of the row width that deletes without the button
@@ -24,12 +25,12 @@ type Props = {
   onCollapsed: () => void;
   /** Any touch starting on the row (lets the screen tell row gestures from its own). */
   onTouchStart?: () => void;
-  radius?: number;
 };
 
 export default function SwipeToDelete({
-  children, open, onOpenChange, collapsing, onRequestDelete, onCollapsed, onTouchStart, radius = ui.radius.xl,
+  children, open, onOpenChange, collapsing, onRequestDelete, onCollapsed, onTouchStart,
 }: Props) {
+  const c = useUI();
   const tx     = useRef(new Animated.Value(0)).current;   // row offset (native driver)
   const height = useRef(new Animated.Value(0)).current;   // wrapper height while collapsing (JS driver)
   const width  = useRef(0);
@@ -94,31 +95,33 @@ export default function SwipeToDelete({
     if (!collapsing) height.setValue(e.nativeEvent.layout.height);
   };
 
-  // The red layer sits just right of the row and slides in with it, so it's
-  // never behind the row (rows are see-through Liquid Glass on iOS 26).
+  // The coral layer sits just right of the row and slides in with it, so it's
+  // never behind the row (rows are see-through).
   const actionX = Animated.add(tx, widthV);
 
   return (
     <Animated.View
       onLayout={onLayout}
       onTouchStart={onTouchStart}
-      style={[{ borderRadius: radius, overflow: 'hidden' }, collapsing && { height }]}
-      accessibilityActions={[{ name: 'delete', label: 'Delete' }]}
-      onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'delete') onRequestDelete(); }}
+      style={[styles.clip, collapsing && { height }]}
       {...pan.panHandlers}
     >
-      <Animated.View style={[styles.action, { transform: [{ translateX: actionX }] }]}>
-        <TouchableOpacity style={styles.actionBtn} onPress={onRequestDelete} accessibilityLabel="Delete session">
-          <Text style={styles.actionText}>Delete</Text>
-        </TouchableOpacity>
+      <Animated.View style={[styles.action, { backgroundColor: c.coral, transform: [{ translateX: actionX }] }]}>
+        <Pressable
+          style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}
+          onPress={onRequestDelete}
+          accessibilityRole="button"
+          accessibilityLabel="Delete session"
+        >
+          <Icon name="trash" size={20} color={c.onCoral} />
+        </Pressable>
       </Animated.View>
       <Animated.View style={{ transform: [{ translateX: tx }] }}>
         {children}
         {/* While open, a tap on the row closes it instead of reaching the row. */}
         {open && (
-          <TouchableOpacity
+          <Pressable
             style={StyleSheet.absoluteFill}
-            activeOpacity={1}
             onPress={() => { snap(0); onOpenChange(false); }}
             accessibilityLabel="Close delete action"
           />
@@ -129,11 +132,10 @@ export default function SwipeToDelete({
 }
 
 const styles = StyleSheet.create({
+  clip: { overflow: 'hidden' },
   action: {
     ...StyleSheet.absoluteFillObject,
     flexDirection: 'row', justifyContent: 'flex-start',
-    backgroundColor: ui.color.danger.solid,
   },
   actionBtn:  { width: ACTION_W, alignItems: 'center', justifyContent: 'center' },
-  actionText: { fontSize: 14, fontWeight: '600', color: ui.color.onDark },
 });

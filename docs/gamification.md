@@ -97,7 +97,7 @@ After a study session, the user can save one thing they learned. Anchor turns it
 
 - At the end of a completed Study session, the summary asks one optional question: **“What’s one thing you learned?”**
 - The user writes a single line, e.g. *“TCP uses a three-way handshake: SYN, SYN-ACK, ACK.”*
-- This step can always be skipped with one tap, and skipping has no penalty.
+- This step can always be skipped with one tap (Done leaves the summary), and skipping has no penalty.
 
 #### Creating the card
 
@@ -239,11 +239,12 @@ The streak is worked out from session history (`backend/services/streak/`). Wher
 - Attempts on the same app within 5 seconds count once.
 - Attempts during a Custom Break don't count, as today.
 - The summary line shows on completed sessions only. The lifetime total and the milestones also use completed sessions only.
+- **A Hard strike lists its apps too:** the summary shows what the 3 attempts were on ("What you tried to open"), each with its count. They are not temptations resisted: they don't count toward the total, the past week's apps or the milestones. They aren't saved anywhere and, like the rest, never leave the phone.
 - Attempts never lower the focus score (already the rule).
 - **Everything stays on the phone:** counts, times and app names are never sent to our server. Section 3.3.3(P) of Apple's Developer Program License Agreement doesn't allow sharing data from the Family Controls framework beyond the user and their device, and our privacy policy makes the same promise.
     - The session breakdown, lifetime total, most-attempted apps of the past week, and the Holding the Line and Iron Grip milestones are all worked out on the phone.
     - They start again from 0 on a new phone or after reinstalling the app.
-- **App names:** iOS never gives Anchor a blocked app's name, only an opaque token that a native label can draw. So the line always says "blocked apps" (*"You reached for blocked apps 6 times and stayed anchored."*), and the breakdown under it lists each app's icon and name with its count.
+- **App names:** iOS never gives Anchor a blocked app's name, only an opaque token that a native label can draw. So the line always says "blocked apps" (*"Reached for blocked apps 6 times, stayed anchored."*), and the breakdown under it lists each app's icon and name with its count.
     - An app blocked through its category may be reported by iOS as the category, and is then listed as the category (e.g. Social).
     - The breakdown needs a build with the label (`AnchorBlockedLabel`). An older build shows only the total.
 - **An attempt** is one tap on the shield's button, as in Hard mode. Hard's own count (3 is a strike) keeps its own rules.

@@ -3,18 +3,16 @@
 // watch them being read (PROCESSING → READY / FAILED), delete.
 // See docs/study-frontend.md §3.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { ui } from '../../constants/theme';
+import { Alert } from 'react-native';
+import { Button, Card, Row, Section } from '../../ui';
 import BottomSheet from '../BottomSheet';
 import { hLight, hSuccess } from '../../utils/haptics';
 import {
   listMaterials, uploadMaterial, getMaterial, deleteMaterial,
   type Material, type UploadFile,
 } from '../../api/study';
-import { Row, Empty, LoadError, Loading, PrimaryButton, confirmDelete, plural, s } from './shared';
+import { ItemRow, Empty, LoadError, Loading, confirmDelete, plural } from './shared';
 
-const C = ui.color;
 const MAX_BYTES = 20 * 1024 * 1024;
 const POLL_MS   = 2500;
 // iOS won't present the picker while the sheet is still closing.
@@ -41,8 +39,8 @@ type Props = { courseId: string; token: string | null; onAuthError: () => void }
 const metaOf = (m: Material) => {
   if (m.status === 'PROCESSING') return 'Reading…';
   if (m.status === 'FAILED') return m.error || "Couldn't read this file.";
-  const scanned = m.ocrPages > 0 ? ` · ${m.ocrPages} scanned` : '';
-  return `Ready · ${plural(m.pageCount, 'page')}${scanned}`;
+  const scanned = m.ocrPages > 0 ? `, ${m.ocrPages} scanned` : '';
+  return `Ready, ${plural(m.pageCount, 'page')}${scanned}`;
 };
 
 export default function MaterialsTab({ courseId, token, onAuthError }: Props) {
@@ -142,54 +140,42 @@ export default function MaterialsTab({ courseId, token, onAuthError }: Props) {
 
   return (
     <>
-      <PrimaryButton icon="cloud-upload-outline" label="Upload notes" busy={uploading} onPress={() => setPickOpen(true)} />
+      <Button icon="up" label="Upload notes" busy={uploading} onPress={() => { hLight(); setPickOpen(true); }} />
 
       {materials === null && !error && <Loading />}
       {error && <LoadError text="Couldn't load your materials." onRetry={load} />}
 
       {materials?.length === 0 && (
         <Empty
-          icon="document-text-outline"
           title="No materials yet"
           text="Upload lecture PDFs or photos. Answers will come from your own notes, with page numbers."
         />
       )}
 
-      {materials?.map(m => (
-        <Row
-          key={m.id}
-          icon={m.mimeType === 'application/pdf' ? 'document-text-outline' : 'image-outline'}
-          title={m.fileName}
-          meta={metaOf(m)}
-          metaColor={m.status === 'FAILED' ? C.danger.solid : undefined}
-          busy={m.status === 'PROCESSING'}
-          onDelete={() => remove(m)}
-        />
-      ))}
+      {!!materials?.length && (
+        <Section gap={16} foot="Lecture PDFs or photos, up to 20 MB. Answers come from your own notes, with page numbers.">
+          <Card>
+            {materials.map((m, i) => (
+              <ItemRow
+                key={m.id}
+                first={i === 0}
+                icon={m.mimeType === 'application/pdf' ? 'file' : 'image'}
+                title={m.fileName}
+                detail={metaOf(m)}
+                failed={m.status === 'FAILED'}
+                onDelete={() => remove(m)}
+              />
+            ))}
+          </Card>
+        </Section>
+      )}
 
       <BottomSheet visible={pickOpen} onClose={() => setPickOpen(false)} title="Upload notes">
-        <TouchableOpacity style={st.option} onPress={() => { hLight(); pickPdf(); }} accessibilityRole="button">
-          <View style={s.rowIcon}><Ionicons name="document-text-outline" size={18} color={C.plan.text} /></View>
-          <View style={s.rowText}>
-            <Text style={s.rowTitle}>PDF file</Text>
-            <Text style={s.meta}>Lecture slides or notes, up to 20 MB</Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity style={st.option} onPress={() => { hLight(); pickPhoto(); }} accessibilityRole="button">
-          <View style={s.rowIcon}><Ionicons name="image-outline" size={18} color={C.plan.text} /></View>
-          <View style={s.rowText}>
-            <Text style={s.rowTitle}>Photo of notes</Text>
-            <Text style={s.meta}>Handwritten or printed pages</Text>
-          </View>
-        </TouchableOpacity>
+        <Card>
+          <Row first icon="file" title="PDF file" detail="Lecture slides or notes, up to 20 MB" onPress={() => { hLight(); pickPdf(); }} />
+          <Row icon="image" title="Photo of notes" detail="Handwritten or printed pages" onPress={() => { hLight(); pickPhoto(); }} />
+        </Card>
       </BottomSheet>
     </>
   );
 }
-
-const st = StyleSheet.create({
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xl,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xs,
-  },
-});

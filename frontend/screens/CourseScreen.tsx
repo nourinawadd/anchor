@@ -6,35 +6,37 @@
 // docs/study-frontend.md §1). The Plan tab shows deadlines and planned focus
 // sessions from GET /planner/calendar. The ⋯ menu renames or deletes the course.
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert, Modal,
-  TextInput, ActivityIndicator, RefreshControl,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import AppModal from '../components/AppModal';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
-import Card from '../components/Card';
 import BottomSheet from '../components/BottomSheet';
-import { ui, courseColor } from '../constants/theme';
-import { useResponsive } from '../utils/responsive';
-import { apiFetch } from '../api/client';
-import { getCalendar, type PlanBlock, type StudyTask, type TaskKind } from '../api/planner';
-import type { SessionCategory } from '../store/user';
-import { toDateStr } from '../store/sessions';
-import { addDays, longDay, clock12 } from '../utils/dates';
-import { hLight, hSelection, hSuccess } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
-import { courseForCategory, deleteStudyCourse, type StudyCourse } from '../api/study';
+import { MessageCard } from '../components/PlanCard';
 import ChatsTab from '../components/course/ChatsTab';
 import MaterialsTab from '../components/course/MaterialsTab';
 import QuizzesTab from '../components/course/QuizzesTab';
+import { CourseHeader, LoadError, Loading } from '../components/course/shared';
+import {
+  Button, Card, DialogSurface, Field, GUTTER, RoundButton, Row, Section, Segmented, SmallButton, Tag, Txt, useUI, Spinner, PullRefresh, PullSpinner,
+} from '../ui';
+import { useResponsive } from '../utils/responsive';
+import { apiFetch } from '../api/client';
+import { getCalendar, type PlanBlock, type StudyTask } from '../api/planner';
+import { courseForCategory, deleteStudyCourse, type StudyCourse } from '../api/study';
+import type { SessionCategory } from '../store/user';
+import { toDateStr } from '../store/sessions';
+import { addDays, dayMonth, fullDay, shortDayMonth } from '../utils/dates';
+import { clockText } from '../utils/clock';
+import { KIND_LABEL, openTasksLine } from '../utils/plan';
+import { blockSessionParams } from '../utils/planBlock';
+import { formatMinutes } from '../utils/sessionSetup';
+import { hLight, hSelection, hSuccess } from '../utils/haptics';
 
 type Tab = 'chats' | 'materials' | 'quizzes' | 'plan';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'chats', label: 'Chats' }, { id: 'materials', label: 'Materials' },
   { id: 'quizzes', label: 'Quizzes' }, { id: 'plan', label: 'Plan' },
 ];
-const KIND_LABEL: Record<TaskKind, string> = { EXAM: 'Exam', QUIZ: 'Quiz', ASSIGNMENT: 'Assignment', STUDY: 'Study' };
 const PLAN_DAYS = 60;   // how far ahead the Plan tab looks
 
 // The last tab per course, so coming back from a chat lands on the same tab
@@ -44,10 +46,12 @@ const lastTab = new Map<string, Tab>();
 export const setCourseTab = (categoryId: string, t: Tab) => { lastTab.set(categoryId, t); };
 
 export default function CourseScreen({ nav }: { nav: NavProps }) {
+  const c = useUI();
+  const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const categories = nav.user.categories ?? [];
   const courseId = nav.params.courseId;
-  const course = categories.find(c => c.id === courseId) ?? null;
+  const course = categories.find(x => x.id === courseId) ?? null;
 
   const [tab,        setTabState]   = useState<Tab>(() => lastTab.get(courseId) ?? 'chats');
   const setTab = (t: Tab) => { lastTab.set(courseId, t); setTabState(t); };
@@ -87,8 +91,8 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
     if (!courseId) return;
     setStudyError(false);
     try {
-      const { course: c } = await courseForCategory(courseId, nav.token);
-      setStudy(c);
+      const { course: sc } = await courseForCategory(courseId, nav.token);
+      setStudy(sc);
     } catch (e: any) {
       if (e?.status === 401) { nav.signOut(); return; }
       setStudyError(true);
@@ -100,7 +104,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
 
   // The course was deleted (here or elsewhere): back to the list.
   useEffect(() => {
-    if (!course) nav.backTo('Subjects');
+    if (!course) nav.backTo('Study');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course]);
 
@@ -108,13 +112,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
 
   const startBlock = (b: PlanBlock) => {
     hLight();
-    nav.navigate('CreateSession', {
-      categoryId:  b.categoryId,
-      customName:  b.taskTitle ?? 'Study',
-      minutes:     String(b.durationMinutes),
-      planBlockId: b.id,
-      planTime:    clock12(b.startTime),
-    });
+    nav.navigate('CreateSession', blockSessionParams(b));
   };
 
   const rename = async () => {
@@ -127,7 +125,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
         method: 'PATCH',
         body: JSON.stringify({ name }),
       });
-      nav.updateUser({ categories: categories.map(c => (c.id === course.id ? updated : c)) });
+      nav.updateUser({ categories: categories.map(x => (x.id === course.id ? updated : x)) });
       hSuccess();
       setRenameOpen(false);
     } catch (e: any) {
@@ -146,7 +144,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
       if (study) await deleteStudyCourse(study.id, nav.token).catch(() => {});
       await apiFetch(`/user/categories/${course.id}`, nav.token, { method: 'DELETE' });
       setConfirmDel(false);
-      nav.updateUser({ categories: categories.filter(c => c.id !== course.id) });   // → back to the list
+      nav.updateUser({ categories: categories.filter(x => x.id !== course.id) });   // → back to the list
     } catch (e: any) {
       setBusy(false);
       Alert.alert("Couldn't delete the course", e?.message || 'Please try again.');
@@ -164,47 +162,34 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
   // Chats, materials and quizzes need the study course id first.
   const studyTab = (render: (studyId: string) => React.ReactNode) =>
     study ? render(study.id)
-    : studyError ? (
-      <TouchableOpacity style={styles.emptyBox} onPress={loadStudy}>
-        <Text style={styles.emptyText}>Couldn't open this course's study space. Tap to try again.</Text>
-      </TouchableOpacity>
-    ) : <ActivityIndicator color={ui.color.textMuted} style={styles.spinner} />;
+    : studyError ? <LoadError text="Couldn't open this course's study space." onRetry={loadStudy} />
+    : <Loading />;
+
+  const small = deadlines ? openTasksLine(deadlines, toDateStr(new Date()), dayMonth) : loadError ? 'Tasks unavailable' : ' ';
+  const side = GUTTER + sidePadding;
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
-        <View style={styles.headerTitleRow}>
-          <View style={[styles.headerTile, { backgroundColor: courseColor(course.id, categories) }]}>
-            <Text style={styles.headerTileText}>{course.name.charAt(0).toUpperCase()}</Text>
-          </View>
-          <Text style={styles.headerTitle} numberOfLines={1}>{course.name}</Text>
-        </View>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => { hLight(); setMenuOpen(o => !o); }} accessibilityLabel="Course options">
-          <Ionicons name="ellipsis-horizontal" size={20} color={ui.color.ink} />
-        </TouchableOpacity>
-      </View>
+      <CourseHeader
+        nav={nav}
+        courseId={course.id}
+        title={course.name}
+        small={small}
+        right={<RoundButton icon="dots" label="Course options" onPress={() => { hLight(); setMenuOpen(o => !o); }} />}
+      />
 
-      <View style={[styles.tabs, { marginHorizontal: ui.space.l3 + sidePadding }]}>
-        {TABS.map(t => (
-          <GlassButton
-            key={t.id}
-            style={[styles.tabBtn, tab === t.id && styles.tabBtnOn]}
-            onPress={() => { hSelection(); setTab(t.id); }}
-            accessibilityState={{ selected: tab === t.id }}
-          >
-            <Text style={[styles.tabText, tab === t.id && styles.tabTextOn]}>{t.label}</Text>
-          </GlassButton>
-        ))}
+      <View style={[styles.tabs, { paddingHorizontal: side }]}>
+        <Segmented items={TABS} value={tab} onChange={t => { hSelection(); setTab(t); }} />
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={[styles.body, { paddingHorizontal: side, paddingBottom: 34 + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={tab === 'plan'
-          ? <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={ui.color.inkStrong} />
+          ? <PullRefresh refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />
           : undefined}
       >
+        <PullSpinner on={refreshing} />
         {tab === 'chats' && studyTab(id => (
           <ChatsTab courseId={id} token={nav.token} onAuthError={nav.signOut} onOpenChat={openChat} />
         ))}
@@ -225,52 +210,46 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
 
         {tab === 'plan' && (
           <>
-            <Text style={styles.sectionLabel}>DEADLINES</Text>
-            {deadlines === null && !loadError && <ActivityIndicator color={ui.color.textMuted} style={styles.spinner} />}
-            {loadError && (
-              <TouchableOpacity style={styles.emptyBox} onPress={load}>
-                <Text style={styles.emptyText}>Couldn't load this course's plan. Tap to try again.</Text>
-              </TouchableOpacity>
-            )}
-            {deadlines?.map(t => (
-              <Card key={t.id} flat padding={ui.space.xxl}>
-                <View style={styles.deadlineTop}>
-                  <Text style={styles.deadlineTitle} numberOfLines={1}>{t.title}</Text>
-                  <View style={styles.pillDark}><Text style={styles.pillDarkText}>{KIND_LABEL[t.kind]}</Text></View>
-                </View>
-                <Text style={styles.meta}>
-                  {longDay(t.deadline)}{t.deadlineTime ? ` · ${clock12(t.deadlineTime)}` : ''}
-                </Text>
-              </Card>
-            ))}
-            {deadlines?.length === 0 && (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyText}>No deadlines for this course yet. Add one from the calendar.</Text>
-              </View>
+            <Section title="Deadlines">
+              {deadlines === null && !loadError && <Spinner style={styles.loading} />}
+              {loadError && <LoadError text="Couldn't load this course's plan." onRetry={load} />}
+              {deadlines?.length === 0 && <MessageCard>No deadlines for this course yet. Add one from the calendar.</MessageCard>}
+              {!!deadlines?.length && (
+                <Card>
+                  {deadlines.map((t, i) => (
+                    <Row
+                      key={t.id}
+                      first={i === 0}
+                      icon="cal"
+                      title={t.title}
+                      detail={`${fullDay(t.deadline)}${t.deadlineTime ? `, ${clockText(t.deadlineTime)}` : ''}`}
+                      end={<Tag label={KIND_LABEL[t.kind]} color="coral" />}
+                    />
+                  ))}
+                </Card>
+              )}
+            </Section>
+
+            {deadlines !== null && (
+              <Section title="Planned focus sessions">
+                {blocks.length === 0 ? <MessageCard>No study sessions planned for this course yet.</MessageCard> : (
+                  <Card>
+                    {blocks.map((b, i) => (
+                      <Row
+                        key={b.id}
+                        first={i === 0}
+                        icon="clock"
+                        title={b.taskTitle ?? 'Study'}
+                        detail={`${shortDayMonth(b.dateStr)}, ${clockText(b.startTime)}, ${formatMinutes(b.durationMinutes)}`}
+                        end={<SmallButton icon="play" label="Start" onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`} />}
+                      />
+                    ))}
+                  </Card>
+                )}
+              </Section>
             )}
 
-            <Text style={[styles.sectionLabel, styles.sectionLabelGap]}>PLANNED FOCUS SESSIONS</Text>
-            {blocks.map(b => (
-              <Card key={b.id} flat padding={0} style={styles.blockCard}>
-                <View style={styles.blockText}>
-                  <Text style={styles.blockTitle} numberOfLines={1}>{b.taskTitle ?? 'Study'}</Text>
-                  <Text style={styles.meta}>{longDay(b.dateStr)} · {clock12(b.startTime)} · {b.durationMinutes} min</Text>
-                </View>
-                <GlassButton style={styles.startBtn} onPress={() => startBlock(b)} accessibilityLabel={`Start ${b.taskTitle ?? 'study block'}`}>
-                  <Ionicons name="play" size={10} color={ui.color.onDark} />
-                  <Text style={styles.startBtnText}>Start</Text>
-                </GlassButton>
-              </Card>
-            ))}
-            {deadlines !== null && blocks.length === 0 && (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyText}>No study sessions planned for this course yet.</Text>
-              </View>
-            )}
-
-            <TouchableOpacity style={styles.outlineBtn} onPress={() => nav.navigate('History')} activeOpacity={0.75}>
-              <Text style={styles.outlineBtnText}>Open full calendar</Text>
-            </TouchableOpacity>
+            <Button kind="secondary" icon="cal" label="Open full calendar" onPress={() => nav.navigate('History')} />
           </>
         )}
       </ScrollView>
@@ -278,154 +257,71 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
       {/* ⋯ menu */}
       {menuOpen && (
         <>
-          <TouchableOpacity style={StyleSheet.absoluteFill} onPress={() => setMenuOpen(false)} activeOpacity={1} accessibilityLabel="Close menu" />
-          <View style={styles.menu}>
-            <TouchableOpacity
-              style={styles.menuItem}
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenuOpen(false)} accessibilityRole="button" accessibilityLabel="Close menu" />
+          <Card style={[styles.menu, { top: top + 61, right: side, backgroundColor: c.sheet }]}>
+            <Pressable
+              style={({ pressed }) => [styles.menuItem, pressed && { opacity: 0.7 }]}
               onPress={() => { setMenuOpen(false); setNewName(course.name); setRenameOpen(true); }}
+              accessibilityRole="button"
             >
-              <Text style={styles.menuText}>Rename course</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setMenuOpen(false); setConfirmDel(true); }}>
-              <Text style={[styles.menuText, styles.menuDanger]}>Delete course</Text>
-            </TouchableOpacity>
-          </View>
+              <Txt>Rename course</Txt>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [styles.menuItem, { borderTopWidth: 1, borderTopColor: c.hair }, pressed && { opacity: 0.7 }]}
+              onPress={() => { setMenuOpen(false); setConfirmDel(true); }}
+              accessibilityRole="button"
+            >
+              <Txt tone="danger">Delete course</Txt>
+            </Pressable>
+          </Card>
         </>
       )}
 
       <BottomSheet visible={renameOpen} onClose={() => setRenameOpen(false)} title="Rename course">
-        <TextInput
-          style={styles.input}
+        <Field
+          label="Course name"
           value={newName}
           onChangeText={setNewName}
           maxLength={100}
           autoFocus
           returnKeyType="done"
           onSubmitEditing={rename}
-          accessibilityLabel="Course name"
         />
-        <GlassButton
-          style={[styles.primaryBtn, styles.sheetBtn, (!newName.trim() || busy) && styles.btnOff]}
-          onPress={rename}
-          disabled={!newName.trim() || busy}
-        >
-          {busy ? <ActivityIndicator color={ui.color.onDark} /> : <Text style={styles.primaryBtnText}>Save</Text>}
-        </GlassButton>
+        <Button label="Save" onPress={rename} busy={busy} disabled={!newName.trim()} />
       </BottomSheet>
 
-      {/* Delete confirmation (centred dialog, as in the design) */}
-      <Modal visible={confirmDel} transparent animationType="fade" onRequestClose={() => setConfirmDel(false)}>
-        <View style={styles.dialogScrim}>
+      <AppModal visible={confirmDel} transparent animationType="fade" onRequestClose={() => { if (!busy) setConfirmDel(false); }}>
+        <View style={[styles.scrim, { backgroundColor: c.scrim }]}>
           <View style={styles.dialog}>
-            <Text style={styles.dialogTitle}>Delete {course.name}?</Text>
-            <Text style={styles.dialogText}>{deleteSummary} Your focus history for this course is kept.</Text>
-            <View style={styles.dialogActions}>
-              <TouchableOpacity style={styles.dialogCancel} onPress={() => setConfirmDel(false)} disabled={busy}>
-                <Text style={styles.dialogCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <GlassButton style={styles.dialogDelete} onPress={remove} disabled={busy}>
-                {busy ? <ActivityIndicator color={ui.color.onDark} /> : <Text style={styles.dialogDeleteText}>Delete</Text>}
-              </GlassButton>
-            </View>
+            <DialogSurface>
+              <View>
+                <Txt t="head21" center accessibilityRole="header">Delete {course.name}?</Txt>
+                <Txt t="body14" tone="muted" center style={styles.dialogText}>{deleteSummary} Your focus history for this course is kept.</Txt>
+              </View>
+              <View style={styles.pair}>
+                <Button kind="secondary" label="Cancel" onPress={() => setConfirmDel(false)} disabled={busy} style={styles.half} />
+                <Button kind="coral" label="Delete" onPress={remove} busy={busy} style={styles.half} />
+              </View>
+            </DialogSurface>
           </View>
         </View>
-      </Modal>
+      </AppModal>
     </View>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
+  screen:  { flex: 1 },
+  tabs:    { paddingTop: 16 },
+  body:    { paddingTop: 16, gap: 16 },
+  loading: { paddingVertical: 24 },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-  },
-  headerBtn:      { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTitleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.md },
-  headerTile:     { width: 26, height: 26, borderRadius: ui.radius.xs, alignItems: 'center', justifyContent: 'center' },
-  headerTileText: { fontSize: 13, fontWeight: '700', color: C.onDark },
-  headerTitle:    { ...ui.type.title, color: C.ink, flexShrink: 1 },
+  menu:     { position: 'absolute', width: 200 },
+  menuItem: { height: 44, justifyContent: 'center', paddingHorizontal: 16 },
 
-  tabs: {
-    flexDirection: 'row', gap: ui.space.xs, padding: ui.space.xs,
-    backgroundColor: C.surface, borderRadius: ui.radius.lg,
-  },
-  tabBtn:    { flex: 1, height: 38, borderRadius: ui.radius.sm, alignItems: 'center', justifyContent: 'center' },
-  tabBtnOn:  { backgroundColor: C.inkStrong },
-  tabText:   { ...ui.type.buttonSm, color: C.ink },
-  tabTextOn: { color: C.onDark },
-
-  body: { paddingTop: ui.space.xxl, paddingBottom: 32, gap: ui.space.lg },
-
-  sectionLabel:    { ...ui.type.capsLabel, color: C.textMuted, paddingHorizontal: ui.space.xs },
-  sectionLabelGap: { paddingTop: ui.space.sm },
-  spinner:         { paddingVertical: ui.space.l3 },
-
-  deadlineTop:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: ui.space.md },
-  deadlineTitle: { fontSize: 15, fontWeight: '600', color: C.ink, flexShrink: 1 },
-  meta:          { ...ui.type.caption, color: C.textMuted, marginTop: ui.space.xs },
-  pillDark:      { paddingVertical: 4, paddingHorizontal: ui.space.md, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong },
-  pillDarkText:  { fontSize: 11, fontWeight: '700', color: C.onDark },
-
-  blockCard:  { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl },
-  blockText:  { flex: 1, minWidth: 0 },
-  blockTitle: { ...ui.type.itemTitle, color: C.ink },
-  startBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    height: 32, paddingHorizontal: ui.space.xl, borderRadius: ui.radius.pill, backgroundColor: C.inkStrong,
-  },
-  startBtnText: { fontSize: 12, fontWeight: '600', color: C.onDark },
-
-  emptyBox: {
-    padding: ui.space.xxl, borderRadius: ui.radius.lg,
-    borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
-  },
-  emptyText: { ...ui.type.bodySm, color: C.textMuted },
-
-  primaryBtn: {
-    height: 48, borderRadius: ui.radius.lg, backgroundColor: C.inkStrong,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.sm,
-  },
-  primaryBtnText: { fontSize: 14, fontWeight: '600', color: C.onDark },
-  sheetBtn:       { height: 52, borderRadius: ui.radius.xl },
-  btnOff:         { opacity: 0.5 },
-  outlineBtn: {
-    height: ui.hit, borderRadius: ui.radius.lg, borderWidth: 1, borderColor: C.ink,
-    alignItems: 'center', justifyContent: 'center', marginTop: ui.space.xs,
-  },
-  outlineBtnText: { ...ui.type.buttonSm, color: C.ink },
-
-  menu: {
-    position: 'absolute', top: (Platform.OS === 'ios' ? 50 : 30) + 56, right: ui.space.l3, width: 200,
-    backgroundColor: C.surface, borderRadius: ui.radius.lg, padding: ui.space.sm, ...ui.shadow.sheet,
-  },
-  menuItem:   { height: 42, justifyContent: 'center', paddingHorizontal: ui.space.xl, borderRadius: ui.radius.sm },
-  menuText:   { fontSize: 14, fontWeight: '500', color: C.ink },
-  menuDanger: { fontWeight: '600', color: C.danger.solid },
-
-  input: {
-    height: 48, borderRadius: ui.radius.lg, borderWidth: 1, borderColor: C.border,
-    paddingHorizontal: ui.space.l3, fontSize: 15, color: C.ink, backgroundColor: C.surfaceSunk,
-  },
-
-  dialogScrim:      { flex: 1, backgroundColor: C.scrim, alignItems: 'center', justifyContent: 'center', padding: ui.space.l6 },
-  dialog:           { width: '100%', maxWidth: 360, backgroundColor: C.surface, borderRadius: ui.space.l5, padding: ui.space.l5, gap: ui.space.xl },
-  dialogTitle:      { fontSize: 17, fontWeight: '700', color: C.ink },
-  dialogText:       { ...ui.type.body, color: C.textMuted, lineHeight: 21 },
-  dialogActions:    { flexDirection: 'row', justifyContent: 'flex-end', gap: ui.space.md },
-  dialogCancel: {
-    height: 42, paddingHorizontal: ui.space.l3, borderRadius: ui.radius.pill,
-    borderWidth: 1, borderColor: C.border, justifyContent: 'center',
-  },
-  dialogCancelText: { fontSize: 14, fontWeight: '600', color: C.ink },
-  dialogDelete: {
-    height: 42, minWidth: 84, paddingHorizontal: ui.space.l3, borderRadius: ui.radius.pill,
-    backgroundColor: C.danger.solid, alignItems: 'center', justifyContent: 'center',
-  },
-  dialogDeleteText: { fontSize: 14, fontWeight: '600', color: C.onDark },
+  scrim:      { flex: 1, justifyContent: 'center' },
+  dialog:     { width: '100%', maxWidth: 440, alignSelf: 'center' },
+  dialogText: { lineHeight: 20, marginTop: 6 },
+  pair:       { flexDirection: 'row', gap: 12 },
+  half:       { flex: 1 },
 });

@@ -8,12 +8,12 @@
 
 **On the slide:**
 - **React Native + Expo** — one codebase, a *real native* iOS app (not a web view)
-- **TypeScript** — type safety across 18 screens
+- **TypeScript** — type safety across 32 screens
 - **Custom Dev Client (not Expo Go)** — because we ship our own native modules
 - **EAS Build → TestFlight** — cloud-built, signed, already live for testers
 
 > **Script:**
-> "My part of the project is the front end — the mobile app the user actually touches. It's built with React Native and Expo, which let us write one codebase that compiles to a *real* native iOS app, not a website wrapped in a shell. We used TypeScript throughout for type safety, since the app has 18 screens. One important point: we couldn't use the standard Expo Go app, because Anchor ships with our own custom native modules — so we build a custom development client. And it's not just running locally: we build it in the cloud with EAS and it's already live on TestFlight for real testers."
+> "My part of the project is the front end — the mobile app the user actually touches. It's built with React Native and Expo, which let us write one codebase that compiles to a *real* native iOS app, not a website wrapped in a shell. We used TypeScript throughout for type safety, since the app has 32 screens. One important point: we couldn't use the standard Expo Go app, because Anchor ships with our own custom native modules — so we build a custom development client. And it's not just running locally: we build it in the cloud with EAS and it's already live on TestFlight for real testers."
 
 ---
 
@@ -22,19 +22,21 @@
 **On the slide:**
 - **`App.tsx` = single source of truth** — owns `token`, `user`, `sessions`
 - State flows **down** to every screen; screens call **back up** to update it
-- **Navigation** = a screen-name switch with animated fade transitions (no heavy nav library)
-- Clean separation: `screens/` · `components/` · `store/` · `api/` · `modules/`
+- **Navigation** = a bottom bar (Home, Calendar, Start, Study, Profile) over our own small screen stack with slide transitions (no heavy nav library)
+- **Our own design kit** in `ui/`: colours for day and night, text styles, stickers and moving water
+- Clean separation: `screens/` · `components/` · `ui/` · `store/` · `api/` · `modules/`
 
 ```
-App.tsx ──┬── screens/      (18 UI screens)
-          ├── components/   (Card, Drawer, Timer…)
+App.tsx ──┬── screens/      (32 UI screens)
+          ├── components/   (BottomSheet, Dialog, SessionPill…)
+          ├── ui/           (Card, Button, SessionDial, day and night colours)
           ├── store/        (data models & helpers)
           ├── api/client.ts (one HTTP wrapper + auth)
           └── modules/      (custom native Swift code)
 ```
 
 > **Script:**
-> "Architecturally, we kept it simple and centralized. One file — `App.tsx` — is the single source of truth: it owns who's logged in, the user profile, and their sessions. That state flows down to every screen, and screens call back up when something changes. Instead of a heavy navigation library, navigation is just a screen-name switch with smooth fade transitions. The codebase is cleanly separated: UI lives in `screens` and `components`, our data models in `store`, all networking in a single `api` client, and our native code is isolated in `modules`. So the data flow is very easy to reason about — there's exactly one place that knows the app's state."
+> "Architecturally, we kept it simple and centralized. One file — `App.tsx` — is the single source of truth: it owns who's logged in, the user profile, and their sessions. That state flows down to every screen, and screens call back up when something changes. Instead of a heavy navigation library, navigation is a bottom bar with five tabs over a small stack of screen names, and screens slide in and out. The whole look comes from our own design kit in `ui`: it follows the phone's light and dark setting, and everything that moves reads one shared clock, so the water is always in step and stands still when the user asks for less motion. The codebase is cleanly separated: screens live in `screens` and `components`, our data models in `store`, all networking in a single `api` client, and our native code is isolated in `modules`. So the data flow is very easy to reason about — there's exactly one place that knows the app's state."
 
 ---
 

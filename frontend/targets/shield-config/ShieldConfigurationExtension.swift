@@ -28,18 +28,20 @@ class ShieldConfigurationExtension: ShieldConfigurationDataSource {
     make()
   }
 
+  // iOS allows only a colour, one picture, two texts and the button's colour here (board: AppBlocked).
   private func make() -> ShieldConfiguration {
     let (title, subtitle) = text()
-    // Twilight Indigo and Pale Slate, as in constants/theme.ts.
-    let indigo = UIColor(red: 0x31 / 255.0, green: 0x38 / 255.0, blue: 0x52 / 255.0, alpha: 1)
-    let slate = UIColor(red: 0xC3 / 255.0, green: 0xCA / 255.0, blue: 0xD4 / 255.0, alpha: 1)
+    let night = UITraitCollection.current.userInterfaceStyle == .dark
+    func rgb(_ hex: UInt32) -> UIColor {
+      UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
     return ShieldConfiguration(
-      backgroundColor: indigo,
-      icon: UIImage(systemName: "lock.fill")?.withTintColor(.white, renderingMode: .alwaysOriginal),
-      title: ShieldConfiguration.Label(text: title, color: .white),
-      subtitle: ShieldConfiguration.Label(text: subtitle, color: slate),
-      primaryButtonLabel: ShieldConfiguration.Label(text: "OK", color: indigo),
-      primaryButtonBackgroundColor: .white
+      backgroundColor: rgb(night ? 0x222B42 : 0xDCE6FD),
+      icon: UIImage(named: night ? "AnchorNight" : "AnchorDay"),
+      title: ShieldConfiguration.Label(text: title, color: rgb(night ? 0xEDF0F7 : 0x1C2030)),
+      subtitle: ShieldConfiguration.Label(text: subtitle, color: rgb(night ? 0xC6CDDC : 0x434A5E)),
+      primaryButtonLabel: ShieldConfiguration.Label(text: "OK", color: rgb(night ? 0x1C2030 : 0xFFFFFF)),
+      primaryButtonBackgroundColor: rgb(night ? 0xAFC4EA : 0x3461C9)
     )
   }
 

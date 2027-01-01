@@ -25,6 +25,8 @@ Run every section **once per account type** and record the result in the table a
 - **Email-linked** — sign up with password, then sign in with Google/Apple using the **same email**
   (should land on the *same* account, not a duplicate)
 
+Go through the whole list once by day and once at night (the phone's Dark setting), see section 16.
+
 Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 
 ---
@@ -49,7 +51,7 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] Tap the ring: the Time sheet opens with the wheels on the current duration, every time it's opened.
 - [ ] Drag a wheel down slowly and fast: the sheet doesn't move or close. Dragging the title down still closes it.
 - [ ] Done saves the time and is disabled at 0 min. Closing the sheet another way keeps the old time.
-- [ ] Other sheets (Settings, Planner, Subjects) still scroll and close with a swipe down.
+- [ ] Every other sheet (Settings, Notifications, Memory, Planner, Study, a course, Breaks, Focus mode, Focus Coach) closes with a swipe down that starts anywhere on it. One too tall for the screen scrolls first, and closes from its top.
 - [ ] Session defaults with Pomodoro on: New Session opens on Pomodoro, except when a length is pre-filled.
 
 **Session**
@@ -68,9 +70,16 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] After a fully skipped day with no freeze, the next qualifying session resets the current streak to 1.
       (With a freeze, see section 13.)
 - [ ] Longest streak never decreases.
+- [ ] With Apple Calendar on, finish a session, then delete it in Calendar or with Settings → Delete all sessions: it isn't under Today on the Dashboard. Your own calendar events still are.
+- [ ] Delete one session in the Calendar tab: its copy stays in the Anchor calendar in Apple Calendar.
+- [ ] Settings → Delete all sessions: the alert says how many copies go from Apple Calendar. Cancel keeps everything. Delete all removes them, also copies of sessions deleted earlier, and keeps an event you added to the Anchor calendar yourself. With no copies or no Calendar access, the alert doesn't mention them.
+- [ ] Delete the whole Anchor calendar in Apple Calendar, then finish a session: a new Anchor calendar with the copy appears.
 
 ## 4. Analytics (`AnalyticsScreen`)
-- [ ] Day / Week / Month filter cards switch the data and the bar chart.
+- [ ] Day / Week / Month switch the data and the bars. Tapping them quickly ends on the last one tapped. The bars grow only the first time a period loads.
+- [ ] Week ends with "Today". Day names its hours in the phone's 12-hour or 24-hour format.
+- [ ] The three rows open Focus health, Recall Cards and Temptations. A new account shows "0 hours", "—" in the numbers and no bars.
+- [ ] Airplane mode, a period not opened before: "Couldn't load your focus time. Tap to try again."
 - [ ] Total focus minutes, completion rate, average focus score, and best hour look correct.
 - [ ] Bar chart minutes reflect **completed** sessions only (abandoned sessions don't add bars).
 - [ ] Health score and its breakdown (consistency / completion / volume) respond to your goals.
@@ -89,13 +98,16 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 ## 7. Settings & NFC (`SettingsScreen`, `ProfileScreen`, `NFCScreen`, `NFCSetupScreen`)
 - [ ] Change daily/weekly goals → Analytics health-score targets shift accordingly.
 - [ ] Change timezone → "today"/streak boundaries follow the new zone.
-- [ ] Change default timer mode/duration → reflected on the next Create Session.
+- [ ] Change default timer mode/duration → reflected on the next Create Session. A time set on the dial lasts only for that visit, and survives going to "Add an NFC tag" or the scan and back.
 - [ ] Register an NFC tag, see it listed, delete it.
 - [ ] Verify a registered tag → valid; an unknown tag → invalid.
 
 ## 8. Cross-cutting
 - [ ] No console/red-box errors during any flow.
-- [ ] Screen transitions (fade animations) and the drawer overlay behave on all listed screens.
+- [ ] The bottom bar (Home, Calendar, Start, Study, Profile) opens the first screen of each tab. There is no drawer and no menu button.
+- [ ] The bar shows on Home, Calendar, Study, Study Planner, Profile, Milestones, Analytics, AI Insights and Settings, with the right tab on. Other screens have no bar and a back button.
+- [ ] Opening a screen slides it in from the right, and back slides it out.
+- [ ] Minimise a session: the pill sits above the bar on every screen, and the last item of a page can still be scrolled clear of it.
 - [ ] Backgrounding the app mid-session and returning keeps the timer state sane.
 
 ## 9. Custom Breaks (Countdown only)
@@ -114,19 +126,19 @@ On **New Session**, open **Breaks** and choose **My own**.
 
 **Planned break**
 - [ ] Add one planned break (after 1 min, 1 min long) and start. After 1 min of focus the break starts
-      by itself: ring shows the break countdown labelled **BREAK**, and "Focus resumes with mm:ss left"
+      by itself: the boat sails in, the dial shows the break countdown over the word "break", and "Focus resumes with mm:ss left"
       shows the focus time that was left.
 - [ ] Pausing during focus delays the break by the paused time (only focus time counts toward it).
-- [ ] When the break runs out, focus resumes on its own with exactly that saved time.
+- [ ] When the break runs out, focus resumes on its own with exactly that saved time. The boat sails away, the water rises, and the focus time fades in. The countdown doesn't wait for it.
 - [ ] The planned break does not fire a second time.
-- [ ] End the session: the summary shows **six** cards — **Focus Time**, **Break Time**, **Breaks Taken**
-      (= 1), Focus Score, Apps Blocked, Distractions. Focus Time excludes the break.
-- [ ] History shows the session with "· 1 break" on its row.
+- [ ] End the session: the summary shows two lines of numbers: **Focus time** and **Focus score**, then **Breaks taken** (= 1) and **Break time**.
+      Focus time excludes the break.
+- [ ] History shows the session with "1 break" on its row.
 
 **On-demand breaks**
-- [ ] Turn **On-demand breaks** on and set *Max breaks* = 3 and *Max total* = 10 min. During focus, **Take a break** appears next to Pause.
-- [ ] Tap it: the sheet offers 5 / 10 / 15 min + Custom, with 15 disabled (longer than the 10 min left).
-      Take 5 min → the break starts only after the server confirms.
+- [ ] Turn **On-demand breaks** on and set *Max breaks* = 3 and *Max total* = 10 min. During focus, **Take a break** appears above Pause.
+- [ ] Tap it: the sheet offers 5 / 10 min + Custom, and no 15 (longer than the 10 min left).
+      Choose 5 min and tap "Start 5 min break" → the break starts only after the server confirms.
 - [ ] Tap **End break** after about 1 min, open the sheet again: it says 9 min left (only the minute
       actually used counts), so 5 is still available. Take 5 min and let it run out.
 - [ ] Open it once more: 4 min left, only Custom (1–4 min) works. Take 4 min and let it run out.
@@ -167,11 +179,11 @@ On **New Session**, open **Breaks** and choose **My own**.
       opens the Breaks sheet. The session has no "Take a break" button.
 - [ ] Focus/break rounds, app blocking (unblocked in Pomodoro breaks), notifications and Live Activity
       behave as before.
-- [ ] Summary shows the usual four cards with **Duration**; History rows have no "· breaks".
+- [ ] Summary shows one line of numbers (**Focus time**, **Focus score**) and no break numbers; History rows say nothing about breaks.
 - [ ] Killing and reopening mid-Pomodoro resumes the right round with its real number of rounds.
 
-**If the break cards don't appear on the summary:** check the session's History row.
-- Row shows "· N breaks" but the summary doesn't → bug in the end-of-session totals (note what you did).
+**If the break numbers don't appear on the summary:** check the session's History row.
+- Row shows "N breaks" but the summary doesn't → bug in the end-of-session totals (note what you did).
 - Row shows no breaks either → no break was recorded (check the mock is on, and that a break actually
   started before you ended the session).
 
@@ -184,10 +196,10 @@ Manually, check the real screen:
 - [ ] **Loading:** changing the duration quickly shows no flicker or spinner; the warning (if any)
       appears ~1 s after you stop.
 - [ ] **Backend down / airplane mode:** no warning and no error alert; Start still works.
-- [ ] **Elevated risk** (an account where long sessions were often abandoned): a dark card appears above
+- [ ] **Elevated risk** (an account where long sessions were often abandoned): a coral note appears above
       Start with the suggestion (e.g. "Try 25 minutes?"), the measured figure, and any confidence note.
-- [ ] **Use N min** sets the duration to that value and hides the card. **Use Pomodoro** sets Breaks to Pomodoro.
-- [ ] **Keep my plan** / ✕ hides the card for the rest of this visit to the screen.
+- [ ] **Use N min** sets the duration to that value and hides the note. **Use Pomodoro** sets Breaks to Pomodoro.
+- [ ] **Keep my plan** / ✕ hides the note for the rest of this visit to the screen.
 - [ ] Start is never disabled or delayed by the warning, with or without NFC.
 - [ ] After starting, `GET` the prediction in Mongo (`focusriskpredictions`): its `sessionId` is the new session.
 
@@ -201,6 +213,9 @@ tap-link check (`utils/deepLink.test.ts`).
 
 - [ ] **Countdown:** the timer ticks on the Lock Screen, in the Dynamic Island and in the Watch Smart Stack.
 - [ ] **Pause** in the app: all three freeze and show "Paused". **Resume:** they tick again.
+- [ ] **The water after a pause:** pause halfway through, wait a minute, resume. The water on the Lock Screen and the bar in the open Dynamic Island carry on from where they stood. They don't jump back or start again. The same after a break, for the focus time that is left.
+- [ ] The card is light by day and dark at night. The Dynamic Island and the Watch are always dark.
+- [ ] Break: the boat sits on the wave. Pomodoro: one circle for each round, the running one half full.
 - [ ] **Countdown runs out with the phone locked** (2-min session, app in the background): the Watch and
       Lock Screen switch to "Session complete" without opening the app.
 - [ ] **Pomodoro phase runs out in the background** (1-min work): the card shows "Open Anchor to continue".
@@ -240,25 +255,29 @@ or run locally): an older backend ignores the mode, so Strict never gets a strik
 - [ ] Tap "Blocked apps": the sheet closes, then the Screen Time picker opens. The row shows the new selection afterwards.
 
 **Shield** (Screen Time access and at least one app selected)
-- [ ] Medium, Countdown and Pomodoro: selected apps are shielded during focus. Top label "MEDIUM MODE", status "Locked".
+- [ ] Medium, Countdown and Pomodoro: selected apps are shielded during focus. Top label "Medium mode", status "Locked".
 - [ ] Easy and Strict: nothing is shielded. Status reads "Focusing".
 - [ ] Easy and Medium: Stop early → the session is abandoned as before, with no strike in History.
 - [ ] Easy and Strict: no blocked-apps card and no blocked-attempts row on the session screen or the summary.
 
 **Stopping** (register an NFC tag first)
 - [ ] Easy and Medium, with a tag: Stop early → "End Session?" → "End Session". No tag scan.
-- [ ] Easy, Medium and Strict: let the timer finish, tap Stop → "View Summary" opens the summary. No tag scan.
+- [ ] Every mode: let the timer finish. The anchor drops, the wave crosses the screen and the summary opens by itself. No tag scan.
+- [ ] Airplane mode on just before the end: the wave waits, then the summary opens.
+- [ ] Pomodoro with two rounds: it finishes after the last focus round, without a last break. Also with the phone locked through the end: the scene plays after unlocking.
+- [ ] Minimise and let it end: the pill says "Complete", and tapping it plays the scene.
+- [ ] Reduce Motion on: 00:00 for a moment, then the summary.
 - [ ] The session screen never says "NFC tag required to stop" for Easy, Medium or Strict.
 - [ ] A session with no mode (started on an older build, then resumed): Stop still asks for the tag.
 - [ ] Start with NFC still works in every mode.
 
 **Summary**
-- [ ] The summary shows "EASY MODE" / "MEDIUM MODE" / "STRICT MODE" above the title.
+- [ ] The summary shows the session name and the mode under the title ("IELTS writing, Hard mode").
 - [ ] Strict, airplane mode on, Stop early → "End anyway": the summary still shows the strike, score 0 and "This session doesn't count toward your streak."
 
 **Strict: leaving and locking**
 - [ ] Leave for about 5 s (home screen, or another app) and come back: the session continues, and the warning notification is removed.
-- [ ] Leave for 15 s: a "Come back to Anchor" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "· Strict".
+- [ ] Leave for 15 s: a "Come back to Anchor" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "Strict" on its row.
 - [ ] Lock the phone for a minute, then unlock: the session continues, with no notification.
 - [ ] Open another app, lock the phone within 5 s, unlock (you land in that app) and stay: the warning arrives, and the session ends with a strike 10 s after leaving.
 - [ ] Pull down Control Center or Notification Center for 15 s: the session continues.
@@ -346,7 +365,7 @@ session counts, and there are no freezes.
       doesn't drop. After it ends, yesterday counts and today is still open.
 
 **Freezes (Daily)**
-- [ ] After 7 focus days in a row from the release day on, the Dashboard shows 1 freeze (snowflake), and the Profile shows "1 of 2 freezes".
+- [ ] After 7 focus days in a row from the release day on, the Dashboard shows 1 freeze (an iceberg), and the Profile shows "1 of 2 freezes".
 - [ ] After 14 days, 2 freezes. After 21, still 2.
 - [ ] Miss one day with a freeze: the next time the app opens, the Dashboard shows "A freeze kept your N-day streak alive."
       The streak hasn't grown. Freezes went down by 1.
@@ -381,7 +400,7 @@ session counts, and there are no freezes.
 - [ ] A new account in the Americas: the first evening session counts for that local day (not the next UTC day).
 
 **Milestones and Profile**
-- [ ] Drawer → tap the name: the Profile opens (avatar, name, email, member since). Change password, sign out and delete account are only in Settings.
+- [ ] Profile tab: the Profile opens (initial, name, "Since September 2026"). Its card shows the newest four milestones and the next one. Change password, sign out and delete account are only in Settings.
 - [ ] Sessions and Total focus count completed sessions only; they match `GET /api/user/stats`, including accounts with more than 100 sessions.
 - [ ] Best streak and the streak card match `GET /api/streak` (`longest`, `current`, `freezes`).
 - [ ] An account with old history: the first Profile visit shows past milestones as earned, and no session summary announces them.
@@ -392,10 +411,10 @@ session counts, and there are no freezes.
 - [ ] Weekly with a goal of 5+ days: Steady Week after the first week met, Moored after 5. With a goal of 1–4 days, the
       Profile shows them locked ("…with a goal of 5+ focus days a week"), however many weeks are met.
 - [ ] A 90-minute session completed: "Milestone: Deep Dive". Ended early at 89 minutes: no milestone.
-- [ ] Locked milestones are dimmed, with their requirement and progress ("6.5 of 10 hours"). Holding the Line and Iron Grip say "Not counted yet" where shield taps can't be counted.
+- [ ] Milestones screen: earned ones show their picture and date, locked ones a padlock and their progress ("6.5 of 10 h"). A tap opens the requirement. Holding the Line and Iron Grip say "Not counted yet" where shield taps can't be counted.
 - [ ] Delete the sessions that earned a milestone: it stays earned.
 - [ ] Two sessions finished while Anchor was closed, both earning milestones: the one summary lists both sets, each once.
-- [ ] VoiceOver reads each milestone row and the freeze count.
+- [ ] VoiceOver reads each milestone and the freeze count.
 
 **Temptations Resisted** (iPhone; the app names need a new EAS build)
 - [ ] Medium: open a blocked app 3 times (more than 5 s apart, tapping OK each time) and finish the session: "You reached for blocked apps 3 times and stayed anchored."
@@ -404,11 +423,12 @@ session counts, and there are no freezes.
 - [ ] Easy, Strict, a session ended early and a strike show no line, and don't change the total.
 - [ ] Attempts during a Custom Break that keeps apps blocked don't count.
 - [ ] New build: the summary lists each app with its icon, name and count. An app blocked through a category may show the category. Websites show too.
-- [ ] Analytics shows the total and the past week's top 3 apps. The Profile shows the total, and progress on Holding the Line and Iron Grip ("3 of 50 temptations").
+- [ ] Analytics shows the total and the past week's top 3 apps. Milestones shows the progress on Holding the Line and Iron Grip ("3 of 50").
 - [ ] Kill Anchor mid-session, make attempts, relaunch after the end: the summary counts them, once.
 - [ ] Airplane mode at the end: the line shows, and reconnecting doesn't count the session again.
 - [ ] Another account on the same phone starts from its own total.
 - [ ] Hard still gives a strike on the 3rd attempt.
+- [ ] Hard strike, 3 tries on one app: the summary lists that app with "3 times" under "What you tried to open". One try on each of 3 apps: all three, "1 time" each. Also when Anchor was closed past the end. The total in Analytics doesn't change. A strike in Strict shows no list.
 - [ ] Hard strike with Anchor closed until after the planned end, and offline: the strike is still given.
 - [ ] Hard: a tap during a Custom Break that unlocks apps doesn't count; in one that keeps them blocked it does.
 - [ ] Medium and Hard with attempts: the session screen counts them, but the server gets no `POST /sessions/:id/log`, and History shows no blocked attempts.
@@ -416,7 +436,7 @@ session counts, and there are no freezes.
 **Recall Cards** (needs a backend with `/api/recall`)
 - [ ] New Session shows Study / Other at the top, Study the first time and then the last choice. Not shown for a Study Planner block.
 - [ ] Complete a Study session: the summary asks "What's one thing you learned?". Other, ended early, a strike or an offline end: it doesn't.
-- [ ] The keyboard doesn't cover the input or Save. Return closes the keyboard. Skip hides the card.
+- [ ] The keyboard doesn't cover the input or Save. Return closes the keyboard. Done leaves without a card.
 - [ ] Save a note: an AI question appears. Try "Use this question", "Edit question" and "Keep my note" on three sessions.
 - [ ] An Arabic note gets an Arabic question, shown right to left.
 - [ ] With no `GEMINI_API_KEY`: the question is "What did you learn in … on …?" and can still be edited.
@@ -425,13 +445,80 @@ session counts, and there are no freezes.
 - [ ] Got it: due again 3 days after it was created. Forgot: due again tomorrow. Skip: still due.
 - [ ] With 5 cards due, the warm-up shows 3. The back arrow returns to New Session with the setup kept.
 - [ ] Airplane mode in the warm-up: "Couldn't save your answer". Retrying online counts once; skipping starts the session.
-- [ ] Analytics shows Study and Other time, and the Recall Cards card with accuracy by week. The Profile shows the same totals.
+- [ ] Analytics shows Study and Other time, and its Recall accuracy row opens the totals with accuracy by week.
 - [ ] Against an older backend: no note, no warm-up, no stats card, and sessions start and end as before.
 
 **Compatibility** (before release)
 - [ ] An older App Store build against the new backend: sessions start and end, the Dashboard and summary show a streak, Settings saves, and nothing errors.
 - [ ] Each Focus Mode, Pomodoro, Custom Breaks, a Planner session and the Live Activity (Lock Screen, Dynamic Island, Watch) work as in sections 9, 11 and 12.
 - [ ] Sign out and in as another account: the Dashboard never shows the previous account's streak.
+
+## 14. Study and the planner (`StudyScreen`, `PlannerScreen`, `PlanInputScreen`, `PlanReviewScreen`, `PlanPreviewScreen`, `StudyHoursScreen`)
+(automated: `utils/plan.test.ts` covers the next block, what is left and the next deadline)
+- [ ] Study with no course: the sentence and "Add a course". One course: one wide tile. Two: side by side. Three: the third under them, and no "Add a course".
+- [ ] Add a course: the keyboard doesn't cover the button, and the new tile shows at once. The count says "1 of 3", "2 of 3".
+- [ ] No plan: "No study plan yet", no Start and no "Open plan". Every session done or skipped: "Nothing left to study" and "Open plan".
+- [ ] With a plan: "Up next" is the same session as the first one left on the Planner. Start opens New Session filled in with it.
+- [ ] While a planned session runs, "Up next" and its Planner row show "Open", which returns to it.
+- [ ] Airplane mode, first open: "Couldn't load your plan. Tap to try again." and "Tasks unavailable" on the tiles. Pulling down once online fixes both.
+- [ ] "Next deadline" on Study and on Home is the same task (Home only looks 14 days ahead).
+- [ ] Swipe down on any part of the octopus's sheet, also on a row and near the bottom: it follows the finger and closes, and no row opens. A short pull springs back. A tap on a row still works.
+- [ ] The octopus on Study and AI Insights: Focus Coach opens the coach, Ask anything opens the chat. Your courses opens Study from AI Insights. On Study it opens the course; with two or three it lists them first; with none it opens Add a course.
+- [ ] Tap the octopus many times quickly, and a row of its sheet many times: one sheet or screen opens, and the app still answers. The same for opening and closing any sheet quickly.
+- [ ] Focus Coach: swipe down on a message, on the empty space and on the title closes it. So it does on plain text in the other sheets (Focus health, a milestone). In the coach, the conversation closes it while it fits, also after the keyboard was open. A long one first scrolls to its top; the header always closes it.
+- [ ] Every wait shows the porthole with the sea in it: Analytics periods, pull to refresh, buttons that are working.
+- [ ] Plan from a sentence: Continue shows "Reading your tasks…", then the tasks. Add manually opens one empty task.
+- [ ] Check your tasks: taps change the subject and type, the date sheet has no past days, − and + step 15 minutes. A task without a subject or name blocks "Make my plan", and the button says why.
+- [ ] Edit tasks from the draft opens the saved tasks, and Make my plan returns to the new draft. Approve returns to the Planner with "Plan saved".
+- [ ] Move and skip a session: it gets the tag Moved or Skipped. Moving it into the past or over another one shows why it can't.
+- [ ] A missed session: the "See updated plan" note opens a new draft; "Not now" hides it.
+- [ ] Study hours: opened from Study, Save returns to Study; opened from the Planner, it returns there. All days off: Save is off.
+- [ ] A phone set to 12-hour time: the hours, the rows and the move sheet show AM and PM, and nothing is cut off.
+- [ ] The assistant's "Do you want me to add this?": Add saves the task, Edit opens it in Check your tasks.
+
+## 15. A course, its chats, quizzes and cards (`CourseScreen`, `CourseChatScreen`, `QuizScreen`)
+(automated: `utils/plan.test.ts` covers the line under the course's name)
+- [ ] Each tab empty, full, and in airplane mode ("Tap to try again."). The line under the name says "1 open task, exam on 9 Jan" or "No open tasks".
+- [ ] ⋯ opens the menu under the button; a tap outside closes it. Rename: the keyboard doesn't cover Save. Delete asks first.
+- [ ] Upload a PDF and a photo: "Reading…", then "Ready, 24 pages". A file that can't be read says why in red.
+- [ ] A new chat: the suggestions wrap above the input and disappear after the first question.
+- [ ] Ask something from the notes: "From your notes", and (p. N) in the text and the page chips open the page. Ask something else: "General explanation" and "Not from your notes."
+- [ ] While an answer is on its way, three dots rise one after the other in a glass bubble. With Reduce Motion they stay still.
+- [ ] Type with the keyboard open: the input sits right above it and the last message can still be reached.
+- [ ] Thumbs up, then down, then off: the circle follows, and it's still there after reopening the chat.
+- [ ] New quiz: Quiz / Flashcards changes the title and the button; − and + stop at 3 and 15. The sheet can't be closed while it's made: swiped down, it comes back up.
+- [ ] A quiz without a topic, with a weak topic in My memory: back on Quizzes, the note says which one was added.
+- [ ] Take a quiz: Next needs an answer, Previous keeps the answers, Submit needs all of them. 60% or more shows the happy octopus, less the thinking one. Missed questions come first.
+- [ ] Flashcards: a tap changes the words, Next goes back to the question side, the last one says Done. A long answer makes the card taller.
+- [ ] While a session runs, the session pill covers neither the chat input nor the quiz buttons.
+
+## 16. The look: day and night, motion, sizes, VoiceOver
+**Day and night**
+- [ ] Switch the phone between Light and Dark with Anchor open: every screen, sheet, sticker and the status bar change at once, also in the middle of a session.
+- [ ] Night: stars twinkle on the cards with water (Home, Study, Planner, New plan, Profile, quiz result). By day there are none.
+- [ ] Night: the app names in Temptations resisted and on the summary stand on a light tile and can be read.
+- [ ] The app icon follows Light, Dark and Tinted on the Home Screen.
+
+**Opening and ending**
+- [ ] Cold start: the octopus comes up, the anchor goes down, both leave, and the app is there. A tap skips it once the app is ready.
+- [ ] A session ends: the anchor tugs, drops and lands, the wave crosses the screen, and the summary is behind it. Nothing has to be tapped.
+
+**Reduce Motion** (Settings → Accessibility → Motion, on)
+- [ ] The opening is a still picture for about a second.
+- [ ] Water, boats, stars and stickers stand still on every screen. The water in the timer still rises with the time.
+- [ ] A break starts and ends without a scene. A session ends with 00:00 for a moment, then the summary.
+- [ ] Turning it on and off with Anchor open works at once.
+
+**Sizes**
+- [ ] Largest text size: nothing is cut off or overlaps on Home, New session, a running session, Profile and Settings. Long pages scroll.
+- [ ] A small iPhone (SE): the last button of every page, sheet and form can be reached, also with the keyboard open.
+- [ ] iPad: pages stand in one column in the middle; the bar, the pill, sheets and dialogs are centred too.
+
+**VoiceOver**
+- [ ] Every button says what it does. Stickers, water and stars are skipped.
+- [ ] The timer is read as one thing, for example "24 minutes 10 seconds remaining", with "paused" or "of the break" when that is so.
+- [ ] Calendar: on a finished session, swipe up or down to "Delete" and double-tap. The row goes, and Undo is offered.
+- [ ] Notification hours: swipe up or down on the wheel changes the hour.
 
 ---
 
@@ -452,5 +539,9 @@ session counts, and there are no freezes.
 | 11. Live Activity/Watch |          |        |       |              |       |
 | 12. Focus Modes         |          |        |       |              |       |
 | 13. Gamification        |          |        |       |              |       |
+| 14. Study & planner     |          |        |       |              |       |
+| 15. Course, chat, quiz  |          |        |       |              |       |
+| 16. Look, by day        |          |        |       |              |       |
+| 16. Look, at night      |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________

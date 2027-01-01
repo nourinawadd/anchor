@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Text, TouchableOpacity, StyleSheet, Platform, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, radii, fontSize } from '../constants/theme';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GUTTER, Icon, Txt, lift, radius, useUI, type IconName } from '../ui';
+import { useResponsive } from '../utils/responsive';
 
 /** What the live session reports to App for the pill. Sent only on changes. */
 export type LiveSessionInfo = {
@@ -23,7 +24,17 @@ function fmt(secs: number) {
  * runs in the background. Ticks itself from endsAtMs, so the session doesn't
  * have to report every second. Tapping returns to the session.
  */
-export default function SessionPill({ info, onPress }: { info: LiveSessionInfo | null; onPress: () => void }) {
+export default function SessionPill({ info, onPress, aboveBar, besideAssistant }: {
+  info: LiveSessionInfo | null;
+  onPress: () => void;
+  /** The bottom bar is showing: sit above its Start button. */
+  aboveBar: boolean;
+  /** Leave room at the right for the assistant button. */
+  besideAssistant: boolean;
+}) {
+  const c = useUI();
+  const insets = useSafeAreaInsets();
+  const side = GUTTER + useResponsive().sidePadding;
   const [, setTick] = useState(0);
   const ticking = info?.endsAtMs != null;
 
@@ -37,54 +48,38 @@ export default function SessionPill({ info, onPress }: { info: LiveSessionInfo |
     ? (info.endsAtMs - Date.now()) / 1000
     : info?.frozenSecs ?? 0;
   const label = info?.label ?? 'Focus';
-  const icon  = label === 'Break' ? 'cafe-outline'
+  const icon: IconName = label === 'Break' ? 'cup'
     : label === 'Paused' ? 'pause'
-    : label === 'Complete' ? 'checkmark'
-    : 'timer-outline';
+    : label === 'Complete' ? 'check'
+    : 'anchor';
 
   return (
-    <View style={styles.wrap} pointerEvents="box-none">
-      <TouchableOpacity
-        style={styles.pill}
-        onPress={onPress}
-        activeOpacity={0.85}
-        accessibilityRole="button"
-        accessibilityLabel={`Return to session ${info?.name ?? ''}`}
-      >
-        <View style={styles.iconWrap}>
-          <Ionicons name={icon} size={15} color={colors.white} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.name} numberOfLines={1}>{info?.name ?? 'Session in progress'}</Text>
-          <Text style={styles.label}>{label}</Text>
-        </View>
-        <Text style={styles.time}>{fmt(secs)}</Text>
-        <Ionicons name="chevron-up" size={16} color="rgba(255,255,255,0.7)" />
-      </TouchableOpacity>
-    </View>
+    <Pressable
+      style={({ pressed }) => [styles.pill, {
+        left: side, right: besideAssistant ? side - GUTTER + 112 : side,
+        bottom: aboveBar ? 122 : insets.bottom + 8,
+        borderColor: c.line, backgroundColor: c.sheet, boxShadow: lift(c), opacity: pressed ? 0.8 : 1,
+      }]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Return to session ${info?.name ?? ''}`}
+    >
+      <Icon name={icon} size={18} />
+      <View style={styles.text}>
+        <Txt t="strong14" numberOfLines={1}>{info?.name ?? 'Session in progress'}</Txt>
+        <Txt t="tiny12" tone="muted" numberOfLines={1}>{label}</Txt>
+      </View>
+      <Txt t="number18" style={styles.time}>{fmt(secs)}</Txt>
+      <Icon name="next" size={16} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    position: 'absolute', left: 0, right: 0,
-    bottom: Platform.OS === 'ios' ? 34 : 20,
-    alignItems: 'center', paddingHorizontal: spacing.lg,
-  },
   pill: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-    width: '100%', maxWidth: 460,
-    backgroundColor: colors.ink, borderRadius: radii.full,
-    paddingVertical: spacing.sm + 2, paddingLeft: spacing.sm + 2, paddingRight: spacing.lg,
-    shadowColor: colors.black, shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.22, shadowRadius: 14, elevation: 8,
+    position: 'absolute', height: 48, borderWidth: 1, borderRadius: radius.pill,
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16,
   },
-  iconWrap: {
-    width: 32, height: 32, borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  name:  { fontSize: fontSize.sm, fontWeight: '700', color: colors.white },
-  label: { fontSize: fontSize.xs, color: 'rgba(255,255,255,0.6)', marginTop: 1 },
-  time:  { fontSize: fontSize.lg, fontWeight: '700', color: colors.white, fontVariant: ['tabular-nums'] },
+  text: { flex: 1, minWidth: 0 },
+  time: { fontVariant: ['tabular-nums'] },
 });

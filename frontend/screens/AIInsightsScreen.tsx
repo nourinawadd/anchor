@@ -2,29 +2,19 @@
 // Screen 1 of the "AI Insights + Study" design: personalized insights from
 // /api/ai/insights.
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  StyleSheet,
-  Platform,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
-import Card from '../components/Card';
-import PillBadge from '../components/PillBadge';
-import AssistantChooserSheet, { type AssistantKind } from '../components/AssistantChooserSheet';
-import FocusCoachSheet from '../components/FocusCoachSheet';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AssistantButton from '../components/AssistantButton';
+import { MessageCard } from '../components/PlanCard';
 import { NavProps } from '../App';
 import { apiFetch, cachedFetch, peekCached } from '../api/client';
-import { ui } from '../constants/theme';
+import {
+  Button, Card, GUTTER, LinkButton, Note, OctoThinking, ProgressBar, Section, SubHeader, TAB_BAR_SPACE, Tag, Txt, useUI,
+  type BadgeColor, Spinner, PullRefresh, PullSpinner,
+} from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
-import { addDays, shortDay } from '../utils/dates';
-import { GlassButton } from '../components/Glass';
+import { addDays, dayMonth, shortDay } from '../utils/dates';
 
 const RECENT_COUNT = 5;    // sessions listed in "Sessions this is based on"
 const BASIS_DAYS   = 30;   // the backend builds the insight from the last 30 days
@@ -52,18 +42,28 @@ type InsightResponse = {
   sessionsNeeded?: number;
 };
 
-const sentenceCase = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+const RISK: Record<string, { label: string; color: BadgeColor }> = {
+  low: { label: 'Low risk', color: 'foam' }, medium: { label: 'Medium risk', color: 'urchin' }, high: { label: 'High risk', color: 'coral' },
+};
 
-// "Updated just now / 25m ago / 4h ago / Jun 9".
+/** "Late evening sessions, long gaps between sessions" */
+const sentence = (parts: string[]) => {
+  const all = parts.map(p => p.charAt(0).toLowerCase() + p.slice(1)).join(', ');
+  return all.charAt(0).toUpperCase() + all.slice(1);
+};
+
+// "Updated just now / 25 min ago / 4 h ago / 9 Jun".
 const timeAgo = (iso: string) => {
   const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
   if (mins < 1)   return 'just now';
-  if (mins < 60)  return `${mins}m ago`;
-  if (mins < 48 * 60) return `${Math.floor(mins / 60)}h ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (mins < 60)  return `${mins} min ago`;
+  if (mins < 48 * 60) return `${Math.floor(mins / 60)} h ago`;
+  return dayMonth(toDateStr(new Date(iso)));
 };
 
 export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
+  const c = useUI();
+  const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   // Last result shows at once (api/client cache); fetchInsight() refreshes it.
   const [cached] = useState(() => peekCached<InsightResponse | null>('/ai/insights', nav.token));
@@ -78,20 +78,6 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     cached && !cached.insight && cached.sessionCount != null
       ? { count: cached.sessionCount, needed: cached.sessionsNeeded ?? 3 } : null,
   );
-  const [chooserOpen, setChooserOpen] = useState(false);
-  const [coachOpen, setCoachOpen] = useState(false);
-
-  // iOS can't present a sheet while another is still closing, so the next one
-  // opens once the chooser has gone.
-  const pickAssistant = (kind: AssistantKind) => {
-    setChooserOpen(false);
-    if (kind === 'coach') setTimeout(() => setCoachOpen(true), 350);
-    else if (kind === 'assistant') nav.navigate('Assistant');
-    else nav.navigate('Subjects');
-  };
-
-  const name    = nav.user.name !== 'User' ? nav.user.name : (nav.params.name ?? 'User');
-  const initial = name.charAt(0).toUpperCase();
 
   const fetchInsight = useCallback(async () => {
     if (!nav.token) return;
@@ -169,298 +155,131 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
     fetchInsight();
   }, [fetchInsight]);
 
-  const header = (
-    <View style={styles.header}>
-      <HeaderLeft nav={nav} style={styles.headerBtn} />
-      <Text style={styles.headerTitle}>AI Insights</Text>
-      <GlassButton style={styles.avatar} onPress={() => nav.navigate('Settings')} accessibilityLabel="Account and settings">
-        <Text style={styles.avatarText}>{initial}</Text>
-      </GlassButton>
-    </View>
-  );
-
-  if (loading) {
-    return (
-      <View style={styles.screen}>
-        {header}
-        <View style={styles.loadingFill}>
-          <ActivityIndicator size="large" color={ui.color.inkStrong} />
-          <Text style={styles.loadingText}>Analyzing your sessions…</Text>
-        </View>
-      </View>
-    );
-  }
-
   // ── What the insight is based on (the user's own sessions, from nav.sessions) ──
   const today   = toDateStr(new Date());
   const ended   = nav.sessions.filter(s => s.status !== 'ACTIVE' && s.status !== 'PENDING');
   const recent  = ended.slice(0, RECENT_COUNT);   // GET /sessions is newest first
   const since   = addDays(today, -(BASIS_DAYS - 1));
   const basis   = ended.filter(s => s.completed && s.focusScore !== null && s.dateStr >= since);
-  const avgScore = basis.length
-    ? Math.round(basis.reduce((a, s) => a + (s.focusScore ?? 0), 0) / basis.length) : null;
-  const basisLine = basis.length === 0 ? null : [
-    `Based on ${basis.length} session${basis.length === 1 ? '' : 's'} in the last ${BASIS_DAYS} days`,
-    `average focus score ${avgScore}`,
-  ].join(' · ');
+  const basisLine = basis.length === 0 ? null
+    : `Based on ${basis.length} session${basis.length === 1 ? '' : 's'} in the last ${BASIS_DAYS} days.`;
   const dayOf = (d: string) => d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : shortDay(d);
 
-  const riskLevel = insight?.distractionRisk.level.toLowerCase();
-  const riskLabel = riskLevel === 'low' ? 'LOW RISK' : riskLevel === 'medium' ? 'MEDIUM RISK' : 'HIGH RISK';
+  const risk = RISK[insight?.distractionRisk.level.toLowerCase() ?? ''] ?? RISK.high;
   const riskScore = insight ? Math.min(100, Math.max(0, insight.distractionRisk.score)) : 0;
 
   return (
     <View style={styles.screen}>
-      {header}
       <ScrollView
-        contentContainerStyle={[styles.container, { paddingHorizontal: ui.space.l3 + sidePadding }]}
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={ui.color.inkStrong} />}
+        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        {/* ── Not enough data ─────────────────────────────────────────────── */}
-        {needsMoreData && (
-          <Card flat style={styles.centerCard} padding={ui.space.l6}>
-            <View style={styles.emptyIcon}>
-              <Ionicons name="sparkles-outline" size={24} color={ui.color.onDark} />
+        <PullSpinner on={refreshing} top={top} />
+        <SubHeader big title="AI Insights" onBack={() => { if (nav.canGoBack) nav.goBack(); else nav.reset('Profile'); }} top={top} />
+
+        <View style={styles.column}>
+          {loading ? (
+            <View style={styles.loading}>
+              <Spinner />
+              <Txt t="small13" tone="muted">Analyzing your sessions…</Txt>
             </View>
-            <Text style={styles.emptyTitle}>Not enough data yet</Text>
-            <Text style={styles.emptyText}>
-              {sessionProgress
-                ? `You've completed ${sessionProgress.count} of ${sessionProgress.needed} sessions needed. Finish a few more and you'll get personalized insights about your productivity patterns.`
-                : "Complete at least 3 focus sessions and you'll get personalized insights about your productivity patterns."}
-            </Text>
-            <GlassButton style={styles.primaryBtn} onPress={() => nav.navigate('CreateSession')}>
-              <Text style={styles.primaryBtnText}>Start a session</Text>
-            </GlassButton>
-          </Card>
-        )}
-
-        {/* ── Error ──────────────────────────────────────────────────────── */}
-        {error && !needsMoreData && (
-          <Card flat style={styles.centerCard} padding={ui.space.l6}>
-            <Ionicons name="cloud-offline-outline" size={30} color={ui.color.textMuted} />
-            <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity style={[styles.outlineBtn, styles.outlineBtnCompact]} onPress={fetchInsight}>
-              <Text style={styles.outlineBtnText}>Try again</Text>
-            </TouchableOpacity>
-          </Card>
-        )}
-
-        {/* ── Insight ────────────────────────────────────────────────────── */}
-        {insight && !needsMoreData && (
-          <>
-            {stale && (
-              <View style={styles.staleBanner}>
-                <Ionicons name="time-outline" size={15} color={ui.color.due.icon} />
-                <Text style={styles.staleText}>Based on older data — complete more sessions for a fresh analysis.</Text>
-              </View>
-            )}
-
-            <Card flat dark style={styles.hero} padding={ui.space.l4}>
-              <View style={styles.heroLabelRow}>
-                <Ionicons name="sparkles" size={13} color={ui.color.accent} />
-                <Text style={[styles.capsLabel, styles.heroLabel]}>YOUR AI INSIGHT</Text>
-              </View>
-              <Text style={styles.heroText}>{insight.insightText}</Text>
+          ) : needsMoreData ? (
+            <Card style={styles.empty}>
+              <Txt t="head17" center>Not enough data yet</Txt>
+              <Txt t="body14" tone="muted" center>
+                {sessionProgress
+                  ? `You've completed ${sessionProgress.count} of ${sessionProgress.needed} sessions needed. Finish a few more and you'll get personalized insights about your productivity patterns.`
+                  : "Complete at least 3 focus sessions and you'll get personalized insights about your productivity patterns."}
+              </Txt>
+              <Button label="Start a session" onPress={() => nav.navigate('CreateSession')} style={styles.emptyButton} />
             </Card>
+          ) : insight ? (
+            <>
+              {stale && <Note icon="clock">Based on older data. Complete more sessions for a fresh analysis.</Note>}
 
-            <View style={styles.statsRow}>
-              <Card flat style={styles.statCard} padding={0}>
-                <Text style={styles.statValue}>{insight.optimalDuration} min</Text>
-                <Text style={styles.statLabel}>Best session length</Text>
+              <Card style={styles.insight}>
+                <View style={styles.octopus}><OctoThinking size={92} /></View>
+                <Txt t="label13">Your AI insight</Txt>
+                <Txt t="number18" style={styles.insightText}>{insight.insightText}</Txt>
               </Card>
-            </View>
 
-            <Card flat style={styles.riskCard} padding={0}>
-              <Text style={styles.capsLabel}>DISTRACTION RISK</Text>
-              <View style={styles.riskHeader}>
-                <PillBadge label={riskLabel} bg={ui.color.inkStrong} color={ui.color.onDark} caps />
-                <Text style={styles.riskScore}>
-                  {insight.distractionRisk.score}
-                  <Text style={styles.riskScoreMax}>/100</Text>
-                </Text>
-              </View>
-              <View style={styles.riskTrack}>
-                <View style={[styles.riskFill, { width: `${riskScore}%` }]} />
-              </View>
-              {insight.distractionRisk.factors.length > 0 && (
-                <Text style={styles.riskFactors}>
-                  {insight.distractionRisk.factors.map(sentenceCase).join(' · ')}
-                </Text>
-              )}
-            </Card>
-            {basisLine && <Text style={styles.basisLine}>{basisLine}.</Text>}
-
-            {recent.length > 0 && (
-              <Card flat style={styles.riskCard} padding={0}>
-                <Text style={styles.capsLabel}>SESSIONS THIS IS BASED ON</Text>
-                {recent.map(s => (
-                  <View key={s.id} style={styles.recentRow}>
-                    <View style={styles.recentText}>
-                      <Text style={styles.recentTitle} numberOfLines={1}>{s.title || 'Untitled'}</Text>
-                      <Text style={styles.recentMeta}>{dayOf(s.dateStr)} · {s.duration} min</Text>
-                    </View>
-                    <Text style={[styles.recentScore, !s.completed && styles.recentStopped]}>
-                      {s.completed ? (s.focusScore ?? '—') : s.strike ? 'strike' : 'stopped early'}
-                    </Text>
-                  </View>
-                ))}
-                <TouchableOpacity style={styles.recentLink} onPress={() => nav.navigate('History')} activeOpacity={0.7}>
-                  <Text style={styles.recentLinkText}>All sessions in Calendar ›</Text>
-                </TouchableOpacity>
+              <Card style={styles.length}>
+                <Txt t="body15" style={styles.grow}>Best session length</Txt>
+                <Txt t="head21">{insight.optimalDuration} min</Txt>
               </Card>
-            )}
-          </>
-        )}
 
-        {insight && !needsMoreData && (
-          <>
-            <GlassButton
-              style={[styles.primaryBtn, styles.regenerateBtn, generating && styles.btnDisabled]}
-              onPress={regenerate}
-              disabled={generating}
-              activeOpacity={0.85}
-            >
-              {generating ? (
-                <ActivityIndicator color={ui.color.onDark} />
-              ) : (
-                <>
-                  <Ionicons name="refresh" size={17} color={ui.color.onDark} />
-                  <Text style={styles.primaryBtnText}>Regenerate insights</Text>
-                </>
+              <Card style={styles.risk}>
+                <View style={styles.riskHead}>
+                  <Txt t="label13">Distraction risk</Txt>
+                  <Tag label={risk.label} color={risk.color} />
+                </View>
+                <View style={styles.score}>
+                  <Txt t="title30">{insight.distractionRisk.score}</Txt>
+                  <Txt t="small13" tone="muted">of 100</Txt>
+                </View>
+                <ProgressBar value={riskScore / 100} label="Distraction risk" />
+                {insight.distractionRisk.factors.length > 0 && (
+                  <Txt t="small13" tone="muted">{sentence(insight.distractionRisk.factors)}</Txt>
+                )}
+              </Card>
+
+              {basisLine && <Txt t="tiny12" tone="muted">{basisLine}</Txt>}
+
+              {recent.length > 0 && (
+                <Section title="Sessions this is based on" end={<LinkButton label="All sessions" onPress={() => nav.navigate('History')} />}>
+                  <Card>
+                    {recent.map((s, i) => (
+                      <View key={s.id} accessible style={[styles.session, i > 0 && { borderTopWidth: 1, borderTopColor: c.hair }]}>
+                        <View style={styles.grow}>
+                          <Txt t="body15" numberOfLines={1}>{s.title || 'Untitled'}</Txt>
+                          <Txt t="small13" tone="muted">{dayOf(s.dateStr)}, {s.duration} min</Txt>
+                        </View>
+                        <Txt t="body15" tone={s.completed ? 'ink' : 'muted'}>
+                          {s.completed ? (s.focusScore ?? '—') : s.strike ? 'strike' : 'stopped early'}
+                        </Txt>
+                      </View>
+                    ))}
+                  </Card>
+                </Section>
               )}
-            </GlassButton>
-            <Text style={styles.timestamp}>
-              {insight.source === 'fallback' ? 'Based on your data · ' : ''}Updated {timeAgo(insight.generatedAt)}
-            </Text>
-          </>
-        )}
+
+              {/* The octopus sits at the right. */}
+              <View style={styles.again}>
+                {error && <Txt t="small13" tone="danger">{error}</Txt>}
+                <Button kind="secondary" icon="redo" label="Regenerate insights" onPress={regenerate} busy={generating} />
+                <Txt t="tiny12" tone="muted" center>
+                  {insight.source === 'fallback' ? 'Based on your data. ' : ''}Updated {timeAgo(insight.generatedAt)}
+                </Txt>
+              </View>
+            </>
+          ) : error ? (
+            <MessageCard onPress={() => { setLoading(true); fetchInsight(); }}>{`${error.replace(/\.?$/, '.')} Tap to try again.`}</MessageCard>
+          ) : null}
+        </View>
       </ScrollView>
 
-      {/* Assistant chooser (Focus Coach / Subject Assistant). Sits above the
-          session pill when a session is running. */}
-      <GlassButton
-        style={[styles.fab, nav.hasLiveSession && styles.fabRaised]}
-        onPress={() => setChooserOpen(true)}
-        activeOpacity={0.85}
-        accessibilityLabel="Open assistant"
-      >
-        <Ionicons name="chatbubble-outline" size={25} color={ui.color.onDark} />
-        <View style={styles.fabBadge} />
-      </GlassButton>
-
-      <AssistantChooserSheet
-        visible={chooserOpen}
-        onClose={() => setChooserOpen(false)}
-        onPick={pickAssistant}
-      />
-
-      {/* The conversation stays while this screen is open; reopening continues it. */}
-      <FocusCoachSheet visible={coachOpen} onClose={() => setCoachOpen(false)} token={nav.token} />
+      <AssistantButton nav={nav} />
     </View>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
-  container:   { paddingTop: 0, paddingBottom: 120, gap: ui.space.xl },
-  loadingFill: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  loadingText: { ...ui.type.bodySm, marginTop: ui.space.md, color: C.textMuted },
+  screen:  { flex: 1 },
+  grow:    { flex: 1, minWidth: 0 },
+  column:  { paddingTop: 16, paddingHorizontal: GUTTER, gap: 14 },
+  loading: { alignItems: 'center', gap: 10, paddingVertical: 48 },
+  empty:       { padding: 20, gap: 6 },
+  emptyButton: { marginTop: 10 },
 
-  // Header: back · centered title · avatar (64 tall, like the design)
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-    backgroundColor: C.ground,
-  },
-  headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...ui.type.title, color: C.ink },
-  avatar: {
-    width: 36, height: 36, borderRadius: 18, marginRight: ui.space.xs,
-    backgroundColor: C.inkStrong, alignItems: 'center', justifyContent: 'center',
-  },
-  avatarText:  { ...ui.type.itemTitle, color: C.onDark },
+  insight:     { minHeight: 110, paddingTop: 16, paddingHorizontal: 16, paddingBottom: 18 },
+  octopus:     { position: 'absolute', right: 8, top: 8 },
+  insightText: { fontSize: 17, lineHeight: 25, marginTop: 8, marginRight: 92 },
 
-  capsLabel:   { ...ui.type.capsLabel, color: C.textMuted },
-
-  // Hero
-  hero:         { borderRadius: ui.radius.xxl },
-  heroLabelRow: { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm },
-  heroLabel:    { color: C.onDarkMuted },
-  heroText:     { ...ui.type.lead, color: C.onDark, marginTop: ui.space.lg },
-
-  // Stats
-  statsRow:  { flexDirection: 'row', gap: ui.space.xl },
-  statCard:  { flex: 1, paddingVertical: ui.space.xxl, paddingHorizontal: ui.space.l3 },
-  statValue: { ...ui.type.stat, color: C.ink },
-  statLabel: { ...ui.type.caption, color: C.textMuted, marginTop: ui.space.xxs },
-
-  // Distraction risk
-  riskCard:     { paddingVertical: ui.space.xxl, paddingHorizontal: ui.space.l3 },
-  riskHeader:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: ui.space.lg },
-  riskScore:    { ...ui.type.stat, color: C.ink },
-  riskScoreMax: { ...ui.type.caption, fontWeight: '500', color: C.textMuted },
-  riskTrack:    { height: 6, borderRadius: 3, backgroundColor: C.track, marginTop: ui.space.lg, overflow: 'hidden' },
-  riskFill:     { height: 6, borderRadius: 3, backgroundColor: C.inkStrong },
-  riskFactors:  { ...ui.type.bodySm, color: C.textMuted, marginTop: ui.space.lg },
-  basisLine:    { ...ui.type.caption, color: C.textMuted, marginTop: -ui.space.md, paddingHorizontal: ui.space.xs },
-
-  // Sessions this is based on
-  recentRow:      { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, paddingVertical: ui.space.lg, borderBottomWidth: 1, borderBottomColor: C.track },
-  recentText:     { flex: 1, minWidth: 0 },
-  recentTitle:    { ...ui.type.itemTitle, color: C.ink },
-  recentMeta:     { ...ui.type.caption, color: C.textMuted, marginTop: 2 },
-  recentScore:    { ...ui.type.itemTitle, color: C.ink },
-  recentStopped:  { ...ui.type.caption, color: C.textMuted },
-  recentLink:     { alignSelf: 'flex-end', marginTop: ui.space.lg },
-  recentLinkText: { ...ui.type.buttonSm, color: C.ink },
-
-  // Buttons
-  outlineBtn: {
-    height: ui.hit, borderRadius: ui.radius.lg, borderWidth: 1, borderColor: C.ink,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.sm,
-  },
-  outlineBtnCompact: { alignSelf: 'stretch' },
-  outlineBtnText:    { ...ui.type.buttonSm, color: C.ink },
-  primaryBtn: {
-    height: 52, borderRadius: ui.radius.xl, backgroundColor: C.inkStrong, alignSelf: 'stretch',
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.md,
-  },
-  primaryBtnText: { ...ui.type.button, color: C.onDark },
-  regenerateBtn:  { marginTop: 0 },
-  btnDisabled:    { opacity: 0.6 },
-  timestamp:      { ...ui.type.caption, color: C.textMuted, textAlign: 'center', marginTop: -ui.space.xs },
-
-  // Empty / error / stale
-  centerCard:  { alignItems: 'center' },
-  emptyIcon: {
-    width: 52, height: 52, borderRadius: 26, backgroundColor: C.inkStrong,
-    alignItems: 'center', justifyContent: 'center', marginBottom: ui.space.l3,
-  },
-  emptyTitle:  { ...ui.type.sheetTitle, color: C.ink, marginBottom: ui.space.xs },
-  emptyText:   { ...ui.type.bodySm, color: C.textMuted, textAlign: 'center', marginBottom: ui.space.l5 },
-  errorText:   { ...ui.type.bodySm, color: C.ink, textAlign: 'center', marginVertical: ui.space.l3 },
-  staleBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.md,
-    backgroundColor: C.due.bg, borderColor: C.due.border, borderWidth: 1, borderRadius: ui.radius.lg,
-    paddingVertical: ui.space.lg, paddingHorizontal: ui.space.xl,
-  },
-  staleText:   { ...ui.type.caption, flex: 1, color: C.due.text, lineHeight: 17 },
-
-  // Floating assistant button
-  fab: {
-    position: 'absolute', right: ui.space.l5, bottom: ui.space.l7,
-    width: 60, height: 60, borderRadius: 30, backgroundColor: C.inkStrong,
-    alignItems: 'center', justifyContent: 'center',
-    ...ui.shadow.fab,
-  },
-  fabRaised: { bottom: ui.space.l7 + 76 },
-  fabBadge: {
-    position: 'absolute', top: 6, right: 6, width: 14, height: 14, borderRadius: 7,
-    backgroundColor: C.accent, borderWidth: 2, borderColor: C.inkStrong,
-  },
+  length:   { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 16 },
+  risk:     { paddingTop: 14, paddingHorizontal: 16, paddingBottom: 16, gap: 10 },
+  riskHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  score:    { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  session:  { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 8, paddingHorizontal: 16 },
+  again:    { gap: 8, paddingRight: 96 },
 });

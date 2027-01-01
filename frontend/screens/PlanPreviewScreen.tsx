@@ -1,34 +1,38 @@
 // frontend/screens/PlanPreviewScreen.tsx
-// Screen P4 of the "AI Insights + Study" design: step 3 of 3 — the DRAFT
-// plan (GET /planner/draft): why this plan, totals, what didn't fit, and the
-// blocks by day. "Approve plan" makes it ACTIVE; "Edit tasks" reopens the
-// saved tasks (P3 in saved mode). Also reached from the Planner's re-plan banner.
+// Step 3 of 3 of "Plan my study": the DRAFT plan (GET /planner/draft): why this
+// plan, totals, what didn't fit, and the blocks. "Approve plan" makes it ACTIVE;
+// "Edit tasks" reopens the saved tasks (PlanReview in saved mode). Also reached
+// from the Planner's re-plan note.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Alert, ActivityIndicator,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import HeaderLeft from '../components/HeaderLeft';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
-import Card from '../components/Card';
-import { ui, courseColor } from '../constants/theme';
+import BottomBar from '../components/BottomBar';
+import PlanCard, { MessageCard } from '../components/PlanCard';
+import { Button, Card, GUTTER, Note, SubHeader, Tag, Txt, useUI, type BadgeColor, type Star, Spinner } from '../ui';
 import { useResponsive } from '../utils/responsive';
+import { clockText } from '../utils/clock';
+import { formatMinutes } from '../utils/sessionSetup';
 import { toDateStr } from '../store/sessions';
 import { getDraft, approvePlan, type PlanBlock, type StudyPlan } from '../api/planner';
-import { addDays, shortDay } from '../utils/dates';
+import { longDay, shortDay } from '../utils/dates';
+import { blocksByDay, minutesOf } from '../utils/plan';
 import { hLight, hSuccess } from '../utils/haptics';
-import { GlassButton } from '../components/Glass';
 
-const STATUS_PILL: Partial<Record<PlanBlock['status'], { label: string; bg: string; fg: string }>> = {
-  DONE:    { label: 'Done',    bg: ui.color.success.bg, fg: ui.color.success.text },
-  MISSED:  { label: 'Missed',  bg: ui.color.danger.bg,  fg: ui.color.danger.text },
-  SKIPPED: { label: 'Skipped', bg: ui.color.neutral.bg, fg: ui.color.neutral.text },
-};
+// Night only, in the plan card. From design/layout/PlanPreview.txt.
+const STARS: Star[] = [[221, 16, 3], [297, 90, 2], [140, 30, 1], [191, 26, 1]];
 
-const fmtMinutes = (m: number) =>
-  m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+/** Sessions carried over from the plan before. A new one has no tag. */
+const tagOf = (b: PlanBlock): { label: string; color?: BadgeColor } | null =>
+  b.status === 'DONE' ? { label: 'Done', color: 'foam' }
+  : b.status === 'MISSED' ? { label: 'Missed', color: 'coral' }
+  : b.status === 'SKIPPED' ? { label: 'Skipped' }
+  : b.status === 'PLANNED' && b.locked ? { label: 'Kept', color: 'sea' }
+  : null;
 
 export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
+  const c = useUI();
+  const { top } = useSafeAreaInsets();
   const { sidePadding } = useResponsive();
   const categories = nav.user.categories ?? [];
   const today = toDateStr(new Date());
@@ -53,27 +57,21 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
 
   useEffect(() => { load(); }, [load]);
 
-  // Upcoming blocks by day (a re-plan also carries earlier, kept blocks).
-  const days = useMemo(() => {
-    const byDay: Record<string, PlanBlock[]> = {};
-    (plan?.blocks ?? []).filter(b => b.dateStr >= today)
-      .forEach(b => { (byDay[b.dateStr] ??= []).push(b); });
-    return Object.keys(byDay).sort().map(d => ({ day: d, blocks: byDay[d].sort((a, b) => a.startMinute - b.startMinute) }));
-  }, [plan, today]);
+  // Upcoming blocks (a re-plan also carries earlier, kept ones).
+  const upcoming = useMemo(
+    () => blocksByDay((plan?.blocks ?? []).filter(b => b.dateStr >= today)).flatMap(d => d.blocks),
+    [plan, today],
+  );
 
   const planned   = (plan?.blocks ?? []).filter(b => b.status === 'PLANNED');
   const taskCount = new Set(planned.map(b => b.taskId)).size;
-  const totals = [
-    { value: String(planned.length), label: 'sessions' },
-    { value: fmtMinutes(planned.reduce((a, b) => a + b.durationMinutes, 0)), label: 'of study' },
+  const numbers = [
+    { value: String(planned.length), label: planned.length === 1 ? 'session' : 'sessions' },
+    { value: formatMinutes(minutesOf(planned)), label: 'of study' },
     { value: String(taskCount), label: taskCount === 1 ? 'task' : 'tasks' },
   ];
 
-  const dayLabel = (d: string) => {
-    const prefix = d === today ? 'TODAY · ' : d === addDays(today, 1) ? 'TOMORROW · ' : '';
-    return prefix + shortDay(d).toUpperCase();
-  };
-  const courseName = (id: string) => categories.find(c => c.id === id)?.name ?? 'Study';
+  const courseName = (id: string) => categories.find(x => x.id === id)?.name ?? 'Study';
 
   const editTasks = () => { hLight(); nav.navigate('PlanReview', { reviewMode: 'saved' }); };
 
@@ -99,197 +97,88 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
     }
   };
 
-  const renderBlock = (b: PlanBlock) => {
-    const pill = STATUS_PILL[b.status];
-    // New sessions are dashed; ones kept from before (done or moved) are solid.
-    const kept = b.locked || b.status !== 'PLANNED';
+  const renderBlock = (b: PlanBlock, i: number) => {
+    const tag = tagOf(b);
+    const [weekday, date] = shortDay(b.dateStr).split(' ');
+    const title  = b.taskTitle ?? 'Study';
+    const detail = [formatMinutes(b.durationMinutes), courseName(b.categoryId), b.kind === 'REVIEW' && 'review'].filter(Boolean).join(', ');
     return (
-      <Card key={b.id} flat padding={ui.space.xl} style={[styles.blockCard, kept ? styles.blockKept : styles.blockNew]}>
-        <View style={styles.timeCol}>
-          <Text style={styles.timeStart}>{b.startTime}</Text>
-          <Text style={styles.timeEnd}>{b.endTime}</Text>
+      <View
+        key={b.id}
+        style={[styles.block, i > 0 && { borderTopWidth: 1, borderTopColor: c.hair }]}
+        accessible
+        accessibilityLabel={[title, longDay(b.dateStr), clockText(b.startTime), detail, tag?.label].filter(Boolean).join(', ')}
+      >
+        <View style={styles.day}>
+          <Txt t="tiny12" tone="muted">{weekday}</Txt>
+          <Txt t="number18" style={styles.date}>{date}</Txt>
         </View>
-        <View style={[styles.colorBar, { backgroundColor: courseColor(b.categoryId, categories) }]} />
-        <View style={styles.blockText}>
-          <Text style={styles.blockTitle} numberOfLines={1}>{b.taskTitle ?? 'Study'}</Text>
-          <Text style={styles.blockMeta}>
-            {courseName(b.categoryId)} · {b.kind === 'REVIEW' ? 'Review' : 'Study'}{b.locked && b.status === 'PLANNED' ? ' · kept' : ''}
-          </Text>
+        <View style={styles.what}>
+          <Txt t="body15" numberOfLines={1}>{title}</Txt>
+          <Txt t="small13" tone="muted" numberOfLines={2}>{detail}</Txt>
+          {tag && <View style={styles.tag}><Tag label={tag.label} color={tag.color} /></View>}
         </View>
-        {pill && (
-          <View style={[styles.pill, { backgroundColor: pill.bg }]}>
-            <Text style={[styles.pillText, { color: pill.fg }]}>{pill.label}</Text>
-          </View>
-        )}
-      </Card>
+        <Txt t="body14">{clockText(b.startTime)}</Txt>
+      </View>
     );
   };
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <HeaderLeft nav={nav} style={styles.headerBtn} size={24} />
-        <Text style={styles.headerTitle}>Your new plan</Text>
-      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
+        <SubHeader small={plan ? 'Step 3 of 3, draft, not saved yet' : 'Step 3 of 3'} title="Your new plan" onBack={nav.goBack} top={top} />
+        <View style={styles.column}>
+          {!loaded && <Spinner style={styles.spinner} />}
 
-      <ScrollView
-        contentContainerStyle={[styles.body, { paddingHorizontal: ui.space.l3 + sidePadding }]}
-        showsVerticalScrollIndicator={false}
-      >
-        {!loaded && <ActivityIndicator color={ui.color.textMuted} style={styles.spinner} />}
+          {error && <MessageCard onPress={load}>Couldn't load your draft plan. Tap to try again.</MessageCard>}
 
-        {error && (
-          <TouchableOpacity style={styles.emptyBox} onPress={load}>
-            <Text style={styles.emptyText}>Couldn't load your draft plan. Tap to try again.</Text>
-          </TouchableOpacity>
-        )}
+          {loaded && !error && !plan && (
+            <MessageCard>There's no draft plan waiting. Start with “Plan my study” on the Study Planner.</MessageCard>
+          )}
 
-        {loaded && !error && !plan && (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>There's no draft plan waiting. Start with "Plan my study" on the Study Planner.</Text>
-          </View>
-        )}
+          {plan && (
+            <>
+              <PlanCard
+                label="Why this plan"
+                source={plan.explanationSource === 'fallback' ? 'Based on your data' : undefined}
+                text={plan.explanation}
+                numbers={numbers}
+                stars={STARS}
+              />
 
-        {plan && (
-          <>
-            <Text style={styles.step}>STEP 3 OF 3 · DRAFT, NOT SAVED YET</Text>
+              {plan.warnings.map((w, i) => <Note key={i} icon="alert" tone="coral">{w.message}</Note>)}
 
-            <Card flat dark padding={ui.space.l3} style={styles.hero}>
-              <View style={styles.heroLabelRow}>
-                <Ionicons name="sparkles" size={13} color={ui.color.accent} />
-                <Text style={styles.heroLabel}>WHY THIS PLAN</Text>
-                {plan.explanationSource === 'fallback' && <Text style={styles.heroSource}>· Based on your data</Text>}
-              </View>
-              {!!plan.explanation && <Text style={styles.heroText}>{plan.explanation}</Text>}
-              <View style={styles.totalsRow}>
-                {totals.map(t => (
-                  <View key={t.label} style={styles.totalTile}>
-                    <Text style={styles.totalValue}>{t.value}</Text>
-                    <Text style={styles.totalLabel}>{t.label}</Text>
-                  </View>
-                ))}
-              </View>
-            </Card>
-
-            {plan.warnings.map((w, i) => (
-              <View key={i} style={styles.warning}>
-                <Ionicons name="warning-outline" size={18} color={ui.color.due.icon} />
-                <Text style={styles.warningText}>{w.message}</Text>
-              </View>
-            ))}
-
-            {days.map(d => (
-              <View key={d.day} style={styles.dayGroup}>
-                <Text style={styles.dayLabel}>{dayLabel(d.day)}</Text>
-                {d.blocks.map(renderBlock)}
-              </View>
-            ))}
-
-            {days.length === 0 && (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyText}>No sessions fit yet. Add study hours, or edit your tasks' deadlines or study time.</Text>
-              </View>
-            )}
-          </>
-        )}
+              {upcoming.length > 0
+                ? <Card>{upcoming.map(renderBlock)}</Card>
+                : <MessageCard>No sessions fit yet. Add study hours, or edit your tasks' deadlines or study time.</MessageCard>}
+            </>
+          )}
+        </View>
       </ScrollView>
 
       {plan && (
-        <View style={[styles.footer, { paddingHorizontal: ui.space.l3 + sidePadding }]}>
-          <TouchableOpacity style={styles.editBtn} onPress={editTasks} disabled={approving}>
-            <Text style={styles.editBtnText}>Edit tasks</Text>
-          </TouchableOpacity>
-          <GlassButton
-            style={[styles.approveBtn, approving && styles.btnOff]}
-            onPress={approve}
-            disabled={approving}
-            activeOpacity={0.85}
-          >
-            {approving ? (
-              <ActivityIndicator color={ui.color.onDark} />
-            ) : (
-              <>
-                <Ionicons name="checkmark" size={18} color={ui.color.onDark} />
-                <Text style={styles.approveBtnText}>Approve plan</Text>
-              </>
-            )}
-          </GlassButton>
-        </View>
+        <BottomBar>
+          <View style={styles.pair}>
+            <Button kind="secondary" label="Edit tasks" onPress={editTasks} disabled={approving} style={styles.half} />
+            <Button icon="check" label="Approve plan" onPress={approve} busy={approving} style={styles.half} />
+          </View>
+        </BottomBar>
       )}
     </View>
   );
 }
 
-const C = ui.color;
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: 'transparent' },
+  screen:  { flex: 1 },
+  column:  { paddingTop: 16, paddingHorizontal: GUTTER, gap: 20 },
+  spinner: { paddingVertical: 24 },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: ui.space.xs,
-    paddingHorizontal: ui.space.xl,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    height: (Platform.OS === 'ios' ? 50 : 30) + 64,
-  },
-  headerBtn:   { width: ui.hit, height: ui.hit, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...ui.type.title, color: C.ink },
+  block: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingVertical: 8, paddingHorizontal: 16 },
+  day:   { width: 52 },
+  date:  { lineHeight: 22 },
+  what:  { flex: 1, minWidth: 0 },
+  tag:   { flexDirection: 'row', marginTop: 4 },
 
-  body:    { paddingBottom: ui.space.l3, gap: ui.space.lg },
-  spinner: { paddingVertical: ui.space.l6 },
-  step:    { fontSize: 12, fontWeight: '600', color: C.textMuted, paddingHorizontal: ui.space.xs },
-
-  hero:         { borderRadius: ui.radius.xxl },
-  heroLabelRow: { flexDirection: 'row', alignItems: 'center', gap: ui.space.sm },
-  heroLabel:    { ...ui.type.capsLabel, color: C.onDarkMuted },
-  heroSource:   { fontSize: 11, color: C.onDarkMuted },
-  heroText:     { fontSize: 14, lineHeight: 21, fontWeight: '500', color: C.onDark, marginTop: ui.space.md },
-  totalsRow:    { flexDirection: 'row', gap: ui.space.md, marginTop: ui.space.xl },
-  totalTile:    { flex: 1, backgroundColor: C.inkRaised, borderRadius: ui.radius.md, paddingVertical: ui.space.md, paddingHorizontal: ui.space.lg },
-  totalValue:   { fontSize: 15, fontWeight: '700', color: C.onDark },
-  totalLabel:   { fontSize: 11, color: C.onDarkMuted },
-
-  warning: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: ui.space.lg,
-    paddingVertical: ui.space.xl, paddingHorizontal: ui.space.xxl,
-    borderRadius: ui.radius.lg, backgroundColor: C.due.bg,
-  },
-  warningText: { ...ui.type.bodySm, flex: 1, color: C.due.text },
-
-  dayGroup: { gap: ui.space.md },
-  dayLabel: { ...ui.type.capsLabel, color: C.textMuted, paddingTop: ui.space.md, paddingHorizontal: ui.space.xs },
-
-  blockCard: { flexDirection: 'row', alignItems: 'center', gap: ui.space.xl, borderWidth: 1 },
-  blockNew:  { borderColor: C.plan.border, borderStyle: 'dashed' },
-  blockKept: { borderColor: C.border },
-  timeCol:   { width: 52, alignItems: 'center' },
-  timeStart: { fontSize: 14, fontWeight: '700', color: C.ink },
-  timeEnd:   { fontSize: 11, color: C.textMuted },
-  colorBar:  { width: 4, alignSelf: 'stretch', borderRadius: 2 },
-  blockText: { flex: 1, minWidth: 0 },
-  blockTitle:{ ...ui.type.itemTitle, color: C.ink },
-  blockMeta: { ...ui.type.caption, color: C.textMuted, marginTop: ui.space.xxs },
-  pill:      { paddingVertical: 4, paddingHorizontal: 9, borderRadius: ui.radius.pill },
-  pillText:  { fontSize: 11, fontWeight: '700' },
-
-  emptyBox: {
-    padding: ui.space.l3, borderRadius: ui.radius.xl,
-    borderWidth: 1, borderStyle: 'dashed', borderColor: C.borderStrong,
-  },
-  emptyText: { ...ui.type.bodySm, color: C.textMuted, textAlign: 'center' },
-
-  footer: {
-    flexDirection: 'row', gap: ui.space.md,
-    paddingTop: ui.space.md, paddingBottom: Platform.OS === 'ios' ? 28 : ui.space.l6,
-  },
-  editBtn: {
-    flex: 1, height: 52, borderRadius: ui.radius.xl, borderWidth: 1, borderColor: C.ink,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  editBtnText: { ...ui.type.button, color: C.ink },
-  approveBtn: {
-    flex: 1.4, height: 52, borderRadius: ui.radius.xl, backgroundColor: C.inkStrong,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: ui.space.sm,
-  },
-  approveBtnText: { ...ui.type.button, color: C.onDark },
-  btnOff:         { opacity: 0.6 },
+  pair: { flexDirection: 'row', gap: 12 },
+  half: { flex: 1, paddingHorizontal: 8 },
 });
