@@ -7,7 +7,8 @@
 // Three rows show: the chosen one in the middle (on the band its parent draws)
 // and its neighbours, smaller and muted. The unit label ("hours" / "min") is
 // pinned beside the chosen number, exactly like the Clock timer. Used for the
-// session duration in New Session's Time sheet.
+// session duration in New Session's Time sheet, and without a unit for the hours
+// of the notifications (HourSheet).
 import React, { useRef, useEffect, useState } from 'react';
 import {
   View, Animated, ScrollView, StyleSheet, useWindowDimensions,
@@ -28,7 +29,8 @@ type Props = {
   values:        number[];
   selectedValue: number;
   onChange:      (value: number) => void;
-  unit:          string;        // pinned label, e.g. 'min'
+  unit?:         string;        // pinned label, e.g. 'min'
+  labelOf?:      (value: number) => string;   // what a row says, e.g. '9 AM'; the number itself without it
   // Fired when the wheel is grabbed / released so the parent can freeze its own
   // scroll — otherwise a vertical drag here also drags the page behind it.
   onInteractionStart?: () => void;
@@ -36,16 +38,17 @@ type Props = {
 };
 
 export default function WheelPicker({
-  values, selectedValue, onChange, unit, onInteractionStart, onInteractionEnd,
+  values, selectedValue, onChange, unit, labelOf = String, onInteractionStart, onInteractionEnd,
 }: Props) {
   const c = useUI();
   // The numbers grow with the phone's text size, up to 1.3× (Txt).
   const grow = Math.min(1.3, useWindowDimensions().fontScale);
-  const numberWidth = String(values[values.length - 1]).length * DIGIT * grow;
+  const numberWidth = Math.max(...values.map(v => labelOf(v).length)) * DIGIT * grow;
   // Number and unit are centred together, so the chosen number sits this much
   // left of the middle; its neighbours are in the middle.
   const [unitWidth, setUnitWidth] = useState(0);
-  const chosenX = -(unitWidth + UNIT_GAP) / 2;
+  const chosenX = unit ? -(unitWidth + UNIT_GAP) / 2 : 0;
+  const align = !unit && styles.middle;
   const scrollRef = useRef<ScrollView>(null);
   const scrollY   = useRef(new Animated.Value(0)).current;
   const lastIndex = useRef(Math.max(0, values.indexOf(selectedValue)));
@@ -119,15 +122,15 @@ export default function WheelPicker({
                 key={v}
                 style={[styles.item, { width: numberWidth, transform: [{ translateX: at(0, chosenX) }, { scale: at(SMALL, 1) }] }]}
               >
-                <Txt style={styles.num} tone="muted" numberOfLines={1}>{v}</Txt>
+                <Txt style={[styles.num, align]} tone="muted" numberOfLines={1}>{labelOf(v)}</Txt>
                 <Animated.Text
-                  style={[styles.num, styles.chosen, { color: c.ink, opacity: at(0, 1) }]}
+                  style={[styles.num, align, styles.chosen, { color: c.ink, opacity: at(0, 1) }]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.3}
                   accessibilityElementsHidden
                   importantForAccessibility="no"
                 >
-                  {v}
+                  {labelOf(v)}
                 </Animated.Text>
               </Animated.View>
             );
@@ -136,12 +139,12 @@ export default function WheelPicker({
       </Animated.ScrollView>
 
       {/* Pinned unit label, on the baseline of the chosen number. */}
-      <View pointerEvents="none" style={styles.unit}>
+      {!!unit && <View pointerEvents="none" style={styles.unit}>
         <View style={styles.unitRow}>
           <Txt style={[styles.num, styles.hidden, { width: numberWidth }]} accessibilityElementsHidden importantForAccessibility="no">0</Txt>
           <Txt t="small13" onLayout={e => setUnitWidth(e.nativeEvent.layout.width)}>{unit}</Txt>
         </View>
-      </View>
+      </View>}
     </View>
   );
 }
@@ -152,6 +155,7 @@ const styles = StyleSheet.create({
   rows:    { paddingVertical: PAD },
   item:    { height: ITEM_HEIGHT, alignSelf: 'center', justifyContent: 'center' },
   num:     { ...text.title26, letterSpacing: 0, textAlign: 'right' },
+  middle:  { textAlign: 'center' },
   chosen:  { position: 'absolute', left: 0, right: 0 },
   unit:    { ...StyleSheet.absoluteFillObject, justifyContent: 'center' },
   unitRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'baseline', gap: UNIT_GAP },
