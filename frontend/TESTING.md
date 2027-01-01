@@ -163,6 +163,8 @@ On **New Session**, open **Breaks** and choose **My own**.
 - [ ] During focus, the next alert is "Time to come up for air" if a planned break comes before the session ends,
       otherwise "Session complete".
 - [ ] During a break: "1 minute of break left" (or "30 seconds of break left" for breaks of 2 min or less).
+- [ ] Settings → Notifications → "Alerts during a session" off: none of these arrive, also when it is turned
+      off during the session. The Strict warning still does.
 - [ ] Live Activity shows **Break** with the break countdown, then switches back to **Focus**.
 
 **Killing the app** (swipe it away from the app switcher, then reopen)

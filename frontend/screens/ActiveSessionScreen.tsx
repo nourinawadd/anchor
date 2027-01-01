@@ -826,8 +826,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // first (declared earlier, overlapping deps). For Pomodoro `focusRunning` is
   // `running`, customBreak stays null and alertNonce never changes, so it
   // fires exactly as before.
+  // Settings → Notifications can turn it off ("Alerts during a session"). The
+  // Strict warning isn't part of that switch.
+  const alertsOn = nav.user.notificationsEnabled && nav.user.notify.inSessionAlerts;
   useEffect(() => {
-    if (running && (focusRunning || customBreak) && nav.user.notificationsEnabled) {
+    if (running && (focusRunning || customBreak) && alertsOn) {
       const a = nextAlert();
       if (a) scheduleSessionAlert(a.date, a.title, a.body);
       else cancelSessionAlert();
@@ -835,7 +838,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       cancelSessionAlert();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, focusRunning, phase, round, customBreak, alertNonce, nav.user.notificationsEnabled]);
+  }, [running, focusRunning, phase, round, customBreak, alertNonce, alertsOn]);
 
   // Cancel any pending phase alert when leaving the screen (session ended/unmounted).
   useEffect(() => () => { cancelSessionAlert(); }, []);
