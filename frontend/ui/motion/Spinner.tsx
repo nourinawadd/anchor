@@ -1,6 +1,6 @@
 // Loading: a porthole with the sea rolling and rising in it. Everywhere the app waits.
-import React from 'react';
-import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Platform, RefreshControl, StyleSheet, View, type RefreshControlProps, type StyleProp, type ViewStyle } from 'react-native';
 import { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useUI } from '../ThemeProvider';
@@ -35,13 +35,28 @@ export function Spinner({ size = 34, color, style }: { size?: number; color?: st
 }
 
 /**
- * The same porthole for pull to refresh: first in the ScrollView, whose RefreshControl has `tintColor="transparent"`
- * (iOS doesn't let an app draw that one). It sits in the gap iOS opens above the content.
+ * The same porthole for pull to refresh: first in the ScrollView, whose `refreshControl` is a PullRefresh.
+ * It sits in the gap iOS opens above the content.
  * `top`: the safe area's top inset, when the screen's header is inside the ScrollView.
  */
 export function PullSpinner({ on, top }: { on: boolean; top?: number }) {
   if (!on || Platform.OS !== 'ios') return null;
   return <Spinner size={30} style={[st.pull, { top: top ? top - 52 : -45 }]} />;
+}
+
+/**
+ * Pull to refresh without iOS's own spinner, which can't be replaced, only made
+ * invisible. React Native drops the tintColor a RefreshControl starts with and
+ * applies only a change after its first layout. So it changes soon after that,
+ * and again whenever a refresh starts or ends.
+ */
+export function PullRefresh(props: Omit<RefreshControlProps, 'tintColor'>) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 300);
+    return () => clearTimeout(t);
+  }, []);
+  return <RefreshControl {...props} tintColor={props.refreshing ? 'rgba(128,128,128,0.01)' : ready ? 'rgba(127,127,127,0.01)' : undefined} />;
 }
 
 const st = StyleSheet.create({

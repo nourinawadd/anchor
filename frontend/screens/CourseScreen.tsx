@@ -6,7 +6,7 @@
 // docs/study-frontend.md §1). The Plan tab shows deadlines and planned focus
 // sessions from GET /planner/calendar. The ⋯ menu renames or deletes the course.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import AppModal from '../components/AppModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
@@ -17,7 +17,7 @@ import MaterialsTab from '../components/course/MaterialsTab';
 import QuizzesTab from '../components/course/QuizzesTab';
 import { CourseHeader, LoadError, Loading } from '../components/course/shared';
 import {
-  Button, Card, DialogSurface, Field, GUTTER, RoundButton, Row, Section, Segmented, SmallButton, Tag, Txt, useUI, Spinner, PullSpinner,
+  Button, Card, DialogSurface, Field, GUTTER, RoundButton, Row, Section, Segmented, SmallButton, Tag, Txt, useUI, Spinner, PullRefresh, PullSpinner,
 } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { apiFetch } from '../api/client';
@@ -186,7 +186,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
         contentContainerStyle={[styles.body, { paddingHorizontal: side, paddingBottom: 34 + (nav.hasLiveSession ? 60 : 0) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={tab === 'plan'
-          ? <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />
+          ? <PullRefresh refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />
           : undefined}
       >
         <PullSpinner on={refreshing} />

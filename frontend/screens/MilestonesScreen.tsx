@@ -2,12 +2,12 @@
 // Every milestone, in the server's order (docs/gamification.md §4). Locked ones
 // show how far along they are; a tap opens what it takes.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomSheet from '../components/BottomSheet';
 import { MessageCard } from '../components/PlanCard';
-import { Badge, Card, GUTTER, ProgressBar, SubHeader, TAB_BAR_SPACE, Txt, Spinner, PullSpinner } from '../ui';
+import { Badge, Card, GUTTER, ProgressBar, SubHeader, TAB_BAR_SPACE, Txt, Spinner, PullRefresh, PullSpinner } from '../ui';
 import { toDateStr } from '../store/sessions';
 import { dayMonth } from '../utils/dates';
 import { hLight } from '../utils/haptics';
@@ -49,7 +49,7 @@ export default function MilestonesScreen({ nav }: { nav: NavProps }) {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />}
+        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
       >
         <PullSpinner on={refreshing} top={top} />
         <SubHeader

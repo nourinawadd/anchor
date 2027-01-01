@@ -2,7 +2,7 @@
 // Screen 1 of the "AI Insights + Study" design: personalized insights from
 // /api/ai/insights.
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AssistantButton from '../components/AssistantButton';
 import { MessageCard } from '../components/PlanCard';
@@ -10,7 +10,7 @@ import { NavProps } from '../App';
 import { apiFetch, cachedFetch, peekCached } from '../api/client';
 import {
   Button, Card, GUTTER, LinkButton, Note, OctoThinking, ProgressBar, Section, SubHeader, TAB_BAR_SPACE, Tag, Txt, useUI,
-  type BadgeColor, Spinner, PullSpinner,
+  type BadgeColor, Spinner, PullRefresh, PullSpinner,
 } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
@@ -173,7 +173,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="transparent" />}
+        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={onRefresh} />}
       >
         <PullSpinner on={refreshing} top={top} />
         <SubHeader big title="AI Insights" onBack={() => { if (nav.canGoBack) nav.goBack(); else nav.reset('Profile'); }} top={top} />

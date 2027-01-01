@@ -3,14 +3,14 @@
 // and totals, the re-plan note, warnings, and the blocks by day with Start /
 // Skip / Move.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavProps } from '../App';
 import BottomSheet from '../components/BottomSheet';
 import PlanCard, { MessageCard } from '../components/PlanCard';
 import {
   Button, Card, GUTTER, LinkButton, Note, Pick, RoundButton, Row, Section, SmallButton, SmallRound, SubHeader, Tag, Txt,
-  TAB_BAR_SPACE, type BadgeColor, type Star, Spinner, PullSpinner,
+  TAB_BAR_SPACE, type BadgeColor, type Star, Spinner, PullRefresh, PullSpinner,
 } from '../ui';
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
@@ -183,7 +183,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: TAB_BAR_SPACE + (nav.hasLiveSession ? 60 : 0) }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="transparent" />}
+        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
       >
         <PullSpinner on={refreshing} top={top} />
         <SubHeader
