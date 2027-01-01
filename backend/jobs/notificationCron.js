@@ -4,9 +4,12 @@ import Session from '../models/Session.js';
 import Statistics from '../models/Statistics.js';
 import { sendPush } from '../utils/push.js';
 import { getStreakStatus } from '../services/streak/index.js';
-import { STREAK_MODE } from '../constants/streak.js';
+import { MIN_FOCUS_SEC, STREAK_MODE } from '../constants/streak.js';
 import { localHourOf, userTodayStr, resolveTimezone } from '../utils/datetime.js';
 import logger from '../utils/logger.js';
+
+/** "1 minute", "2 minutes". */
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // ─── Per-user processing ──────────────────────────────────────────────────────
 
@@ -29,8 +32,8 @@ export async function processUser(user, now) {
     const hasSessionToday = await Session.exists({ userId: user._id, dateStr: today });
     if (!hasSessionToday) {
       const dead2 = await sendPush(user.pushTokens, {
-        title: 'Time to focus 🎯',
-        body:  'Start a session and keep your streak alive.',
+        title: 'Ready when you are',
+        body:  'One session is enough to get today moving.',
         data:  { type: 'DAILY_NUDGE' },
       });
       dead.push(...dead2);
@@ -49,12 +52,11 @@ export async function processUser(user, now) {
     const score    = stat?.dailyFocusScore   ?? 0;
 
     if (notify.dailySummary && notifyState.summaryDateStr !== today) {
-      const body = sessions > 0
-        ? `${mins} min across ${sessions} session${sessions !== 1 ? 's' : ''} · score ${score}`
-        : "No sessions yet today — there's still time!";
+      const text = sessions > 0
+        ? { title: "Today's log", body: `${mins} min over ${count(sessions, 'session')}. Score ${score}.` }
+        : { title: 'A quiet day so far', body: "No sessions yet. There's still time for a short one." };
       const dead2 = await sendPush(user.pushTokens, {
-        title: "Today's focus summary",
-        body,
+        ...text,
         data: { type: 'DAILY_SUMMARY' },
       });
       dead.push(...dead2);
@@ -64,11 +66,10 @@ export async function processUser(user, now) {
     // Goal-progress nudge: some progress but not yet at goal.
     const goal = user.settings?.dailyGoalMinutes ?? 120;
     if (notify.goalNudge && notifyState.goalDateStr !== today && mins > 0 && mins < goal) {
-      const pct       = Math.round((mins / goal) * 100);
       const remaining = goal - mins;
       const dead2 = await sendPush(user.pushTokens, {
-        title: `${pct}% to your daily goal`,
-        body:  `${remaining} more minute${remaining !== 1 ? 's' : ''} of focus to hit ${goal} min today.`,
+        title: `${count(remaining, 'minute')} to go`,
+        body:  `You're at ${mins} of ${count(goal, 'minute')} today.`,
         data:  { type: 'GOAL_NUDGE' },
       });
       dead.push(...dead2);
@@ -83,7 +84,7 @@ export async function processUser(user, now) {
       const body = streakAtRiskBody(streak);
       if (body) {
         const dead2 = await sendPush(user.pushTokens, {
-          title: 'Your streak is at risk 🔥',
+          title: 'Your streak is on the line',
           body,
           data:  { type: 'STREAK_AT_RISK' },
         });
@@ -111,15 +112,18 @@ export async function processUser(user, now) {
  */
 export function streakAtRiskBody(streak) {
   if (streak.current <= 0 || streak.todayIsFocusDay) return null;
+  const unit  = streak.mode === STREAK_MODE.WEEKLY ? 'weeks' : 'days';
+  const kept  = streak.current === 1 ? 'it going' : `your ${streak.current} ${unit}`;
+  const today = `One ${MIN_FOCUS_SEC / 60}-minute session today keeps ${kept}.`;
   if (streak.mode === STREAK_MODE.WEEKLY) {
     const needed = streak.week.target - streak.week.focusDays;
     if (needed <= 0 || needed !== streak.week.daysLeft) return null;
     return needed === 1
-      ? `You have a ${streak.current}-week streak — focus today to keep it alive.`
-      : `You have a ${streak.current}-week streak — focus today and every day left this week to keep it alive.`;
+      ? today
+      : `Focus today and every day left this week to keep ${kept}.`;
   }
   if (streak.freezes > 0) return null;
-  return `You have a ${streak.current}-day streak — start a session to keep it alive.`;
+  return today;
 }
 
 // ─── Cron tick ────────────────────────────────────────────────────────────────

@@ -591,8 +591,8 @@ router.patch('/:id/end', asyncHandler(async (req, res) => {
     const nextMinutes = afterStat?.totalFocusMinutes ?? 0;
     if (prevMinutes < goal && nextMinutes >= goal) {
       const dead = await sendPush(req.user.pushTokens, {
-        title: 'Daily goal achieved! 🎉',
-        body:  `You hit your ${goal}-minute focus goal for today. Keep it up!`,
+        title: 'High tide!',
+        body:  `You reached your ${goal} ${goal === 1 ? 'minute' : 'minutes'} for today.`,
         data:  { type: 'GOAL_ACHIEVED' },
       });
       if (dead.length) {

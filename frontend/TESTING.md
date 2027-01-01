@@ -160,9 +160,9 @@ On **New Session**, open **Breaks** and choose **My own**.
 - [ ] Pausing during focus keeps apps blocked in both cases.
 
 **Notifications & Live Activity** (lock the phone to check)
-- [ ] During focus, the next alert is "Break starting" if a planned break comes before the session ends,
+- [ ] During focus, the next alert is "Time to come up for air" if a planned break comes before the session ends,
       otherwise "Session complete".
-- [ ] During a break: "Break ends in 1 minute" (or "in 30 seconds" for breaks of 2 min or less).
+- [ ] During a break: "1 minute of break left" (or "30 seconds of break left" for breaks of 2 min or less).
 - [ ] Live Activity shows **Break** with the break countdown, then switches back to **Focus**.
 
 **Killing the app** (swipe it away from the app switcher, then reopen)
@@ -277,12 +277,12 @@ or run locally): an older backend ignores the mode, so Strict never gets a strik
 
 **Strict: leaving and locking**
 - [ ] Leave for about 5 s (home screen, or another app) and come back: the session continues, and the warning notification is removed.
-- [ ] Leave for 15 s: a "Come back to Anchor" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "Strict" on its row.
+- [ ] Leave for 15 s: a "You're drifting" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "Strict" on its row.
 - [ ] Lock the phone for a minute, then unlock: the session continues, with no notification.
 - [ ] Open another app, lock the phone within 5 s, unlock (you land in that app) and stay: the warning arrives, and the session ends with a strike 10 s after leaving.
 - [ ] Pull down Control Center or Notification Center for 15 s: the session continues.
 - [ ] Leave during a Pomodoro break or a Custom Break: allowed. Come back before it ends, or within 60 s after it ends: nothing happens.
-- [ ] Start a Custom Break of 1 min, leave at once, stay away until about 2 min 30 s: a "Come back" notification arrives when the break ends. Come back: no strike yet ("unknown": Anchor was only watched for about 30 s). That's expected until late lock delivery is trusted (see below).
+- [ ] Start a Custom Break of 1 min, leave at once, stay away until about 2 min 30 s: a "You're drifting" notification arrives when the break ends. Come back: no strike yet ("unknown": Anchor was only watched for about 30 s). That's expected until late lock delivery is trusted (see below).
 - [ ] Leave during focus for 15 s with the passcode **off**: no strike, no warning ("unknown").
 - [ ] Pause, then leave for 15 s: a strike.
 - [ ] Leave in the last few seconds of a Countdown: the session completes normally.

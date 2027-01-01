@@ -57,8 +57,8 @@ describe('goal-achieved push (session end)', () => {
     const [tokens, msg] = sendPush.mock.calls[0];
     expect(tokens).toContain(PUSH_TOKEN);
     expect(msg.data.type).toBe('GOAL_ACHIEVED');
-    expect(msg.title).toMatch(/goal achieved/i);
-    expect(msg.body).toMatch(/25/);
+    expect(msg.title).toBe('High tide!');
+    expect(msg.body).toBe('You reached your 25 minutes for today.');
   });
 
   it('does not fire for an ABANDONED session', async () => {
