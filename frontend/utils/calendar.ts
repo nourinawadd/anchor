@@ -208,11 +208,14 @@ export async function getEvents(start: Date, end: Date, opts: { excludeAnchor?: 
   }
 }
 
-/** Today's events across all of the device's calendars, sorted by start time. */
+/**
+ * Today's events across the device's calendars, sorted by start time. Without the
+ * Anchor calendar: its copies of finished sessions stay there after a session is deleted.
+ */
 export async function getTodayEvents(): Promise<CalendarEvent[]> {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const end = new Date();
   end.setHours(23, 59, 59, 999);
-  return getEvents(start, end);
+  return getEvents(start, end, { excludeAnchor: true });
 }

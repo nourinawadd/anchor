@@ -70,6 +70,7 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] After a fully skipped day with no freeze, the next qualifying session resets the current streak to 1.
       (With a freeze, see section 13.)
 - [ ] Longest streak never decreases.
+- [ ] With Apple Calendar on, finish a session, then delete it in Calendar or with Settings → Delete all sessions: it isn't under Today on the Dashboard. Your own calendar events still are.
 
 ## 4. Analytics (`AnalyticsScreen`)
 - [ ] Day / Week / Month switch the data and the bars. Tapping them quickly ends on the last one tapped. The bars grow only the first time a period loads.
