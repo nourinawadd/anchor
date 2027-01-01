@@ -3,7 +3,7 @@
 // Swipe down anywhere on the card to close it, as in iOS (useSheetDrag).
 import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import {
-  TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Animated,
+  TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Animated, View,
   type ScrollView,
 } from 'react-native';
 import AppModal from './AppModal';
@@ -60,6 +60,7 @@ export default function BottomSheet({ visible, onClose, title, children, lockRef
           style={[frame, styles.sheet, { transform: [{ translateY: drag.sheetY }] }]}
           {...drag.sheetProps}
         >
+          <View style={styles.inside} {...drag.holdProps}>
           <SheetHead title={title} onClose={onClose} handle={drag.handleHandlers} />
           <Animated.ScrollView
             ref={scrollRef}
@@ -71,6 +72,7 @@ export default function BottomSheet({ visible, onClose, title, children, lockRef
           >
             {children}
           </Animated.ScrollView>
+          </View>
         </Animated.View>
       </KeyboardAvoidingView>
     </AppModal>
@@ -81,4 +83,5 @@ const styles = StyleSheet.create({
   wrap:  { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFillObject },
   sheet: { maxHeight: '94%' },
+  inside: { flexShrink: 1 },
 });

@@ -140,7 +140,7 @@ export default function FocusCoachSheet({ visible, onClose, token }: Props) {
       <View style={styles.wrap}>
         <Animated.View style={[styles.scrim, { backgroundColor: c.scrim, opacity: drag.backdropOpacity }]} pointerEvents="none" />
         <Animated.View style={[styles.dragWrap, { transform: [{ translateY: drag.sheetY }] }]} {...drag.sheetProps}>
-        <KeyboardAvoidingView style={[frame, styles.sheet]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={[frame, styles.sheet]} {...drag.holdProps} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <SheetHead title="Focus Coach" onClose={onClose} closeLabel="Close coach" handle={drag.handleHandlers}>
             <Txt t="small13" tone="muted" style={{ marginTop: -4 }}>Answers use your focus data only</Txt>
           </SheetHead>

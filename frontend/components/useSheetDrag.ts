@@ -155,6 +155,13 @@ export function useSheetDrag(visible: boolean, onClose: () => void, scroller?: R
       onTouchCancel: clearTouch,
       onLayout: (e: LayoutChangeEvent) => { cardH.current = e.nativeEvent.layout.height; },
     },
+    /**
+     * Spread on one view right inside the card, around everything in it. A touch
+     * on text or an empty spot is otherwise taken by React Native's Modal, which
+     * is above the card, and then the card is never asked about the drag. Held
+     * here, below the card, it is. Buttons and inputs still come first.
+     */
+    holdProps: { onStartShouldSetResponder: () => true },
     /** Spread on the sheet's main Animated.ScrollView. */
     scrollProps: {
       onScroll,
