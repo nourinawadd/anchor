@@ -187,6 +187,7 @@ Code: `frontend/utils/focusMode.ts` and `utils/presence.ts` (pure rules, tested 
 ### Attempts
 Code: `utils/shieldAttempts.ts` and `hardAttempts` in `utils/hardLock.ts`.
 - The shield extension saves each tap. The app counts them when it opens or comes back, and just before `/end`. Nothing about them is sent.
+- Outside Hard, the session screen and the summary both count by the Temptations Resisted rules (`countedAttempts`): repeats on the same app within 5 seconds count once, and taps during a Custom Break don't count. So they always show the same number. Hard shows every tap that counts toward its strike, like the shield.
 - At the limit the app ends the Hard session with the strike as soon as it's opened. The shield already says "Strike".
 - **Offline:** the queued end carries the strike, so it isn't lost.
 - **Anchor was closed past the end:** the next launch counts the attempts, then ends the session, with the strike if there were 3.

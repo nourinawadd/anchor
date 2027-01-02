@@ -900,7 +900,7 @@ function Root() {
         // the phone decides it, and the server is told only that.
         const openBreaks = breakPlanOf(s)?.unlockAppsDuringBreak ? breakRanges(s.breaks) : [];
         const taps = shieldsApps(s.focusMode)
-          ? await readAttempts(s.id, s.focusMode === 'HARD', openBreaks)
+          ? await readAttempts(s.id, s.focusMode === 'HARD', s.focusMode === 'HARD' ? openBreaks : breakRanges(s.breaks))
           : null;
         const attempts = taps?.count ?? 0;
         // Break-plan sessions end when the focus would have, counting only the

@@ -3,6 +3,7 @@
 // anywhere (docs/gamification.md §2). In Hard, the 3rd is a strike.
 import { getAttempts, isHardLockReady } from 'anchor-screen-time';
 import { hardAttempts } from './hardLock';
+import { attemptsOf, countedAttempts } from './temptations';
 
 export type AttemptCount = {
   count: number;
@@ -10,15 +11,20 @@ export type AttemptCount = {
 };
 const NONE: AttemptCount = { count: 0, limitReached: false };
 
-/** `openBreaks`: breaks that unlocked the apps. Hard doesn't count taps made in them. */
+/**
+ * Taps made in `breaks` don't count: for Hard, pass only the breaks that
+ * unlocked the apps; otherwise every Custom Break. Outside Hard the rules are
+ * those of Temptations Resisted, so the session screen and the summary agree.
+ */
 export async function readAttempts(
-  sessionId: string, isHard: boolean, openBreaks: [number, number][] = [],
+  sessionId: string, isHard: boolean, breaks: [number, number][] = [],
 ): Promise<AttemptCount> {
   if (!isHardLockReady()) return NONE;
   try {
     const log = await getAttempts();
     if (!log || log.sessionKey !== sessionId) return NONE;
-    return isHard ? hardAttempts(log.attemptsMs, openBreaks) : { count: log.attemptsMs.length, limitReached: false };
+    return isHard ? hardAttempts(log.attemptsMs, breaks)
+      : { count: countedAttempts(attemptsOf(log), breaks).length, limitReached: false };
   } catch {
     return NONE;
   }

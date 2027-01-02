@@ -435,6 +435,7 @@ session counts, and there are no freezes.
 **Temptations Resisted** (iPhone; the app names need a new EAS build)
 - [ ] Medium: open a blocked app 3 times (more than 5 s apart, tapping OK each time) and finish the session: "You reached for blocked apps 3 times and stayed anchored."
 - [ ] Tapping OK, reopening the app and tapping again within 5 seconds counts once. Two different apps count separately.
+- [ ] Medium: after quick repeat taps and a Custom Break with taps in it, "Blocked attempts" on the session screen and the total on the summary are the same. Also when ended early.
 - [ ] No attempts: "Not a single reach. Fully anchored."
 - [ ] Easy, Strict, a session ended early and a strike show no line, and don't change the total.
 - [ ] Attempts during a Custom Break that keeps apps blocked don't count.

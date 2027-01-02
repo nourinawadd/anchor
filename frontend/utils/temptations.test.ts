@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addSession, breakRanges, countedAttempts, EMPTY_TEMPTATIONS, parseTemptations, readStrikeAppsParam,
+  addSession, attemptsOf, breakRanges, countedAttempts, EMPTY_TEMPTATIONS, parseTemptations, readStrikeAppsParam,
   readTemptationsParam, strikeAppsParam, summarize, temptationLine, temptationsParam, topApps, userIdOf,
 } from './temptations.ts';
 
@@ -26,6 +26,13 @@ test('attempts during a Custom Break do not count', () => {
   assert.deepEqual(ranges, [[100_000, 130_000], [1_000_000, 1_060_000]]);
   const kept = countedAttempts([at(99), at(100), at(129), at(130), at(1030), at(1060)], ranges);
   assert.deepEqual(kept.map(a => a.ms / 1000), [99, 130, 1060]);
+});
+
+test("the phone's log: taps on a known app, and a log from an older build", () => {
+  const log = { attemptsMs: [0, 3000, 9000], targets: ['A', 'A', 'B'] };
+  assert.deepEqual(attemptsOf(log), [at(0, 'A'), at(3, 'A'), at(9, 'B')]);
+  assert.equal(countedAttempts(attemptsOf(log)).length, 2);   // 3 taps on the shield, 2 attempts
+  assert.deepEqual(attemptsOf({ attemptsMs: [1000] }), [at(1, '')]);
 });
 
 test('summary: total, and apps most attempted first', () => {
