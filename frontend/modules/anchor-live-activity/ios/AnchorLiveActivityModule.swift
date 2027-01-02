@@ -21,6 +21,8 @@ struct AnchorSessionAttributes: ActivityAttributes {
     /// break after the final Pomodoro round). Once it goes stale the widget shows Complete
     /// on its own; any other stale phase asks the user to open Anchor.
     var endsSession: Bool
+    /// Settings → Appearance: "light" | "dark", nil = same as the phone.
+    var appearance: String?
   }
 
   var sessionName: String
@@ -59,6 +61,8 @@ struct LiveActivityEnd: Record {
 
 /// How long the "Session complete" card stays after a completed session.
 private let completeLinger: TimeInterval = 15 * 60
+
+private let appearanceKey = "anchor.liveActivity.appearance"
 
 public class AnchorLiveActivityModule: Module {
   public func definition() -> ModuleDefinition {
@@ -126,6 +130,26 @@ public class AnchorLiveActivityModule: Module {
       }
     }
 
+    // "light", "dark", or nil to follow the phone. Kept for the next updates,
+    // and shown at once on a card that is already up.
+    AsyncFunction("setAppearance") { (look: String?, promise: Promise) in
+      UserDefaults.standard.set(look, forKey: appearanceKey)
+      guard #available(iOS 16.2, *) else {
+        promise.resolve(nil)
+        return
+      }
+      Task {
+        for activity in Activity<AnchorSessionAttributes>.activities
+        where activity.activityState == .active || activity.activityState == .stale {
+          var state = activity.content.state
+          guard state.appearance != look else { continue }
+          state.appearance = look
+          await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
+        }
+        promise.resolve(nil)
+      }
+    }
+
     AsyncFunction("endActivity") { (opts: LiveActivityEnd, promise: Promise) in
       guard #available(iOS 16.2, *) else {
         promise.resolve(nil)
@@ -176,7 +200,8 @@ public class AnchorLiveActivityModule: Module {
       paused: paused,
       remainingSecs: remainingSecs,
       totalSecs: totalSecs,
-      endsSession: endsSession
+      endsSession: endsSession,
+      appearance: UserDefaults.standard.string(forKey: appearanceKey)
     )
   }
 }

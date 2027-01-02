@@ -236,6 +236,13 @@ describe('coach turn: tool calling', () => {
 
 // ─── Answer validation ───────────────────────────────────────────────────────
 describe('coach turn: answer validation', () => {
+  // The reply without its random id and its time: those contain any short
+  // number by chance (flaky in CI).
+  const replyText = (res) => {
+    const { id: _id, createdAt: _createdAt, ...reply } = res.body.reply;
+    return JSON.stringify(reply);
+  };
+
   it('rejects unsupported numeric claims, retries once with feedback, and returns only the grounded answer', async () => {
     const { token, userId } = await makeUser();
     await seedSession(userId, { minutes: 45 });
@@ -249,7 +256,7 @@ describe('coach turn: answer validation', () => {
     const res = await send(token, id, 'How much did I focus?');
     expect(res.body.reply.status).toBe('ok');
     expect(res.body.reply.sections).toEqual([measured('You focused 45 minutes this week.')]);
-    expect(JSON.stringify(res.body)).not.toMatch(/999|37%/);
+    expect(replyText(res)).not.toMatch(/999|37%/);
     expect(sentMessages(2).at(-1).content).toMatch(/not in this turn's tool results: 999, 37/);
   });
 
@@ -282,7 +289,7 @@ describe('coach turn: answer validation', () => {
       status: 'ok',
       dataGaps: ['No completed sessions in the last 7 days, so there is no best hour yet.'],
     });
-    expect(JSON.stringify(res.body.reply)).not.toMatch(/09:00|40 minutes/);
+    expect(replyText(res)).not.toMatch(/09:00|40 minutes/);
   });
 
   it('a number the user typed may appear in a suggestion but never as measured data', async () => {

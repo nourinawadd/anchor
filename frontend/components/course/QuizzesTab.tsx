@@ -28,10 +28,10 @@ type Props = {
 const metaOf = (x: StudySetSummary) => {
   // The topic, unless the title already says it.
   const topic = x.topic && !x.title.toLowerCase().includes(x.topic.toLowerCase()) ? x.topic : null;
-  const what = x.kind === 'quiz'
-    ? [plural(x.count, 'question'), x.bestScore ? `best ${x.bestScore.correct} of ${x.bestScore.total}` : 'not taken yet']
-    : [plural(x.count, 'card')];
-  return [topic, ...what].filter(Boolean).join(', ');
+  const size = x.kind === 'quiz' ? plural(x.count, 'question') : plural(x.count, 'card');
+  const best = x.bestScore ? `best ${x.bestScore.correct} of ${x.bestScore.total}`
+    : x.kind === 'quiz' ? 'not taken yet' : 'not studied yet';
+  return [topic, size, best].filter(Boolean).join(', ');
 };
 
 export default function QuizzesTab({ courseId, token, onAuthError, onNeedMaterials, onOpenSet }: Props) {
@@ -99,7 +99,7 @@ export default function QuizzesTab({ courseId, token, onAuthError, onNeedMateria
 
   const remove = (x: StudySetSummary) => confirmDelete(
     `Delete "${x.title}"?`,
-    x.kind === 'quiz' ? 'This quiz and its scores will be removed.' : 'These flashcards will be removed.',
+    x.kind === 'quiz' ? 'This quiz and its scores will be removed.' : 'These flashcards and their scores will be removed.',
     async () => {
       await deleteSet(x.id, token);
       if (alive.current) setSets(list => list?.filter(y => y.id !== x.id) ?? list);

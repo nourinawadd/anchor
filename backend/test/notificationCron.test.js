@@ -160,9 +160,18 @@ describe('daily summary', () => {
     const summary = sendPush.mock.calls.find(([, m]) => m.data?.type === 'DAILY_SUMMARY');
     expect(summary).toBeTruthy();
     const [, msg] = summary;
-    expect(msg.body).toMatch(/120 min/);
-    expect(msg.body).toMatch(/2 session/);
-    expect(msg.body).toMatch(/85/);
+    expect(msg.title).toBe("Today's log");
+    expect(msg.body).toBe('120 min over 2 sessions. Score 85.');
+  });
+
+  it('writes one session without the s', async () => {
+    const user = await makeUser();
+    await makeStat(user._id, today, { totalFocusMinutes: 120, sessionsCompleted: 1, dailyFocusScore: 85 });
+
+    await processUser(user, nowAtHour(20));
+
+    const [, msg] = sendPush.mock.calls.find(([, m]) => m.data?.type === 'DAILY_SUMMARY');
+    expect(msg.body).toBe('120 min over 1 session. Score 85.');
   });
 
   it('sends an encouraging message when there are no sessions yet', async () => {
@@ -173,7 +182,8 @@ describe('daily summary', () => {
 
     const [, msg] = sendPush.mock.calls[0];
     expect(msg.data.type).toBe('DAILY_SUMMARY');
-    expect(msg.body).toMatch(/still time/i);
+    expect(msg.title).toBe('A quiet day so far');
+    expect(msg.body).toBe("No sessions yet. There's still time for a short one.");
   });
 
   it('does not send at a different hour', async () => {
@@ -225,8 +235,18 @@ describe('goal-progress nudge', () => {
     const nudge = sendPush.mock.calls.find(([, m]) => m.data?.type === 'GOAL_NUDGE');
     expect(nudge).toBeTruthy();
     const [, msg] = nudge;
-    expect(msg.body).toMatch(/70/);   // 120 − 50 = 70 remaining
-    expect(msg.title).toMatch(/42%/); // Math.round(50/120*100) = 42
+    expect(msg.title).toBe('70 minutes to go'); // 120 − 50
+    expect(msg.body).toBe("You're at 50 of 120 minutes today.");
+  });
+
+  it('writes one minute without the s', async () => {
+    const user = await makeUser();
+    await makeStat(user._id, today, { totalFocusMinutes: 119, sessionsCompleted: 1 });
+
+    await processUser(user, nowAtHour(20));
+
+    const [, msg] = sendPush.mock.calls.find(([, m]) => m.data?.type === 'GOAL_NUDGE');
+    expect(msg.title).toBe('1 minute to go');
   });
 
   it('does not send when the user has no focus minutes today', async () => {
@@ -286,7 +306,8 @@ describe('streak-at-risk', () => {
     expect(sendPush).toHaveBeenCalledOnce();
     const [, msg] = sendPush.mock.calls[0];
     expect(msg.data.type).toBe('STREAK_AT_RISK');
-    expect(msg.body).toMatch(/1-day streak/);
+    expect(msg.title).toBe('Your streak is on the line');
+    expect(msg.body).toBe('One 15-minute session today keeps it going.');
   });
 
   it('does not send when there is no streak', async () => {
@@ -338,7 +359,7 @@ describe('streakAtRiskBody', () => {
   const weekly = (week, o = {}) => ({ mode: 'WEEKLY', current: 3, freezes: 0, todayIsFocusDay: false, ...o, week: { target: 5, ...week } });
 
   it('Daily: only when today is not a focus day and no freeze is held', () => {
-    expect(streakAtRiskBody(daily())).toMatch(/4-day streak/);
+    expect(streakAtRiskBody(daily())).toBe('One 15-minute session today keeps your 4 days.');
     expect(streakAtRiskBody(daily({ freezes: 1 }))).toBeNull();
     expect(streakAtRiskBody(daily({ todayIsFocusDay: true }))).toBeNull();
     expect(streakAtRiskBody(daily({ current: 0 }))).toBeNull();
@@ -346,9 +367,13 @@ describe('streakAtRiskBody', () => {
 
   it('Weekly: only when every day left in the week is needed', () => {
     // 2 of 5 done, 3 days left (today included): all needed.
-    expect(streakAtRiskBody(weekly({ focusDays: 2, daysLeft: 3 }))).toMatch(/3-week streak.*every day left/);
+    expect(streakAtRiskBody(weekly({ focusDays: 2, daysLeft: 3 })))
+      .toBe('Focus today and every day left this week to keep your 3 weeks.');
+    expect(streakAtRiskBody(weekly({ focusDays: 2, daysLeft: 3 }, { current: 1 })))
+      .toBe('Focus today and every day left this week to keep it going.');
     // 4 of 5 done, today is the last day: needed today.
-    expect(streakAtRiskBody(weekly({ focusDays: 4, daysLeft: 1 }))).toMatch(/focus today/);
+    expect(streakAtRiskBody(weekly({ focusDays: 4, daysLeft: 1 })))
+      .toBe('One 15-minute session today keeps your 3 weeks.');
     // Slack: 2 needed, 4 days left.
     expect(streakAtRiskBody(weekly({ focusDays: 3, daysLeft: 4 }))).toBeNull();
     // Target already reached this week.

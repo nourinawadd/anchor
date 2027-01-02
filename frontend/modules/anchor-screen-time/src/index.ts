@@ -48,6 +48,8 @@ interface AnchorScreenTimeNativeModule {
   beginAttempts(sessionKey: string, maxAttempts: number | null): Promise<void>;
   getAttempts():            Promise<ShieldAttempts | null>;
   endAttempts():            Promise<void>;
+  /** Missing in builds made before Settings → Appearance. */
+  setAppearance?(look: 'light' | 'dark' | null): Promise<void>;
 }
 
 const noopModule: AnchorScreenTimeNativeModule = {
@@ -125,6 +127,9 @@ export const beginAttempts = (sessionKey: string, maxAttempts: number | null) =>
 export const getAttempts   = () => native.getAttempts();
 /** Stop counting. After a Hard strike, skip it: the shield still shows "Strike". */
 export const endAttempts   = () => native.endAttempts();
+
+/** The blocked-app screen's look; null follows the phone. */
+export const setShieldAppearance = async (look: 'light' | 'dark' | null) => { await native.setAppearance?.(look); };
 
 /**
  * The icon and name of a blocked app, category or site, drawn by iOS: the app

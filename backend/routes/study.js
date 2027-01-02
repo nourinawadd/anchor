@@ -20,7 +20,7 @@ import { answerQuestion } from '../services/study/answer.js';
 import { generateStudySet, MIN_ITEMS, MAX_ITEMS } from '../services/study/quiz.js';
 import { recordQuizResult } from '../services/memory/memoryService.js';
 import StudyChat, { MAX_CHATS_PER_COURSE, MAX_MESSAGES_PER_CHAT } from '../models/StudyChat.js';
-import StudySet, { SET_KINDS, MAX_SETS_PER_COURSE } from '../models/StudySet.js';
+import StudySet, { SET_KINDS, CARD_MARKS, MAX_SETS_PER_COURSE } from '../models/StudySet.js';
 import { requireEnum } from '../middleware/validate.js';
 import mongoose from 'mongoose';
 import { enqueueMisses } from '../services/review/reviewService.js';
@@ -378,13 +378,24 @@ async function queueMissedForReview(req, set, results) {
   }
 }
 
-// POST /study-sets/:id/attempts { answers: [answerIndex per question] } → scored on the server.
+// POST /study-sets/:id/attempts
+//   quiz:       { answers: [answerIndex per question] } → scored on the server
+//   flashcards: { marks: ['right'|'wrong'|'skipped' per card] } → marked by the
+//               student, so it only keeps the score: no review queue, no memory
 router.post('/study-sets/:setId/attempts', asyncHandler(async (req, res) => {
   const id = requireObjectId(req.params.setId, { field: 'study set id' });
-  const body = onlyKeys(req.body, ['answers']);
   const set = await StudySet.findOne({ _id: id, userId: req.user._id });
   if (!set) return setNotFound(res);
-  if (set.kind !== 'quiz') throw badRequest('Only quizzes can be attempted');
+  if (set.kind === 'flashcards') {
+    const { marks } = onlyKeys(req.body, ['marks']);
+    if (!Array.isArray(marks) || marks.length !== set.cards.length)
+      throw badRequest(`marks must be an array of ${set.cards.length} marks`);
+    const answers = marks.map((m, i) => CARD_MARKS.indexOf(requireEnum(m, CARD_MARKS, { field: `marks[${i}]` })));
+    const correct = marks.filter(m => m === 'right').length;
+    await StudySet.updateOne({ _id: set._id }, { $push: { attempts: { answers, correct, total: marks.length } } });
+    return res.status(201).json({ correct, total: marks.length });
+  }
+  const body = onlyKeys(req.body, ['answers']);
   if (!Array.isArray(body.answers) || body.answers.length !== set.questions.length)
     throw badRequest(`answers must be an array of ${set.questions.length} choices`);
   const answers = body.answers.map((a, i) => requireInt(a, { min: 0, max: 3, field: `answers[${i}]` }));

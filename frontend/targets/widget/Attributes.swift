@@ -21,6 +21,8 @@ struct AnchorSessionAttributes: ActivityAttributes {
     /// break after the final Pomodoro round). Once it goes stale the widget shows Complete
     /// on its own; any other stale phase asks the user to open Anchor.
     var endsSession: Bool
+    /// Settings → Appearance: "light" | "dark", nil = same as the phone.
+    var appearance: String?
   }
 
   var sessionName: String

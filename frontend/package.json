@@ -24,6 +24,7 @@
     "anchor-app-presence": "file:./modules/anchor-app-presence",
     "anchor-live-activity": "file:./modules/anchor-live-activity",
     "anchor-screen-time": "file:./modules/anchor-screen-time",
+    "anchor-widgets": "file:./modules/anchor-widgets",
     "expo": "~54.0.33",
     "expo-apple-authentication": "~8.0.8",
     "expo-blur": "~15.0.8",

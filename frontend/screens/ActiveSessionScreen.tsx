@@ -475,12 +475,12 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
 
   /** Whether the phase now running is the session's last, i.e. the session is
    *  complete when it runs out. The widget uses it to show "Session complete"
-   *  by itself if the app is suspended at that moment. Pomodoro ends after the
-   *  final round's break; Countdown ends with focus once no planned break is
-   *  still to come; a Custom Break is never last. */
-  const phaseEndsSession = (p: 'focus' | 'break', r: number, inCustomBreak: boolean): boolean => {
+   *  by itself if the app is suspended at that moment. Pomodoro ends with the
+   *  focus of its last round, whose break is skipped; Countdown ends with
+   *  focus once no planned break is still to come; a Custom Break is never last. */
+  const phaseEndsSession = (r: number, inCustomBreak: boolean): boolean => {
     if (inCustomBreak) return false;
-    if (isPomo) return p === 'break' && r >= maxRounds;
+    if (isPomo) return r >= maxRounds;
     return nextPlannedIndex() === null;
   };
 
@@ -512,7 +512,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         paused:        false,
         remainingSecs: left,
         totalSecs:     length0,
-        endsSession:   phaseEndsSession(phase0, initialState.round, inBreak),
+        endsSession:   phaseEndsSession(initialState.round, inBreak),
       });
     }).catch(() => {});
     return () => {
@@ -778,23 +778,22 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   }, [customBreak, running]);
 
   // What the user should be told when the current phase's deadline arrives.
+  // A Pomodoro ends with the focus of its last round: that round's break is skipped.
   const nextPhaseAlert = (): { title: string; body: string } | null => {
-    if (!isPomo) {
-      return phase === 'focus'
-        ? { title: 'Session complete', body: 'Great work — tap to see your results.' }
-        : null;
-    }
+    const lastRound = !isPomo || round >= maxRounds;
     if (phase === 'focus') {
-      return { title: 'Time for a break', body: `Round ${round} done. Step away for ${pomoBreak} min.` };
+      return lastRound
+        ? { title: 'Session complete', body: 'You stayed the course. Tap to see how it went.' }
+        : { title: 'Come up for air', body: `Round ${round} done. Take ${pomoBreak} ${pomoBreak === 1 ? 'minute' : 'minutes'}.` };
     }
-    return round < maxRounds
-      ? { title: 'Break over, back to focus', body: `Starting round ${round + 1} of ${maxRounds}.` }
-      : { title: 'Session complete', body: 'You finished all your rounds — tap to see your results.' };
+    return lastRound
+      ? null
+      : { title: 'Dive back in', body: `Round ${round + 1} of ${maxRounds} is starting.` };
   };
 
   // The single alert to hold right now. Pomodoro / plan-less: the phase-deadline
   // alert, exactly as before. Custom Breaks (Countdown): during focus, whichever
-  // comes first of "Break starting" and session complete; during a break, a
+  // comes first of the planned break and session complete; during a break, a
   // heads-up 1 min before it ends (30 s for breaks of 2 min or less).
   const nextAlert = (): { date: Date; title: string; body: string } | null => {
     const cb = customBreakRef.current;
@@ -802,8 +801,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       const leadSecs = cb.duration <= 2 ? 30 : 60;
       return {
         date:  new Date(breakDeadlineRef.current - leadSecs * 1000),
-        title: leadSecs === 60 ? 'Break ends in 1 minute' : 'Break ends in 30 seconds',
-        body:  'Get ready to jump back into focus.',
+        title: leadSecs === 60 ? '1 minute of break left' : '30 seconds of break left',
+        body:  'Start heading back.',
       };
     }
     if (!isPomo && phase === 'focus' && focusCapMsRef.current < deadlineRef.current) {
@@ -812,8 +811,8 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
         const mins = planRef.current!.planned[i].duration;
         return {
           date:  new Date(focusCapMsRef.current),
-          title: 'Break starting',
-          body:  `Your ${mins}-min break starts now. Open Anchor to begin it.`,
+          title: 'Time to come up for air',
+          body:  `Open Anchor to start your ${mins}-minute break.`,
         };
       }
     }
@@ -827,8 +826,11 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   // first (declared earlier, overlapping deps). For Pomodoro `focusRunning` is
   // `running`, customBreak stays null and alertNonce never changes, so it
   // fires exactly as before.
+  // Settings → Notifications can turn it off ("Alerts during a session"). The
+  // Strict warning isn't part of that switch.
+  const alertsOn = nav.user.notificationsEnabled && nav.user.notify.inSessionAlerts;
   useEffect(() => {
-    if (running && (focusRunning || customBreak) && nav.user.notificationsEnabled) {
+    if (running && (focusRunning || customBreak) && alertsOn) {
       const a = nextAlert();
       if (a) scheduleSessionAlert(a.date, a.title, a.body);
       else cancelSessionAlert();
@@ -836,7 +838,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       cancelSessionAlert();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, focusRunning, phase, round, customBreak, alertNonce, nav.user.notificationsEnabled]);
+  }, [running, focusRunning, phase, round, customBreak, alertNonce, alertsOn]);
 
   // Cancel any pending phase alert when leaving the screen (session ended/unmounted).
   useEffect(() => () => { cancelSessionAlert(); }, []);
@@ -871,7 +873,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
       paused:        !focusRunning,
       remainingSecs: remaining,
       totalSecs:     phase === 'focus' ? FOCUS_SECS : BREAK_SECS,
-      endsSession:   phaseEndsSession(phase, round, false),
+      endsSession:   phaseEndsSession(round, false),
     }).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, focusRunning, phase, round, customBreak]);

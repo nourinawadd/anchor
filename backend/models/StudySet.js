@@ -2,9 +2,12 @@ import mongoose from 'mongoose';
 
 // A quiz or a set of flashcards generated from a course's materials. Every
 // question/card points to the page it came from. Quiz attempts are scored on
-// the server and (with memory consent) update weak/mastered topics.
+// the server and (with memory consent) update weak/mastered topics. Flashcards
+// are marked by the student, so their score never changes topics.
 
 export const SET_KINDS = Object.freeze(['quiz', 'flashcards']);
+/** How a student marks a flashcard. Stored in an attempt's `answers` as the position here. */
+export const CARD_MARKS = Object.freeze(['wrong', 'right', 'skipped']);
 export const MAX_SETS_PER_COURSE = 100;
 
 const SourceFields = {
@@ -28,7 +31,7 @@ const CardSchema = new mongoose.Schema({
 }, { _id: false });
 
 const AttemptSchema = new mongoose.Schema({
-  answers: { type: [Number], required: true },
+  answers: { type: [Number], required: true },   // quiz: chosen option; flashcards: position in CARD_MARKS
   correct: { type: Number, required: true },
   total:   { type: Number, required: true },
   takenAt: { type: Date, default: Date.now },
