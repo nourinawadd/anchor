@@ -50,6 +50,36 @@ export function MotionProvider({ at, still: forced, children }: { at?: number; s
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/**
+ * A screen's own clock, in step with the others. It stops while the screen can't be seen,
+ * so the pictures of the screens below the top one cost nothing.
+ */
+export function MotionLayer({ active, children }: { active: boolean; children: React.ReactNode }) {
+  const parent = useContext(Ctx);
+  if (!parent) throw new Error('MotionLayer needs <MotionProvider> around the app');
+  const { still } = parent;
+  const clock = useSharedValue(Date.now());
+  const users = useRef(0);
+  const frame = useFrameCallback(() => { clock.value = Date.now(); }, false);
+  const running = active && !still;
+  const runningRef = useRef(running);
+  runningRef.current = running;
+
+  useEffect(() => { frame.setActive(running && users.current > 0); }, [running, frame]);
+
+  const retain = useCallback(() => {
+    users.current += 1;
+    if (users.current === 1) frame.setActive(runningRef.current);
+    return () => {
+      users.current -= 1;
+      if (users.current === 0) frame.setActive(false);
+    };
+  }, [frame]);
+
+  const value = useMemo(() => ({ clock, still, retain }), [clock, still, retain]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
 export function useMotion(): { clock: SharedValue<number>; still: boolean } {
   const m = useContext(Ctx);
   if (!m) throw new Error('useMotion needs <MotionProvider> around the app');

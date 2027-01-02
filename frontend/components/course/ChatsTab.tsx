@@ -6,6 +6,7 @@ import { listChats, deleteChat, type ChatSummary } from '../../api/study';
 import { Button, Card } from '../../ui';
 import { hLight } from '../../utils/haptics';
 import { ItemRow, Empty, LoadError, Loading, confirmDelete, shortDate, plural } from './shared';
+import { useScreenEvents } from '../../utils/screenEvents';
 
 type Props = {
   courseId: string;             // study course id
@@ -33,6 +34,7 @@ export default function ChatsTab({ courseId, token, onAuthError, onOpenChat }: P
   }, [courseId, token]);
 
   useEffect(() => { load(); }, [load]);
+  useScreenEvents({ onReturn: load });
 
   const remove = (c: ChatSummary) => confirmDelete(
     `Delete "${c.title}"?`,

@@ -28,6 +28,7 @@ import {
 } from '../utils/dates';
 import { clockRange, clockText } from '../utils/clock';
 import { hLight, hSelection } from '../utils/haptics';
+import { useScreenEvents } from '../utils/screenEvents';
 
 type CalView = 'day' | 'week' | 'month';
 const VIEWS: { id: CalView; label: string }[] = [
@@ -497,6 +498,10 @@ export default function HistoryScreen({ nav }: { nav: NavProps }) {
   };
   // Leaving the screen doesn't cancel a delete the user didn't undo.
   useEffect(() => () => commitRef.current(), []);
+  useScreenEvents({
+    onLeave:  () => { commitRef.current(); setOpenRow(null); },
+    onReturn: () => { load(); setEventsTick(t => t + 1); },
+  });
 
   // Start a planned block: Create Session prefilled (docs/planner-frontend.md §3.6).
   const startBlock = (b: PlanBlock) => {

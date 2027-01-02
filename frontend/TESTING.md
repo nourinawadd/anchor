@@ -106,7 +106,14 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] No console/red-box errors during any flow.
 - [ ] The bottom bar (Home, Calendar, Start, Study, Profile) opens the first screen of each tab. There is no drawer and no menu button.
 - [ ] The bar shows on Home, Calendar, Study, Study Planner, Profile, Milestones, Analytics, AI Insights and Settings, with the right tab on. Other screens have no bar and a back button.
-- [ ] Opening a screen slides it in from the right, and back slides it out.
+- [ ] Opening a screen slides it in from the right over the one before, which moves a little left and darkens. Back does the same the other way. No blank frame, flash or jump.
+- [ ] Swipe from the left edge: the screen follows the finger, with the one below behind it. Let go early and it returns; past the middle, or with a flick, it goes back.
+- [ ] Tap quickly: a double tap opens a screen once, and Back in the middle of a slide turns it round.
+- [ ] Scroll a page, open something from it and go back, or change tabs and return: it is where you left it, and new data (a finished session, a saved plan) shows.
+- [ ] Scroll down on a tab, then tap the iPhone's status bar: the page goes to the top.
+- [ ] New session → Start with NFC → back: the setup is as you left it. Study session with Recall Cards: back from the scan shows the setup, not the cards.
+- [ ] Plan my study → make a plan → back: the tasks open for editing, and continuing does not add them twice.
+- [ ] Reduce Motion on: screens change without a slide.
 - [ ] Minimise a session: the pill sits above the bar on every screen, and the last item of a page can still be scrolled clear of it.
 - [ ] Backgrounding the app mid-session and returning keeps the timer state sane.
 

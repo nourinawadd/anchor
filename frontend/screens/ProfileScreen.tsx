@@ -27,6 +27,7 @@ import { useResponsive } from '../utils/responsive';
 import { isFocusStreak, streakText, unitWord } from '../utils/streak';
 import { useMilestones } from '../utils/useMilestones';
 import { toDateStr } from '../store/sessions';
+import { useScreenEvents } from '../utils/screenEvents';
 
 type UserStats = { sessions: number; totalFocusSec: number; focusStreak?: unknown };
 
@@ -76,6 +77,7 @@ export default function ProfileScreen({ nav }: { nav: NavProps }) {
   }, [token, loadMilestones]);
 
   useEffect(() => { load(); }, [load]);
+  useScreenEvents({ onReturn: load });
 
   const since = sinceText(user.createdAt);
   // The streak just loaded with the stats, else the last one the server sent.

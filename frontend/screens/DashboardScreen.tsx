@@ -18,6 +18,7 @@ import { dueWords, nextDeadline } from '../utils/plan';
 import { blockSessionParams } from '../utils/planBlock';
 import { clockOfMinutes, clockRange, clockText } from '../utils/clock';
 import { isCalendarSyncEnabled, getTodayEvents, type CalendarEvent } from '../utils/calendar';
+import { useScreenEvents } from '../utils/screenEvents';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // Night only, in the goal card. From design/layout/BarHome.txt.
@@ -53,12 +54,13 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   // ── Today's Schedule (from iOS Calendar, if sync enabled) ───────────────────
   const [todayEvents, setTodayEvents] = useState<CalendarEvent[] | null>(null);
 
-  useEffect(() => {
+  const loadEvents = () => {
     isCalendarSyncEnabled().then(enabled => {
       if (!enabled) { setTodayEvents(null); return; }
       getTodayEvents().then(setTodayEvents);
     });
-  }, []);
+  };
+  useEffect(loadEvents, []);
 
   // ── TODAY: plan blocks + next deadline (calendar feed), AI suggestion ───────
   const today = toDateStr(new Date());
@@ -67,13 +69,15 @@ export default function DashboardScreen({ nav }: { nav: NavProps }) {
   const [feed,    setFeed]    = useState<CalendarFeed | null>(() => peekCalendar(today, ahead, nav.token) ?? null);
   const [insight, setInsight] = useState<InsightRes | null>(() => peekCached<InsightRes>('/ai/insights', nav.token) ?? null);
 
-  useEffect(() => {
+  const loadToday = () => {
     if (!nav.token) return;
     getCalendar(today, ahead, nav.token).then(setFeed).catch(() => {});
     cachedFetch<InsightRes>('/ai/insights', nav.token).then(setInsight).catch(() => {});
+  };
   // A finished session can complete a block, so refresh when one is added.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nav.token, sessions.length]);
+  useEffect(loadToday, [nav.token, sessions.length]);
+  useScreenEvents({ onReturn: () => { loadEvents(); loadToday(); } });
 
   const startBlock = (b: PlanBlock) => {
     hLight();

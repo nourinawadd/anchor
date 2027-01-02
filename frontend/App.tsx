@@ -1,13 +1,15 @@
 // frontend/App.tsx
 // Root component. Owns all global state: auth token, sessions, user profile.
 // When the token changes, sessions and user settings are re-fetched from the API.
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { memo, useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, type ComponentType } from 'react';
 import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs } from './store/sessions';
 import { isFocusStreak, streakFromEndReply, streakParams, type FocusStreak } from './utils/streak';
 import { loadCachedStreak, saveCachedStreak, clearCachedStreak } from './utils/streakCache';
 import { earnedFromEndReply, mergeEarned, milestonesParam, type EarnedMilestone } from './utils/milestones';
 import { UserProfile, DEFAULT_USER, UserTag, SessionCategory } from './store/user';
-import { View, Animated, PanResponder, StyleSheet, Alert, Dimensions, BackHandler, Linking, AppState } from 'react-native';
+import { View, Animated, PanResponder, StyleSheet, Alert, BackHandler, Keyboard, Linking, AppState, useWindowDimensions } from 'react-native';
+import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { ScreenLayer, newSlide, place, pull, slideAway, slideOver, type Slide } from './components/ScreenLayer';
 import SessionPill, { type LiveSessionInfo } from './components/SessionPill';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -61,6 +63,7 @@ import {
   clearShield as clearScreenTimeShield,
   isHardLockReady, endHardLock, endAttempts,
 } from 'anchor-screen-time';
+import { mountedEntries, swipeGoesBack, type Entry, type View as StackView } from './utils/navStack';
 import { nextOnboardingStep } from './utils/onboarding';
 import { isOpenSessionUrl } from './utils/deepLink';
 import { readAttempts } from './utils/shieldAttempts';
@@ -90,7 +93,7 @@ export type ScreenName =
   | 'PresenceTest' | 'UiParts';   // development builds only (Settings → Developer)
 
 export type NavParams = Record<string, string>;
-type NavEntry = { screen: ScreenName; params: NavParams };
+type NavEntry = Entry<ScreenName>;
 export type NavProps = {
   /** Pushes (resets from or to the auth screens; replaces the same screen). */
   navigate:         (screen: ScreenName, params?: NavParams) => void;
@@ -142,6 +145,9 @@ export type NavProps = {
   reportSession:    (info: LiveSessionInfo | null) => void;
 };
 
+type BaseNav = Omit<NavProps, 'params' | 'canGoBack'>;
+
+// `key` is also the id of its history entry.
 type LiveSession = { key: number; params: NavParams };
 
 // Ids of sessions finalised while the app was closed whose summary was shown.
@@ -167,8 +173,51 @@ const AUTH: ScreenName[] = ['Onboarding', 'SignUp', 'Login', 'VerifyEmail', 'For
 // Dropped from the history when a session starts.
 const SESSION_SETUP: ScreenName[] = ['CreateSession', 'NFCScan', 'SessionComplete', 'ActiveSession'];
 const MAX_STACK = 20;
-const SLIDE_MS = 220;
+const SETTLE_MAX_MS = 1500;
+const PILL_BOTTOM = 122;   // the session pill above the bar; without the bar it's 8 above the safe area
+const SWIPE_SLOP = 14;  // a back swipe starts after this much
 const BAR_AWAY = 120;   // how far the bottom bar moves down, plus the bottom inset
+
+const SCREENS: Partial<Record<ScreenName, ComponentType<{ nav: NavProps }>>> = {
+  Onboarding: OnboardingScreen, SignUp: SignUpScreen, Login: LoginScreen, VerifyEmail: VerifyEmailScreen,
+  ForgotPassword: ForgotPasswordScreen, ChangePassword: ChangePasswordScreen,
+  OnboardingScreenTime: OnboardingScreenTimeScreen, OnboardingCalendar: OnboardingCalendarScreen,
+  Dashboard: DashboardScreen, Profile: ProfileScreen, Milestones: MilestonesScreen, Settings: SettingsScreen,
+  NotificationSettings: NotificationSettingsScreen, CreateSession: CreateSessionScreen, NFCScan: NFCScreen,
+  SessionComplete: SessionCompleteScreen, History: HistoryScreen, Analytics: AnalyticsScreen, AIInsights: AIInsightsScreen,
+  Study: StudyScreen, Course: CourseScreen, CourseChat: CourseChatScreen, Quiz: QuizScreen, Memory: MemoryScreen,
+  Assistant: AssistantChatScreen, Planner: PlannerScreen, PlanInput: PlanInputScreen, PlanReview: PlanReviewScreen,
+  PlanPreview: PlanPreviewScreen, StudyHours: StudyHoursScreen, NFCSetup: NFCSetupScreen,
+  ...(__DEV__ ? { PresenceTest: PresenceTestScreen, UiParts: ({ nav }) => <Gallery onClose={nav.goBack} /> } : {}),
+};
+
+/**
+ * What a layer shows, with the screen's own params. Only the top screen (and the
+ * one a back swipe uncovers) follows the app's state: the others keep what they
+ * had, so a change doesn't redraw every screen that is mounted.
+ */
+const ScreenView = memo(function ScreenView({ entry, base, fresh, below, isTop, top, drawn }: {
+  entry: NavEntry; base: BaseNav; fresh: boolean; below: boolean; isTop: (id: number) => boolean; top: boolean; drawn: boolean;
+}) {
+  const { id, screen, params } = entry;
+  const session = screen === 'ActiveSession';   // runs while hidden, and may come to the front by itself
+  const now = useMemo<NavProps>(() => {
+    // A screen that isn't on top any more can't navigate: a second tap during a
+    // slide, or an answer that comes after the user has left.
+    const only = <A extends unknown[]>(go: (...a: A) => void) => (...a: A) => { if (session || isTop(id)) go(...a); };
+    return {
+      ...base, params, canGoBack: below,
+      navigate: only(base.navigate), replace: only(base.replace), reset: only(base.reset),
+      goBack: only(base.goBack), backTo: only(base.backTo),
+    };
+  }, [base, params, below, id, session, isTop]);
+  const kept = useRef(now);
+  if (fresh || session) kept.current = now;
+  const nav = kept.current;
+  const Screen = SCREENS[screen];
+  const page = useMemo(() => Screen && <Screen nav={nav} />, [Screen, nav]);
+  return session ? <ActiveSessionScreen nav={nav} visible={top} drawn={drawn} /> : page;
+});
 
 // TEMP — set to true to always open on the intro onboarding while developing.
 // Resets the "seen" flag and ignores the saved session. Flip back to false
@@ -196,8 +245,10 @@ function Root() {
     'Rubik-Regular': require('./assets/fonts/Rubik-Regular.ttf'),
     'Rubik-Medium':  require('./assets/fonts/Rubik-Medium.ttf'),
   });
-  const [current,    setCurrent]    = useState<ScreenName>('SignUp');
-  const [params,     setParams]     = useState<NavParams>({});
+  const first = useRef<NavEntry>({ id: 0, screen: 'SignUp', params: {} }).current;
+  const [view,       setView]       = useState<StackView<NavEntry>>({ stack: [first], shown: [first], moving: false, preview: false });
+  const topEntry = view.stack[view.stack.length - 1];
+  const current  = topEntry.screen;
   const [sessions,   setSessions]   = useState<SessionRecord[]>([]);
   const [user,       setUser]       = useState<UserProfile>(DEFAULT_USER);
   const [userTags,   setUserTags]   = useState<UserTag[]>([]);
@@ -215,8 +266,7 @@ function Root() {
   const liveSessionRef = useRef<LiveSession | null>(null);
   const endingRef      = useRef(false);   // set by endLiveSession, applied on the next navigate
   const paramsRef      = useRef<NavParams>({});
-  const currentRef     = useRef(current);
-  useEffect(() => { currentRef.current = current; }, [current]);
+  const currentRef     = useRef<ScreenName>(current);
 
   // ── Opening scene ──
   // Plays over everything on a cold start. Not when a notification tap or the
@@ -302,16 +352,60 @@ function Root() {
   // A stack of { screen, params } entries, bottom first. Each entry keeps its
   // own params snapshot, so going back restores exactly what that screen had
   // (a later screen's params never leak back into it).
-  const slideX   = useRef(new Animated.Value(0)).current;   // screen layer offset, for push/back slides
-  // The bottom bar's offset: 0 = in place, barAway = out of view below the edge.
-  const barAway    = BAR_AWAY + insets.bottom;
-  const barAwayRef = useRef(barAway);
-  barAwayRef.current = barAway;
-  const barY     = useRef(new Animated.Value(barAway)).current;
+  // Screens stay mounted under the ones opened over them, and an opened tab stays
+  // mounted, so going back or changing tabs shows them at once, where they were
+  // left (components/ScreenLayer, utils/screenEvents).
+  const { width } = useWindowDimensions();
+  const widthRef = useRef(width);
+  widthRef.current = width;
+  const barAway  = BAR_AWAY + insets.bottom;
+  const barOff   = useSharedValue(1);   // the bottom bar: 0 = in place, 1 = out of view below the edge
+  const barMove  = useAnimatedStyle(() => ({ transform: [{ translateY: barOff.value * barAway }] }), [barAway]);
+  const pillDrop = PILL_BOTTOM - insets.bottom - 8;
+  const pillMove = useAnimatedStyle(() => ({ transform: [{ translateY: barOff.value * pillDrop }] }), [pillDrop]);
   const [barTab, setBarTab] = useState<TabId>('home');   // kept while the bar slides away
-  const stackRef = useRef<NavEntry[]>([{ screen: 'SignUp', params: {} }]);
-  const [canGoBack, setCanGoBack] = useState(false);
+  const viewRef  = useRef(view);        // always the latest, also before the re-render
+  const tabsRef  = useRef<Partial<Record<ScreenName, NavEntry>>>({});   // the first screen of each opened tab
+  const slides   = useRef(new Map<number, Slide>()).current;
+  const order    = useRef(new Map<number, number>()).current;   // what is drawn over what: last opened on top
+  const lastId   = useRef(0);
+  const lastZ    = useRef(0);
   const navSeq   = useRef(0);
+  const startRef = useRef<(() => void) | null>(null);   // the slide to start once the screens are there
+  const pulling  = useRef(false);       // a back swipe has hold of the top screen
+  const pulledAt = useRef(0);           // when the finger last moved
+
+  const slideOf = (e: NavEntry, x = 0): Slide => {
+    let s = slides.get(e.id);
+    if (!s) { s = newSlide(x); slides.set(e.id, s); }
+    return s;
+  };
+  const isTop = useCallback((id: number) => {
+    const { stack } = viewRef.current;
+    return stack[stack.length - 1].id === id;
+  }, []);
+  const newEntry = (screen: ScreenName, p: NavParams): NavEntry => ({
+    // The running session has one screen, however often it's opened.
+    id: screen === 'ActiveSession' && liveSessionRef.current ? liveSessionRef.current.key : ++lastId.current,
+    screen, params: p,
+  });
+  const apply = (v: StackView<NavEntry>) => { viewRef.current = v; setView(v); };
+  useLayoutEffect(() => {
+    const start = startRef.current;
+    startRef.current = null;
+    start?.();
+  }, [view]);
+
+  // A slide is over: what it covered or took away is no longer drawn.
+  const settle = useCallback((seq: number) => {
+    const v = viewRef.current;
+    if (seq !== navSeq.current || !v.moving) return;
+    apply({ stack: v.stack, shown: v.stack.slice(-1), moving: false, preview: false });
+  }, []);
+  const settler = (seq: number) => {
+    setTimeout(() => settle(seq), SETTLE_MAX_MS);   // in case the animation never reports back
+    return () => settle(seq);
+  };
 
   // Params for a new entry: the current params merged with the ones passed,
   // minus keys that must not carry over.
@@ -345,79 +439,88 @@ function Root() {
     return p ? { ...base, ...p } : base;
   };
 
-  // Puts the top of `stack` on screen.
-  const show = useCallback((stack: NavEntry[]) => {
-    let s = stack;
-    const top = s[s.length - 1];
+  // 'push' slides the new screen in from the right over the last one, 'back'
+  // slides the top one out to the right; 'swap' (tabs, resets, replace) is
+  // instant. The bottom bar comes or goes together with the slide.
+  // `v`: the speed the finger left the screen with, in widths per second.
+  const transition = useCallback((next: NavEntry[], kind: 'push' | 'back' | 'swap', v = 0) => {
+    const seq  = ++navSeq.current;
+    const was  = viewRef.current;
+    const from = was.stack[was.stack.length - 1];
+    const to   = next[next.length - 1];
+    pulling.current = false;
+    if (from.id !== to.id) Keyboard.dismiss();
+
     // An ended session is dropped as we leave it — that unmounts its screen,
     // which runs its usual cleanup (shield, alert, Live Activity) — and so is
     // its entry, so back never returns to a finished session.
-    if (endingRef.current && top.screen !== 'ActiveSession') {
+    let stack = next;
+    let shown = was.shown;
+    if (endingRef.current && to.screen !== 'ActiveSession') {
       endingRef.current      = false;
       liveSessionRef.current = null;
       setLiveSession(null);
       setLiveInfo(null);
-      s = s.filter(e => e.screen !== 'ActiveSession');
+      stack = stack.filter(e => e.screen !== 'ActiveSession');
+      shown = shown.filter(e => e.screen !== 'ActiveSession');
     }
     // Entering ActiveSession with no session running starts one with a frozen
     // copy of the params; with one running, it just brings it back on screen.
-    if (top.screen === 'ActiveSession' && !liveSessionRef.current) {
-      const ls = { key: Date.now(), params: top.params };
+    if (to.screen === 'ActiveSession' && !liveSessionRef.current) {
+      const ls = { key: to.id, params: to.params };
       liveSessionRef.current = ls;
       setLiveSession(ls);
     }
-    s = s.slice(-MAX_STACK);
-    stackRef.current   = s;
-    paramsRef.current  = top.params;
-    currentRef.current = top.screen;   // before the re-render, for back-to-back navigates
-    setParams(top.params);
-    setCurrent(top.screen);
-    setCanGoBack(s.length > 1);
-  }, []);
+    stack = stack.slice(-MAX_STACK);
+    if (stack.length === 1 && Object.values(TAB_SCREEN).includes(to.screen)) tabsRef.current[to.screen] = to;
+    paramsRef.current  = to.params;
+    currentRef.current = to.screen;   // before the re-render, for back-to-back navigates
 
-  // 'push' slides the new screen in from the right, 'back' slides the current
-  // one out to the right; 'swap' (tabs, resets, replace) is instant.
-  // The bottom bar comes or goes together with the slide.
-  // Transforms only — animating opacity over a Card breaks its blur.
-  const transition = useCallback((stack: NavEntry[], kind: 'push' | 'back' | 'swap') => {
-    const seq = ++navSeq.current;
-    slideX.stopAnimation();
-    stackRef.current = stack;   // right away, so a second back pops the next entry
-    const width = Dimensions.get('window').width;
-    const tab   = TAB_OF[stack[stack.length - 1].screen];
-    const barTo = tab ? 0 : barAwayRef.current;
+    const tab   = TAB_OF[to.screen];
+    const barTo = tab ? 0 : 1;
     if (tab) setBarTab(tab);
-    barY.stopAnimation();
-    if (kind === 'swap') barY.setValue(barTo);
-    else Animated.timing(barY, { toValue: barTo, duration: SLIDE_MS, useNativeDriver: true }).start();
-    if (kind === 'back') {
-      Animated.timing(slideX, { toValue: width, duration: SLIDE_MS, useNativeDriver: true }).start(() => {
-        if (seq !== navSeq.current) return;   // superseded by a newer navigation
-        show(stack);
-        slideX.setValue(0);
-      });
-    } else if (kind === 'push') {
-      slideX.setValue(width);
-      show(stack);
-      Animated.timing(slideX, { toValue: 0, duration: SLIDE_MS, useNativeDriver: true }).start();
-    } else {
-      slideX.setValue(0);
-      show(stack);
+
+    if (kind === 'swap' || from.id === to.id) {
+      if (kind === 'push') order.set(to.id, ++lastZ.current);
+      if (!order.has(to.id)) order.set(to.id, ++lastZ.current);
+      startRef.current = null;
+      // The tabs that stay mounted wait in place for the next time.
+      if (from.id !== to.id) place(slideOf(from), 0);
+      place(slideOf(to), 0);
+      barOff.value = barTo;
+      apply({ stack, shown: [to], moving: false, preview: false });
+      return;
     }
-  }, [slideX, barY, show]);
+
+    const over = [...shown.filter(e => e.id !== to.id), to];
+    if (kind === 'push') {
+      order.set(to.id, ++lastZ.current);
+      const isNew = !slides.has(to.id);
+      const s = slideOf(to, 1);
+      // The running session's screen, opened again: start at the right edge,
+      // unless it's still sliding away (then it turns round where it is).
+      if (!isNew && !shown.some(e => e.id === to.id)) place(s, 1);
+      startRef.current = () => slideOver(s, slideOf(from), barOff, barTo, settler(seq));
+    } else {
+      if (!order.has(to.id)) order.set(to.id, -(++lastZ.current));
+      startRef.current = () => slideAway(slideOf(from), slideOf(to), barOff, barTo, v, settler(seq));
+    }
+    apply({ stack, shown: over, moving: true, preview: false });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * Entering or leaving the auth / onboarding screens resets the history;
    * navigating to the screen already on top replaces it; anything else pushes.
    */
   const navigate = useCallback((screen: ScreenName, p?: NavParams) => {
-    const stack = stackRef.current;
+    const { stack } = viewRef.current;
     const from  = currentRef.current;
-    const entry = { screen, params: paramsFor(screen, p) };
+    const entry = newEntry(screen, paramsFor(screen, p));
     if (AUTH.includes(screen) || AUTH.includes(from)) {
       transition([entry], 'swap');
     } else if (screen === from) {
-      transition([...stack.slice(0, -1), entry], 'swap');
+      transition([...stack.slice(0, -1), { ...entry, id: stack[stack.length - 1].id }], 'swap');
     } else {
       // A session that starts drops its setup screens (and a previous
       // summary, or an older entry for the session) from the history.
@@ -430,18 +533,20 @@ function Root() {
   }, [transition]);
 
   const replace = useCallback((screen: ScreenName, p?: NavParams) => {
-    transition([...stackRef.current.slice(0, -1), { screen, params: paramsFor(screen, p) }], 'swap');
+    transition([...viewRef.current.stack.slice(0, -1), newEntry(screen, paramsFor(screen, p))], 'swap');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transition]);
 
   const reset = useCallback((screen: ScreenName, p?: NavParams) => {
-    transition([{ screen, params: paramsFor(screen, p) }], 'swap');
+    const kept = tabsRef.current[screen];
+    const params = paramsFor(screen, p);
+    transition([kept ? { ...kept, params } : newEntry(screen, params)], 'swap');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transition]);
 
   // Pop one entry and restore the one below with its own params snapshot.
   const goBack = useCallback(() => {
-    const stack = stackRef.current;
+    const { stack } = viewRef.current;
     if (stack.length <= 1) return;
     transition(stack.slice(0, -1), 'back');
   }, [transition]);
@@ -450,11 +555,11 @@ function Root() {
   // plan returning to the Planner), with `p` merged into its params; pushes it
   // if it isn't there.
   const backTo = useCallback((screen: ScreenName, p?: NavParams) => {
-    const stack = stackRef.current;
+    const { stack } = viewRef.current;
     const i = stack.map(e => e.screen).lastIndexOf(screen);
     if (i < 0 || i === stack.length - 1) { navigate(screen, p); return; }
     const target = stack[i];
-    transition([...stack.slice(0, i), { screen, params: p ? { ...target.params, ...p } : target.params }], 'back');
+    transition([...stack.slice(0, i), { ...target, params: p ? { ...target.params, ...p } : target.params }], 'back');
   }, [navigate, transition]);
 
   // The bottom bar. A tab opens its first screen; on that screen already, its
@@ -468,22 +573,59 @@ function Root() {
     reset(TAB_SCREEN[id]);
   }, [navigate, reset]);
 
-  // Swipe from the left edge: back when there's history, otherwise nothing.
-  // The thin strip on the left claims the gesture only once it's a
+  // Swipe from the left edge: the screen follows the finger, with the one below
+  // coming back behind it. Let go far or fast enough and it's back; otherwise it
+  // returns. The thin strip on the left claims the gesture only once it's a
   // clear rightward drag (so vertical scrolls and taps pass straight through
   // to the screen underneath).
+  const pullTo = (dx: number) => {
+    const { stack } = viewRef.current;
+    const [under, over] = stack.slice(-2);
+    const x = Math.min(1, Math.max(0, dx / widthRef.current));
+    pull(slideOf(over), slideOf(under), barOff, TAB_OF[over.screen] ? 0 : 1, TAB_OF[under.screen] ? 0 : 1, x);
+    return x;
+  };
+  const letGo = (dx: number, vx: number, cancelled = false) => {
+    if (!pulling.current) return;
+    pulling.current = false;
+    // A finger that stopped before it let go has no speed (the last one is still reported).
+    const v = Date.now() - pulledAt.current > 80 ? 0 : (vx * 1000) / widthRef.current;
+    const { stack } = viewRef.current;
+    if (!cancelled && swipeGoesBack(pullTo(dx), v)) {
+      hLight();
+      transition(stack.slice(0, -1), 'back', Math.max(0, v));
+      return;
+    }
+    const [under, over] = stack.slice(-2);
+    const tab = TAB_OF[over.screen];
+    if (tab) setBarTab(tab);
+    slideOver(slideOf(over), slideOf(under), barOff, tab ? 0 : 1, settler(++navSeq.current));
+  };
   const edgeSwipe = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_e, g) =>
-        g.dx > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-      onPanResponderRelease: (_e, g) => {
-        if (g.dx > 45 && g.vx >= 0 && stackRef.current.length > 1) {
-          hLight();
-          goBack();
-        }
+        g.dx > SWIPE_SLOP && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      onPanResponderGrant: () => {
+        const v = viewRef.current;
+        if (v.stack.length < 2) return;
+        Keyboard.dismiss();
+        pulling.current = true;
+        ++navSeq.current;   // a slide still ending doesn't take the screen below away
+        const under = v.stack[v.stack.length - 2];
+        if (!order.has(under.id)) order.set(under.id, -(++lastZ.current));
+        const tab = TAB_OF[under.screen];
+        if (tab) setBarTab(tab);
+        apply({ stack: v.stack, shown: [...v.shown.filter(e => e.id !== under.id), under], moving: true, preview: true });
       },
-      onPanResponderTerminationRequest: () => true,
+      onPanResponderMove: (_e, g) => {
+        if (!pulling.current) return;
+        pulledAt.current = Date.now();
+        pullTo(g.dx);
+      },
+      onPanResponderRelease: (_e, g) => letGo(g.dx, g.vx),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderTerminate: () => letGo(0, 0, true),
     }),
   ).current;
 
@@ -491,7 +633,7 @@ function Root() {
   // to, the system handles it.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (stackRef.current.length > 1) { goBack(); return true; }
+      if (viewRef.current.stack.length > 1) { goBack(); return true; }
       return false;
     });
     return () => sub.remove();
@@ -506,8 +648,8 @@ function Root() {
     setUserTags([]);
     setStreak(null);
     clearCachedStreak();
-    setParams({});
     paramsRef.current = {};
+    tabsRef.current   = {};   // nothing of this account stays mounted
     // Forced sign-out ends any running session (unmounting it clears the shield).
     endingRef.current      = false;
     liveSessionRef.current = null;
@@ -973,35 +1115,40 @@ function Root() {
       });
   }, [token, updateUser, signOut, reconcileOrphans, refreshStreak]);
 
-  const nav: NavProps = {
-    navigate,
-    replace,
-    reset,
-    goBack,
-    backTo,
-    canGoBack,
-    params,
-    waveTo,
-    sessions,
-    addSession,
-    deleteSession,
-    refreshSessions,
-    streak,
-    applyStreak,
-    refreshStreak,
-    markFreezeNotesSeen,
-    user,
-    updateUser,
-    userTags,
-    refreshTags,
-    token,
-    setToken,
-    signOut,
-    requestSignOut,
-    hasLiveSession:   !!liveSession,
-    endLiveSession:   () => { endingRef.current = true; },
-    reportSession:    setLiveInfo,
-  };
+  const endLiveSession = useCallback(() => { endingRef.current = true; }, []);
+  const hasLiveSession = !!liveSession;
+  const base = useMemo<BaseNav>(() => ({
+    navigate, replace, reset, goBack, backTo, waveTo,
+    sessions, addSession, deleteSession, refreshSessions,
+    streak, applyStreak, refreshStreak, markFreezeNotesSeen,
+    user, updateUser, userTags, refreshTags,
+    token, setToken, signOut, requestSignOut,
+    hasLiveSession, endLiveSession, reportSession: setLiveInfo,
+  }), [
+    navigate, replace, reset, goBack, backTo, waveTo,
+    sessions, addSession, deleteSession, refreshSessions,
+    streak, applyStreak, refreshStreak, markFreezeNotesSeen,
+    user, updateUser, userTags, refreshTags,
+    token, setToken, signOut, requestSignOut,
+    hasLiveSession, endLiveSession,
+  ]);
+
+  // The screens that are mounted, the last opened drawn on top. The running
+  // session is always one of them: its screen keeps the session going.
+  const live: NavEntry[] = liveSession ? [{ id: liveSession.key, screen: 'ActiveSession', params: liveSession.params }] : [];
+  const mounted = mountedEntries(view, Object.values(tabsRef.current), [])
+    .filter(e => e.screen !== 'ActiveSession')
+    .concat(live)
+    .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  const mountedIds = mounted.map(e => e.id).join();
+  useEffect(() => {
+    const { stack, shown } = viewRef.current;
+    const used = new Set([...mounted, ...stack, ...shown].map(e => e.id));
+    for (const id of slides.keys()) if (!used.has(id)) { slides.delete(id); order.delete(id); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mountedIds]);
+  const canGoBack = view.stack.length > 1;
+  const peeked    = view.preview ? view.stack[view.stack.length - 2] : null;
 
   // If the fonts fail to load, the app goes on with the system font.
   const fontsReady = fontsLoaded || !!fontError;
@@ -1020,51 +1167,24 @@ function Root() {
       <Backdrop />
 
       {hydrated && <>
-      <Animated.View style={{ flex: 1, transform: [{ translateX: slideX }] }}>
-        {current === 'Onboarding'      && <OnboardingScreen nav={nav} />}
-        {current === 'SignUp'          && <SignUpScreen nav={nav} />}
-        {current === 'Login'           && <LoginScreen nav={nav} />}
-        {current === 'VerifyEmail'     && <VerifyEmailScreen nav={nav} />}
-        {current === 'ForgotPassword'  && <ForgotPasswordScreen nav={nav} />}
-        {current === 'ChangePassword'  && <ChangePasswordScreen nav={nav} />}
-        {current === 'OnboardingScreenTime'    && <OnboardingScreenTimeScreen nav={nav} />}
-        {current === 'OnboardingCalendar'      && <OnboardingCalendarScreen nav={nav} />}
-        {current === 'Dashboard'       && <DashboardScreen nav={nav} />}
-        {current === 'Profile'         && <ProfileScreen nav={nav} />}
-        {current === 'Milestones'      && <MilestonesScreen nav={nav} />}
-        {current === 'Settings'        && <SettingsScreen nav={nav} />}
-        {current === 'NotificationSettings' && <NotificationSettingsScreen nav={nav} />}
-        {current === 'CreateSession'   && <CreateSessionScreen nav={nav} />}
-        {current === 'NFCScan'         && <NFCScreen nav={nav} />}
-        {/* Mounted for the whole session; hidden (still running) on other screens. */}
-        {liveSession && (
-          <View style={[StyleSheet.absoluteFill, { display: current === 'ActiveSession' ? 'flex' : 'none' }]}>
-            <ActiveSessionScreen
-              key={liveSession.key}
-              nav={{ ...nav, params: liveSession.params }}
-              visible={current === 'ActiveSession'}
+      {mounted.map(e => {
+        const top   = e.id === topEntry.id;
+        const shown = view.shown.some(s => s.id === e.id);
+        const at    = view.stack.findIndex(s => s.id === e.id);
+        return (
+          <ScreenLayer key={e.id} slide={slideOf(e)} width={width} top={top} shown={shown} moving={view.moving}>
+            <ScreenView
+              entry={e}
+              base={base}
+              fresh={top || e.id === peeked?.id}
+              below={at < 0 ? canGoBack : at > 0}
+              isTop={isTop}
+              top={top}
+              drawn={shown}
             />
-          </View>
-        )}
-        {current === 'SessionComplete' && <SessionCompleteScreen nav={nav} />}
-        {current === 'History'         && <HistoryScreen nav={nav} />}
-        {current === 'Analytics'       && <AnalyticsScreen nav={nav} />}
-        {current === 'AIInsights'      && <AIInsightsScreen nav={nav} />}
-        {current === 'Study'           && <StudyScreen nav={nav} />}
-        {current === 'Course'          && <CourseScreen nav={nav} />}
-        {current === 'CourseChat'      && <CourseChatScreen nav={nav} />}
-        {current === 'Quiz'            && <QuizScreen nav={nav} />}
-        {current === 'Memory'          && <MemoryScreen nav={nav} />}
-        {current === 'Assistant'       && <AssistantChatScreen nav={nav} />}
-        {current === 'Planner'         && <PlannerScreen nav={nav} />}
-        {current === 'PlanInput'       && <PlanInputScreen nav={nav} />}
-        {current === 'PlanReview'      && <PlanReviewScreen nav={nav} />}
-        {current === 'PlanPreview'     && <PlanPreviewScreen nav={nav} />}
-        {current === 'StudyHours'      && <StudyHoursScreen nav={nav} />}
-        {__DEV__ && current === 'PresenceTest' && <PresenceTestScreen nav={nav} />}
-        {__DEV__ && current === 'UiParts' && <Gallery onClose={goBack} />}
-        {current === 'NFCSetup'        && <NFCSetupScreen nav={nav} />}
-      </Animated.View>
+          </ScreenLayer>
+        );
+      })}
 
       {canGoBack && (
         <View
@@ -1073,23 +1193,25 @@ function Root() {
         />
       )}
 
-      <Animated.View
-        style={[StyleSheet.absoluteFill, { transform: [{ translateY: barY }] }]}
+      <Reanimated.View
+        style={[StyleSheet.absoluteFill, barMove]}
         pointerEvents="box-none"
         accessibilityElementsHidden={!barOn}
         importantForAccessibility={barOn ? 'auto' : 'no-hide-descendants'}
       >
         <TabBar active={barTab} onPress={onTab} bottom={insets.bottom} />
-      </Animated.View>
+      </Reanimated.View>
 
       {/* Way back to a session running in the background. */}
       {liveSession && current !== 'ActiveSession' && (
+        <Reanimated.View style={[StyleSheet.absoluteFill, pillMove]} pointerEvents="box-none">
         <SessionPill
           info={liveInfo}
-          aboveBar={barOn}
+          bottom={PILL_BOTTOM}
           besideAssistant={ASSISTANT_BUTTON.includes(current)}
           onPress={() => { hLight(); navigate('ActiveSession'); }}
         />
+        </Reanimated.View>
       )}
 
       <WaveCurtain ref={waveRef} />

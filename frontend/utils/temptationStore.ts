@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAttempts } from 'anchor-screen-time';
 import { blockedAttemptsSupported } from './blocked';
+import { useScreenEvents } from './screenEvents';
 import { countsInHard } from './hardLock';
 import { newPhoneMilestones, type EarnedMilestone } from './milestones';
 import {
@@ -25,11 +26,13 @@ export async function loadTemptations(token: string | null): Promise<TemptationS
 
 export function useTemptations(token: string | null): TemptationState | null {
   const [state, setState] = useState<TemptationState | null>(null);
+  const [visits, setVisits] = useState(0);
+  useScreenEvents({ onReturn: () => setVisits(n => n + 1) });   // a session may have ended since
   useEffect(() => {
     let alive = true;
     loadTemptations(token).then(s => { if (alive) setState(s); });
     return () => { alive = false; };
-  }, [token]);
+  }, [token, visits]);
   return state;
 }
 

@@ -21,6 +21,7 @@ import { formatMinutes } from '../utils/sessionSetup';
 import { KIND_LABEL, blocksLeft, canStartBlock, dueWords, minutesOf, nextDeadline } from '../utils/plan';
 import { blockSessionParams } from '../utils/planBlock';
 import { hLight } from '../utils/haptics';
+import { useScreenEvents } from '../utils/screenEvents';
 
 const MAX_COURSES = 3;   // the app's category limit
 // Night only, in the plan card. From design/layout/BarStudy.txt.
@@ -57,6 +58,7 @@ export default function StudyScreen({ nav }: { nav: NavProps }) {
   }, [nav.token]);
 
   useEffect(() => { load(); }, [load]);
+  useScreenEvents({ onReturn: load });
 
   const today = toDateStr(new Date());
   const dayWord = (d: string) => (d === today ? 'Today' : d === addDays(today, 1) ? 'Tomorrow' : shortDayMonth(d));

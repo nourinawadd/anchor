@@ -52,6 +52,7 @@ import {
   POMO_PRESETS, POMO_ROUNDS_MIN, POMO_ROUNDS_MAX,
   type BreakKind, type OnDemand, type PlannedBreak, type PomoPreset,
 } from '../utils/sessionSetup';
+import { useScreenEvents } from '../utils/screenEvents';
 
 const DURATIONS = [15, 25, 30, 45, 60, 90];
 // Opened from a plan block (Planner, Course, Calendar, Dashboard) or an AI
@@ -175,12 +176,13 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
   // loading, or if it fails, the session simply starts without them.
   const [due, setDue] = useState<DueCards | null>(null);
   const [warmupTo, setWarmupTo] = useState<'ActiveSession' | 'NFCScan' | null>(null);
+  const [visits, setVisits] = useState(0);   // goes up when the user comes back to this screen
   useEffect(() => {
     if (!nav.token || nav.hasLiveSession || prefill?.source === 'suggestion') return;
     let alive = true;
     getDueCards(nav.token).then(d => { if (alive && Array.isArray(d?.cards)) setDue(d); }).catch(() => {});
     return () => { alive = false; };
-  }, [nav.token, nav.hasLiveSession, prefill]);
+  }, [nav.token, nav.hasLiveSession, prefill, visits]);
 
   const startingRef = useRef(false);     // Start is checking Medium's setup (no double start)
 
@@ -245,7 +247,7 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [visits]);
 
   const updateCategories = (cats: SessionCategory[]) => {
     categoryEdits.current += 1;
@@ -270,6 +272,11 @@ export default function CreateSessionScreen({ nav }: { nav: NavProps }) {
       setCategoriesRefreshed(true);
     }
   }, [nav.token]);
+
+  useScreenEvents({
+    onHidden: () => setWarmupTo(null),   // back from the tag scan is back to the setup, not to the warm-up
+    onReturn: () => { refreshCategories(); setVisits(n => n + 1); },
+  });
 
   const selectCategory = (cat: SessionCategory) => {
     setSelectedCategory(cat);

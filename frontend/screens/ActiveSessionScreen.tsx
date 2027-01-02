@@ -113,8 +113,9 @@ function parseBreakPlanParam(raw: string | undefined): BreakPlan | null {
 }
 
 // The screen stays mounted for the whole session (App hides it while the user
-// is elsewhere); `visible` is false then, and its popups stay hidden.
-export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavProps; visible?: boolean }) {
+// is elsewhere); `visible` is false then, and its popups stay hidden. `drawn` is
+// also true while it slides in or out.
+export default function ActiveSessionScreen({ nav, visible = true, drawn = visible }: { nav: NavProps; visible?: boolean; drawn?: boolean }) {
   const c = useUI();
   const { height, sidePadding } = useResponsive();
   const fontScale   = Math.min(1.3, useWindowDimensions().fontScale);
@@ -1673,7 +1674,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   ));
 
   // Hidden while the user is elsewhere in the app: nothing is drawn, so nothing moves.
-  if (!visible) return null;
+  if (!drawn) return null;
 
   return (
     <View style={styles.screen}>

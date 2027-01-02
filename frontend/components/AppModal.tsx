@@ -5,8 +5,12 @@
 // was left was an invisible modal over the whole app that took every touch (the
 // octopus tapped twice quickly). Here a modal waits until the one that is
 // moving has arrived, then does what it was last asked.
+//
+// A screen stays mounted under the one opened over it, so its modal closes when
+// it's no longer the top screen.
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, Platform, type ModalProps } from 'react-native';
+import { useIsTopScreen } from '../utils/screenEvents';
 
 const IOS = Platform.OS === 'ios';
 const LOST_MS = 2000;     // iOS never said it arrived: don't block the others for ever
@@ -27,7 +31,16 @@ function arrived(move: object | null) {
   [...waiting].forEach(again => again());
 }
 
-export default function AppModal({ visible = true, onShow, onDismiss, ...rest }: ModalProps) {
+export default function AppModal({ visible: asked = true, onShow, onDismiss, ...rest }: ModalProps) {
+  const top = useIsTopScreen();
+  const visible = asked && top;
+  const left = useRef({ asked, close: rest.onRequestClose });
+  left.current = { asked, close: rest.onRequestClose };
+  useEffect(() => {
+    // Its screen is told too, or the modal would be back when the user returns.
+    if (!top && left.current.asked) left.current.close?.(undefined as never);
+  }, [top]);
+
   const [shown, setShown] = useState(false);   // what iOS was last asked
   const [turn, setTurn] = useState(0);
   const move = useRef<object | null>(null);
