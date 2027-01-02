@@ -7,6 +7,7 @@ import { hSuccess, hWarning, hError } from '../utils/haptics';
 import {
   Button, Card, GUTTER, Icon, OctoHappy, OctoThinking, OctoWorried, ScanPulse, Txt, useUI,
 } from '../ui';
+import { useScreenEvents } from '../utils/screenEvents';
 
 type Phase = 'scanning' | 'success' | 'error' | 'unregistered';
 
@@ -69,14 +70,16 @@ export default function NFCScreen({ nav }: { nav: NavProps }) {
     }
   };
 
+  const stop = () => {
+    cancelScan();
+    if (startTimer.current) clearTimeout(startTimer.current);   // went back: don't start
+  };
   useEffect(() => {
     startScan();
-    return () => {
-      cancelScan();
-      if (startTimer.current) clearTimeout(startTimer.current);   // went back: don't start
-    };
+    return stop;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useScreenEvents({ onLeave: stop });   // at once, not when the slide is over
 
   const buttons = phase === 'unregistered' || phase === 'error';
 

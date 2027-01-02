@@ -113,8 +113,9 @@ function parseBreakPlanParam(raw: string | undefined): BreakPlan | null {
 }
 
 // The screen stays mounted for the whole session (App hides it while the user
-// is elsewhere); `visible` is false then, and its popups stay hidden.
-export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavProps; visible?: boolean }) {
+// is elsewhere); `visible` is false then, and its popups stay hidden. `drawn` is
+// also true while it slides in or out.
+export default function ActiveSessionScreen({ nav, visible = true, drawn = visible }: { nav: NavProps; visible?: boolean; drawn?: boolean }) {
   const c = useUI();
   const { height, sidePadding } = useResponsive();
   const fontScale   = Math.min(1.3, useWindowDimensions().fontScale);
@@ -1023,7 +1024,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
     const allFocusDone = focusDone();
     // The latest taps. In Hard, the 3rd is a strike.
     if (shields && sessionIdRef.current) {
-      const a = await readAttempts(sessionIdRef.current, isHard, unlockedBreaks());
+      const a = await readAttempts(sessionIdRef.current, isHard, uncountedBreaks());
       blockedAttemptsVal = a.count;
       if (a.limitReached) outOfAttempts = true;
     }
@@ -1242,12 +1243,14 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   /** Breaks that unlocked the apps: Hard doesn't count a tap made in one. */
   const unlockedBreaks = (): [number, number][] =>
     planRef.current?.unlockAppsDuringBreak ? breakTimesRef.current : [];
+  /** Breaks whose taps don't count: outside Hard, every Custom Break. */
+  const uncountedBreaks = () => (isHard ? unlockedBreaks() : breakTimesRef.current);
 
   /** Count the shield taps; at the Hard limit, end with a strike. */
   const checkAttempts = async () => {
     const id = sessionIdRef.current;
     if (!shields || !id || endStartedRef.current) return;
-    const a = await readAttempts(id, isHard, unlockedBreaks());
+    const a = await readAttempts(id, isHard, uncountedBreaks());
     if (unmountedRef.current || endStartedRef.current) return;
     setBlockedAttempts(a.count);
     if (a.limitReached) doEndRef.current(null, undefined, true);
@@ -1675,7 +1678,7 @@ export default function ActiveSessionScreen({ nav, visible = true }: { nav: NavP
   ));
 
   // Hidden while the user is elsewhere in the app: nothing is drawn, so nothing moves.
-  if (!visible) return null;
+  if (!drawn) return null;
 
   return (
     <View style={styles.screen}>

@@ -9,6 +9,7 @@ import BottomSheet from '../BottomSheet';
 import { hLight, hSelection, hSuccess } from '../../utils/haptics';
 import { listSets, createSet, deleteSet, type SetKind, type StudySetSummary } from '../../api/study';
 import { ItemRow, Empty, LoadError, Loading, confirmDelete, plural } from './shared';
+import { useScreenEvents } from '../../utils/screenEvents';
 
 const MIN_COUNT = 3, MAX_COUNT = 15, DEFAULT_COUNT = 5;
 const KINDS: { id: SetKind; label: string }[] = [{ id: 'quiz', label: 'Quiz' }, { id: 'flashcards', label: 'Flashcards' }];
@@ -58,6 +59,7 @@ export default function QuizzesTab({ courseId, token, onAuthError, onNeedMateria
   }, [courseId, token]);
 
   useEffect(() => { load(); }, [load]);
+  useScreenEvents({ onReturn: load });
 
   const openSheet = (k: SetKind) => { setKind(k); setTopic(''); setCount(DEFAULT_COUNT); setSheetOpen(true); };
 

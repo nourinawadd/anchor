@@ -106,7 +106,14 @@ Mark each row ✅ pass / ❌ fail / — n/a, and note anything surprising.
 - [ ] No console/red-box errors during any flow.
 - [ ] The bottom bar (Home, Calendar, Start, Study, Profile) opens the first screen of each tab. There is no drawer and no menu button.
 - [ ] The bar shows on Home, Calendar, Study, Study Planner, Profile, Milestones, Analytics, AI Insights and Settings, with the right tab on. Other screens have no bar and a back button.
-- [ ] Opening a screen slides it in from the right, and back slides it out.
+- [ ] Opening a screen slides it in from the right over the one before, which moves a little left and darkens. Back does the same the other way. No blank frame, flash or jump.
+- [ ] Swipe from the left edge: the screen follows the finger, with the one below behind it. Let go early and it returns; past the middle, or with a flick, it goes back.
+- [ ] Tap quickly: a double tap opens a screen once, and Back in the middle of a slide turns it round.
+- [ ] Scroll a page, open something from it and go back, or change tabs and return: it is where you left it, and new data (a finished session, a saved plan) shows.
+- [ ] Scroll down on a tab, then tap the iPhone's status bar: the page goes to the top.
+- [ ] New session → Start with NFC → back: the setup is as you left it. Study session with Recall Cards: back from the scan shows the setup, not the cards.
+- [ ] Plan my study → make a plan → back: the tasks open for editing, and continuing does not add them twice.
+- [ ] Reduce Motion on: screens change without a slide.
 - [ ] Minimise a session: the pill sits above the bar on every screen, and the last item of a page can still be scrolled clear of it.
 - [ ] Backgrounding the app mid-session and returning keeps the timer state sane.
 
@@ -384,6 +391,15 @@ session counts, and there are no freezes.
 - [ ] Weekly streak-at-risk push: sent only when every day left this week is needed to reach the target.
 - [ ] Calendars (History, Planner) start the week on Saturday.
 
+**Calendar paging (like Apple Calendar)**
+- [ ] Week: drag the day numbers slowly. They follow the finger with the next week attached; the title and the weekday letters stay put. Let go before half way: they go back. Past half way, or a flick: the title changes at once, the days settle, and the list below pages across after them.
+- [ ] Drag the list below instead: it follows the finger, and the days page after it. The ‹ › buttons move both together.
+- [ ] Month: the same, and the card's height eases between months of 5 and 6 weeks. Tap a muted day of the next month: it pages there with that day selected.
+- [ ] Day: the title changes and the list pages.
+- [ ] Flick several times quickly, and grab a page in the middle of its slide: no jump, no flicker, no blank page.
+- [ ] Swiping left on a session row still shows Delete, scrolling up and down still works, and a swipe from the left edge still goes back.
+- [ ] Reduce Motion on: the range changes without a slide.
+
 **Offline and deleting**
 - [ ] Airplane mode mid-session, finish it: the summary shows the last streak the server sent, with no "extended" line. Back online
       and foregrounded: the streak updates, and the Profile shows any milestone the session earned.
@@ -421,6 +437,7 @@ session counts, and there are no freezes.
 **Temptations Resisted** (iPhone; the app names need a new EAS build)
 - [ ] Medium: open a blocked app 3 times (more than 5 s apart, tapping OK each time) and finish the session: "You reached for blocked apps 3 times and stayed anchored."
 - [ ] Tapping OK, reopening the app and tapping again within 5 seconds counts once. Two different apps count separately.
+- [ ] Medium: after quick repeat taps and a Custom Break with taps in it, "Blocked attempts" on the session screen and the total on the summary are the same. Also when ended early.
 - [ ] No attempts: "Not a single reach. Fully anchored."
 - [ ] Easy, Strict, a session ended early and a strike show no line, and don't change the total.
 - [ ] Attempts during a Custom Break that keeps apps blocked don't count.

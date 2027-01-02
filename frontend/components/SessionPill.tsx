@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GUTTER, Icon, Txt, lift, radius, useUI, type IconName } from '../ui';
 import { useResponsive } from '../utils/responsive';
 
@@ -24,16 +23,15 @@ function fmt(secs: number) {
  * runs in the background. Ticks itself from endsAtMs, so the session doesn't
  * have to report every second. Tapping returns to the session.
  */
-export default function SessionPill({ info, onPress, aboveBar, besideAssistant }: {
+export default function SessionPill({ info, onPress, bottom, besideAssistant }: {
   info: LiveSessionInfo | null;
   onPress: () => void;
-  /** The bottom bar is showing: sit above its Start button. */
-  aboveBar: boolean;
+  /** From the bottom of the screen: above the bar's Start button (App moves it down with the bar). */
+  bottom: number;
   /** Leave room at the right for the assistant button. */
   besideAssistant: boolean;
 }) {
   const c = useUI();
-  const insets = useSafeAreaInsets();
   const side = GUTTER + useResponsive().sidePadding;
   const [, setTick] = useState(0);
   const ticking = info?.endsAtMs != null;
@@ -57,7 +55,7 @@ export default function SessionPill({ info, onPress, aboveBar, besideAssistant }
     <Pressable
       style={({ pressed }) => [styles.pill, {
         left: side, right: besideAssistant ? side - GUTTER + 112 : side,
-        bottom: aboveBar ? 122 : insets.bottom + 8,
+        bottom,
         borderColor: c.line, backgroundColor: c.sheet, boxShadow: lift(c), opacity: pressed ? 0.8 : 1,
       }]}
       onPress={onPress}

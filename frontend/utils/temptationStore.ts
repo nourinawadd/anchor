@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAttempts } from 'anchor-screen-time';
 import { blockedAttemptsSupported } from './blocked';
+import { useScreenEvents } from './screenEvents';
 import { countsInHard } from './hardLock';
 import { newPhoneMilestones, type EarnedMilestone } from './milestones';
 import {
-  addSession, countedAttempts, parseTemptations, summarize, userIdOf,
+  addSession, attemptsOf, countedAttempts, parseTemptations, summarize, userIdOf,
   type AppCount, type TemptationState, type TemptationSummary,
 } from './temptations';
 
@@ -25,11 +26,13 @@ export async function loadTemptations(token: string | null): Promise<TemptationS
 
 export function useTemptations(token: string | null): TemptationState | null {
   const [state, setState] = useState<TemptationState | null>(null);
+  const [visits, setVisits] = useState(0);
+  useScreenEvents({ onReturn: () => setVisits(n => n + 1) });   // a session may have ended since
   useEffect(() => {
     let alive = true;
     loadTemptations(token).then(s => { if (alive) setState(s); });
     return () => { alive = false; };
-  }, [token]);
+  }, [token, visits]);
   return state;
 }
 
@@ -48,7 +51,7 @@ export async function recordTemptations(
   try {
     const log = await getAttempts();
     if (!log || log.sessionKey !== sessionId) return null;
-    const counted = countedAttempts(log.attemptsMs.map((ms, i) => ({ ms, key: log.targets?.[i] ?? '' })), breaks);
+    const counted = countedAttempts(attemptsOf(log), breaks);
 
     const now   = Date.now();
     const next  = addSession(parseTemptations(await AsyncStorage.getItem(key)), sessionId, counted, now);
@@ -66,16 +69,14 @@ export async function recordTemptations(
 
 /**
  * What the attempts of a Hard strike were on, for its summary. Only shown: not
- * saved, and not temptations resisted. `openBreaks` as in readAttempts.
+ * saved, and not temptations resisted. `openBreaks`: the breaks that unlocked the apps.
  */
 export async function strikeApps(sessionId: string, openBreaks: [number, number][]): Promise<AppCount[]> {
   if (!blockedAttemptsSupported()) return [];
   try {
     const log = await getAttempts();
     if (!log || log.sessionKey !== sessionId) return [];
-    return summarize(log.attemptsMs
-      .map((ms, i) => ({ ms, key: log.targets?.[i] ?? '' }))
-      .filter(a => countsInHard(a.ms, openBreaks))).apps;
+    return summarize(attemptsOf(log).filter(a => countsInHard(a.ms, openBreaks))).apps;
   } catch {
     return [];
   }

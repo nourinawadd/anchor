@@ -23,6 +23,7 @@ import {
 import { addDays, shortDayMonth } from '../utils/dates';
 import { formatMinutes } from '../utils/sessionSetup';
 import { hLight, hSelection } from '../utils/haptics';
+import { useScreenEvents } from '../utils/screenEvents';
 
 const KINDS: { kind: TaskKind; label: string }[] = [
   { kind: 'EXAM', label: 'Exam' }, { kind: 'QUIZ', label: 'Quiz' },
@@ -81,7 +82,8 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
     source: 'MANUAL', timeTouched: false,
   });
 
-  const savedMode = nav.params.reviewMode === 'saved';
+  // The tasks exist on the server: opened to edit them, or saved here and the user came back from the plan.
+  const [savedMode, setSavedMode] = useState(nav.params.reviewMode === 'saved');
 
   // From P2: the AI's draft tasks (or none for "Add manually"), its questions and notice.
   // In saved mode the cards load from the server below.
@@ -116,10 +118,17 @@ export default function PlanReviewScreen({ nav }: { nav: NavProps }) {
       })
       .finally(() => setLoadingSaved(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [savedMode]);
 
   const [busy,      setBusy]      = useState(false);
   const [savedOnce, setSavedOnce] = useState(false);   // tasks saved; a retry only rebuilds the plan
+  useScreenEvents({
+    onHidden: () => {
+      if (savedMode || !savedOnce) return;
+      setLoadingSaved(true);
+      setSavedMode(true);
+    },
+  });
   const [dateFor,   setDateFor]   = useState<string | null>(null);
   const [view,      setView]      = useState(() => monthOf(today));
 

@@ -31,6 +31,7 @@ import { KIND_LABEL, openTasksLine } from '../utils/plan';
 import { blockSessionParams } from '../utils/planBlock';
 import { formatMinutes } from '../utils/sessionSetup';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
+import { useScreenEvents } from '../utils/screenEvents';
 
 type Tab = 'chats' | 'materials' | 'quizzes' | 'plan';
 const TABS: { id: Tab; label: string }[] = [
@@ -107,6 +108,7 @@ export default function CourseScreen({ nav }: { nav: NavProps }) {
     if (!course) nav.backTo('Study');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course]);
+  useScreenEvents({ onReturn: () => { if (course) load(); else nav.backTo('Study'); } });
 
   if (!course) return <View style={styles.screen} />;
 

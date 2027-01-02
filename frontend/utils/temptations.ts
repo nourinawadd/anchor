@@ -25,6 +25,10 @@ const SAME_APP_MS   = 5_000;
 const WEEK_MS       = 7 * 24 * 60 * 60 * 1000;
 const KEEP_SESSIONS = 100;
 
+/** The taps in the phone's log, each with what it was on (an older build's log doesn't say). */
+export const attemptsOf = (log: { attemptsMs: number[]; targets?: string[] }): Attempt[] =>
+  log.attemptsMs.map((ms, i) => ({ ms, key: log.targets?.[i] ?? '' }));
+
 /** When each Custom Break ran, [from, until], capped at its length. */
 export function breakRanges(
   breaks: { startedAtISO: string; endedAtISO: string | null; duration: number }[],

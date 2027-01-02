@@ -18,6 +18,7 @@ import { getDraft, approvePlan, type PlanBlock, type StudyPlan } from '../api/pl
 import { longDay, shortDay } from '../utils/dates';
 import { blocksByDay, minutesOf } from '../utils/plan';
 import { hLight, hSuccess } from '../utils/haptics';
+import { useScreenEvents } from '../utils/screenEvents';
 
 // Night only, in the plan card. From design/layout/PlanPreview.txt.
 const STARS: Star[] = [[221, 16, 3], [297, 90, 2], [140, 30, 1], [191, 26, 1]];
@@ -56,6 +57,7 @@ export default function PlanPreviewScreen({ nav }: { nav: NavProps }) {
   }, [nav.token]);
 
   useEffect(() => { load(); }, [load]);
+  useScreenEvents({ onReturn: load });   // e.g. the tasks were edited
 
   // Upcoming blocks (a re-plan also carries earlier, kept ones).
   const upcoming = useMemo(

@@ -21,6 +21,7 @@ import { formatMinutes } from '../utils/sessionSetup';
 import { blocksByDay, blocksLeft, canStartBlock, minutesOf } from '../utils/plan';
 import { blockSessionParams } from '../utils/planBlock';
 import { hLight, hSelection, hSuccess } from '../utils/haptics';
+import { useScreenEvents } from '../utils/screenEvents';
 
 const MOVE_DAYS  = 5;                                         // today + the next 4 days
 const MOVE_TIMES = ['16:00', '17:00', '18:00', '19:00', '20:00'];
@@ -52,10 +53,13 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
   const [busy,       setBusy]       = useState(false);
   const [replanning, setReplanning] = useState(false);
   // "Plan saved" after approving in P4: only for a fresh timestamp, since params carry over.
-  const [showToast,  setShowToast]  = useState(() => {
+  const [showToast,  setShowToast]  = useState(false);
+  useEffect(() => {
     const t = Number(nav.params.planSaved);
-    return Number.isFinite(t) && Date.now() - t < 15_000;
-  });
+    if (!Number.isFinite(t) || Date.now() - t >= 15_000) return;
+    setShowToast(true);
+    setBannerOff(false);   // a new plan: its own missed sessions count again
+  }, [nav.params.planSaved]);
   useEffect(() => {
     if (!showToast) return;
     const id = setTimeout(() => setShowToast(false), 4000);
@@ -80,6 +84,7 @@ export default function PlannerScreen({ nav }: { nav: NavProps }) {
   }, [nav.token]);
 
   useEffect(() => { load(); }, [load]);
+  useScreenEvents({ onReturn: load });
 
   // ── Derived ──
   const blocks = plan?.blocks ?? [];

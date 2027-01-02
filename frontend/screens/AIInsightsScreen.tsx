@@ -15,6 +15,7 @@ import {
 import { useResponsive } from '../utils/responsive';
 import { toDateStr } from '../store/sessions';
 import { addDays, dayMonth, shortDay } from '../utils/dates';
+import { useScreenEvents } from '../utils/screenEvents';
 
 const RECENT_COUNT = 5;    // sessions listed in "Sessions this is based on"
 const BASIS_DAYS   = 30;   // the backend builds the insight from the last 30 days
@@ -113,7 +114,8 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [nav]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nav.token]);
 
   const regenerate = useCallback(async () => {
     if (!nav.token || generating) return;
@@ -149,6 +151,7 @@ export default function AIInsightsScreen({ nav }: { nav: NavProps }) {
   useEffect(() => {
     fetchInsight();
   }, [fetchInsight]);
+  useScreenEvents({ onReturn: fetchInsight });
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
