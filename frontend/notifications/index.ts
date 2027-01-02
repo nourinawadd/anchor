@@ -132,7 +132,7 @@ export function cancelSessionAlert(): Promise<void> {
   return enqueue(clearScheduled);
 }
 
-// ─── Strict mode "come back" warning (local, one-shot) ──────────────────────────
+// ─── Strict mode away warning (local, one-shot) ──────────────────────────
 // Its own fixed identifier, separate from the phase-alert slot above, so the
 // two never replace each other. Fired when a Strict session's 10 s away window
 // starts (at once, or when the break the user left during ends).
@@ -144,8 +144,8 @@ export function scheduleStrictWarning(date: Date, secsLeft: number): Promise<voi
     await Notifications.scheduleNotificationAsync({
       identifier: STRICT_WARNING_ID,
       content: {
-        title: 'Come back to Anchor',
-        body:  `Your Strict session ends with a strike in ${secsLeft} seconds.`,
+        title: "You're drifting",
+        body:  `Come back within ${secsLeft} ${secsLeft === 1 ? 'second' : 'seconds'}, or this session ends with a strike.`,
         sound: true,
       },
       trigger: date.getTime() <= Date.now() + 500

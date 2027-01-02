@@ -31,7 +31,9 @@ class ShieldConfigurationExtension: ShieldConfigurationDataSource {
   // iOS allows only a colour, one picture, two texts and the button's colour here (board: AppBlocked).
   private func make() -> ShieldConfiguration {
     let (title, subtitle) = text()
-    let night = UITraitCollection.current.userInterfaceStyle == .dark
+    // Settings → Appearance, else the phone's setting.
+    let night = AnchorShieldState.loadAppearance().map { $0 == "dark" }
+      ?? (UITraitCollection.current.userInterfaceStyle == .dark)
     func rgb(_ hex: UInt32) -> UIColor {
       UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }

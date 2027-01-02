@@ -6,6 +6,7 @@
 // Course ids: the screens are keyed by category id. Call courseForCategory()
 // once per screen open and use the returned course.id for everything else.
 
+import type { Mark } from '../utils/flashcards';
 import { apiFetch } from './client';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -197,6 +198,11 @@ export function getSet(id: string, token: string | null = null, reveal = false):
 /** Submit one answer index (0–3) per question; scored on the server. */
 export function submitAttempt(id: string, answers: number[], token: string | null = null): Promise<AttemptResult> {
   return apiFetch(`/study/study-sets/${id}/attempts`, token, json('POST', { answers }));
+}
+
+/** Save the score of a round of flashcards: one mark per card, in order. Skipped counts as missed. */
+export function submitMarks(id: string, marks: Mark[], token: string | null = null): Promise<{ correct: number; total: number }> {
+  return apiFetch(`/study/study-sets/${id}/attempts`, token, json('POST', { marks }));
 }
 
 export function deleteSet(id: string, token: string | null = null): Promise<{ deleted: true }> {

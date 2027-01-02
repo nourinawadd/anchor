@@ -167,9 +167,11 @@ On **New Session**, open **Breaks** and choose **My own**.
 - [ ] Pausing during focus keeps apps blocked in both cases.
 
 **Notifications & Live Activity** (lock the phone to check)
-- [ ] During focus, the next alert is "Break starting" if a planned break comes before the session ends,
+- [ ] During focus, the next alert is "Time to come up for air" if a planned break comes before the session ends,
       otherwise "Session complete".
-- [ ] During a break: "Break ends in 1 minute" (or "in 30 seconds" for breaks of 2 min or less).
+- [ ] During a break: "1 minute of break left" (or "30 seconds of break left" for breaks of 2 min or less).
+- [ ] Settings → Notifications → "Alerts during a session" off: none of these arrive, also when it is turned
+      off during the session. The Strict warning still does.
 - [ ] Live Activity shows **Break** with the break countdown, then switches back to **Focus**.
 
 **Killing the app** (swipe it away from the app switcher, then reopen)
@@ -221,7 +223,7 @@ tap-link check (`utils/deepLink.test.ts`).
 - [ ] **Countdown:** the timer ticks on the Lock Screen, in the Dynamic Island and in the Watch Smart Stack.
 - [ ] **Pause** in the app: all three freeze and show "Paused". **Resume:** they tick again.
 - [ ] **The water after a pause:** pause halfway through, wait a minute, resume. The water on the Lock Screen and the bar in the open Dynamic Island carry on from where they stood. They don't jump back or start again. The same after a break, for the focus time that is left.
-- [ ] The card is light by day and dark at night. The Dynamic Island and the Watch are always dark.
+- [ ] The card is light by day and dark at night, or as chosen in Settings → Appearance (new build). The Dynamic Island and the Watch are always dark.
 - [ ] Break: the boat sits on the wave. Pomodoro: one circle for each round, the running one half full.
 - [ ] **Countdown runs out with the phone locked** (2-min session, app in the background): the Watch and
       Lock Screen switch to "Session complete" without opening the app.
@@ -284,12 +286,12 @@ or run locally): an older backend ignores the mode, so Strict never gets a strik
 
 **Strict: leaving and locking**
 - [ ] Leave for about 5 s (home screen, or another app) and come back: the session continues, and the warning notification is removed.
-- [ ] Leave for 15 s: a "Come back to Anchor" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "Strict" on its row.
+- [ ] Leave for 15 s: a "You're drifting" notification arrives. The session ends: the result screen says "Session ended: strike" and "You left Anchor for more than 10 seconds", score 0. History shows a **Strike** pill and "Strict" on its row.
 - [ ] Lock the phone for a minute, then unlock: the session continues, with no notification.
 - [ ] Open another app, lock the phone within 5 s, unlock (you land in that app) and stay: the warning arrives, and the session ends with a strike 10 s after leaving.
 - [ ] Pull down Control Center or Notification Center for 15 s: the session continues.
 - [ ] Leave during a Pomodoro break or a Custom Break: allowed. Come back before it ends, or within 60 s after it ends: nothing happens.
-- [ ] Start a Custom Break of 1 min, leave at once, stay away until about 2 min 30 s: a "Come back" notification arrives when the break ends. Come back: no strike yet ("unknown": Anchor was only watched for about 30 s). That's expected until late lock delivery is trusted (see below).
+- [ ] Start a Custom Break of 1 min, leave at once, stay away until about 2 min 30 s: a "You're drifting" notification arrives when the break ends. Come back: no strike yet ("unknown": Anchor was only watched for about 30 s). That's expected until late lock delivery is trusted (see below).
 - [ ] Leave during focus for 15 s with the passcode **off**: no strike, no warning ("unknown").
 - [ ] Pause, then leave for 15 s: a strike.
 - [ ] Leave in the last few seconds of a Countdown: the session completes normally.
@@ -506,15 +508,25 @@ session counts, and there are no freezes.
 - [ ] New quiz: Quiz / Flashcards changes the title and the button; − and + stop at 3 and 15. The sheet can't be closed while it's made: swiped down, it comes back up.
 - [ ] A quiz without a topic, with a weak topic in My memory: back on Quizzes, the note says which one was added.
 - [ ] Take a quiz: Next needs an answer, Previous keeps the answers, Submit needs all of them. 60% or more shows the happy octopus, less the thinking one. Missed questions come first.
-- [ ] Flashcards: a tap changes the words, Next goes back to the question side, the last one says Done. A long answer makes the card taller.
+- [ ] Flashcards: a tap or Show answer shows the answer, then "I was wrong" and "I was right" appear. Each goes to the question side of the next card. A long answer makes the card taller.
+- [ ] Flashcards: Previous card goes back and the mark can be changed, or kept with the link on the right. Skip counts as missed.
+- [ ] After the last card: the score, wrong cards first, then skipped. Back on Quizzes, the set says "best 4 of 5"; a new set says "not studied yet".
+- [ ] Practice missed shows only the wrong and skipped cards, and the score stays the same. With none left, the button says Start again.
+- [ ] Airplane mode at the last card: the score shows with "Your score wasn't saved." Try again saves it once online.
 - [ ] While a session runs, the session pill covers neither the chat input nor the quiz buttons.
 
 ## 16. The look: day and night, motion, sizes, VoiceOver
 **Day and night**
-- [ ] Switch the phone between Light and Dark with Anchor open: every screen, sheet, sticker and the status bar change at once, also in the middle of a session.
+- [ ] On Auto (Settings → Appearance), switch the phone between Light and Dark with Anchor open: every screen, sheet, sticker and the status bar change at once, also in the middle of a session.
 - [ ] Night: stars twinkle on the cards with water (Home, Study, Planner, New plan, Profile, quiz result). By day there are none.
 - [ ] Night: the app names in Temptations resisted and on the summary stand on a light tile and can be read.
 - [ ] The app icon follows Light, Dark and Tinted on the Home Screen.
+- [ ] Settings → Appearance, phone on Light: Dark changes the whole app at once, with the status bar, keyboard and alerts ("Delete all sessions", then Cancel). Then Light with the phone on Dark.
+- [ ] Back to Auto: the app takes the phone's look at once, and follows the phone again.
+- [ ] Kill and relaunch with a look different from the phone's: the opening scene and first screen have the chosen look. Only the launch screen before them follows the phone. Signing out keeps the choice.
+- [ ] Change it in the middle of a session: the timer, breaks and blocking go on.
+- [ ] New build: the blocked-app screen and the Lock Screen card have the chosen look, also when it changes during a session. On Auto they follow the phone. The Dynamic Island and the Watch stay dark.
+- [ ] A build without this (62 or older): the setting works in the app; the blocked-app screen and the Lock Screen card follow the phone.
 
 **Opening and ending**
 - [ ] Cold start: the octopus comes up, the anchor goes down, both leave, and the app is there. A tap skips it once the app is ready.
@@ -539,6 +551,35 @@ session counts, and there are no freezes.
 
 ---
 
+## 17. Widgets and the Start button (`targets/widget`, `modules/anchor-widgets`)
+
+Needs a new build on a physical iPhone. The Start button needs iOS 18. Automated: `npm test` covers the
+data (`utils/widgetData.test.ts`), the links (`utils/deepLink.test.ts`), and that the Swift and the app use
+the same names (`utils/widgets.test.ts`).
+
+To add them: hold an empty place on the Home Screen → Edit → Add Widget → Anchor. For the Lock Screen: hold
+it → Customize → Lock Screen → tap the row under the clock, or one of the two buttons at the bottom.
+
+- [ ] **The gallery** lists Today's goal, Streak, Start a session, Up next, Your week and Ask the assistant.
+- [ ] **Today's goal:** the number matches Home. Finish a session: the water and the boat are higher within a few seconds.
+- [ ] **Goal reached:** the boat is at the top and "Goal reached" is in the water.
+- [ ] **Streak:** the number matches Home. The lantern is lit once today counts. Freezes show only when there are any.
+- [ ] **Up next:** today's blocks and events in order, and the next deadline. A block leaves the list when its time is over, without opening the app.
+- [ ] **Start on Up next** opens New session filled in with that block. Anywhere else on it opens the calendar.
+- [ ] **Your week:** seven drops, today last. They match Analytics.
+- [ ] **A running session** replaces Today's goal and Start with the timer. It ticks. Pause, resume and breaks show too. At the end: "Session complete" until the app is opened.
+- [ ] **Start a session** opens New session, never a running session by itself. With a session running it opens that one.
+- [ ] **Lock Screen circles:** the goal ring, the lantern with the number, and the octopus. The octopus opens the chat.
+- [ ] **The Start button** (Lock Screen corner, Control Center, Action button): shows the anchor, not a question mark. Opens New session with the app open, in the background, and closed.
+- [ ] **Cold launch** from each widget: the right screen, without the opening scene.
+- [ ] **Midnight:** the minutes are back to 0 and the lantern is off the next morning, before the app is opened.
+- [ ] **Sign out:** every widget says "Open Anchor". Nothing of the account stays. Tapping one opens the sign-in screen.
+- [ ] **Another account** signs in: the widgets show its numbers, never the old ones.
+- [ ] **Night:** dark widgets, with a few stars over the water. **Tinted and clear Home Screens:** everything can be read, the pictures keep their shades.
+- [ ] **Airplane mode:** the widgets keep what they have.
+- [ ] **Safari:** `anchor://start` opens New session and starts nothing. `anchor://start?minutes=600` is ignored.
+- [ ] **iOS 16.2–17 device** (if available): the widgets are there, only the Start button is missing.
+
 ## Results
 
 | Feature area            | Password | Google | Apple | Email-linked | Notes |
@@ -560,5 +601,6 @@ session counts, and there are no freezes.
 | 15. Course, chat, quiz  |          |        |       |              |       |
 | 16. Look, by day        |          |        |       |              |       |
 | 16. Look, at night      |          |        |       |              |       |
+| 17. Widgets             |          |        |       |              |       |
 
 _Tester: _______  Device / OS: _______  Build: _______  Date: ________

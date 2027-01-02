@@ -292,6 +292,11 @@ public class AnchorScreenTimeModule: Module {
     AsyncFunction("endAttempts") {
       if #available(iOS 16.0, *) { AnchorShieldState.saveAttempts(nil) }
     }
+
+    // The blocked-app screen's look: "light", "dark", or nil to follow the phone.
+    AsyncFunction("setAppearance") { (look: String?) in
+      if #available(iOS 16.0, *) { AnchorShieldState.saveAppearance(look) }
+    }
   }
 
   private static func date(_ ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }

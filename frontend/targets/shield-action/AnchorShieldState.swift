@@ -90,6 +90,7 @@ enum AnchorShieldState {
 
   private static let lockKey = "anchor.hard.lock"
   private static let attemptsKey = "anchor.shield.attempts"
+  private static let appearanceKey = "anchor.shield.appearance"
   /** Two taps this close together are one attempt. */
   private static let doubleTap: TimeInterval = 1.5
 
@@ -137,6 +138,12 @@ enum AnchorShieldState {
     log.times.append(now)
     saveAttempts(log)
   }
+
+  // MARK: Appearance
+
+  /** Settings → Appearance: "light" or "dark", nil = same as the phone. */
+  static func loadAppearance() -> String? { defaults?.string(forKey: appearanceKey) }
+  static func saveAppearance(_ look: String?) { defaults?.set(look, forKey: appearanceKey) }
 
   // MARK: Helpers
 

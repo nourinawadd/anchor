@@ -273,7 +273,9 @@ private struct LockScreenCard: View {
 
   var body: some View {
     let state = Shown(context)
-    let look = scheme == .dark || dimmed ? Look.night : Look.day
+    // Settings → Appearance, else the phone's setting.
+    let night = state.appearance.map { $0 == "dark" } ?? (scheme == .dark)
+    let look = night || dimmed ? Look.night : Look.day
     ZStack(alignment: .top) {
       if dimmed { Color.black } else { background(look) }
       if look.night && !dimmed {

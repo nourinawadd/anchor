@@ -2,7 +2,7 @@
 // Root component. Owns all global state: auth token, sessions, user profile.
 // When the token changes, sessions and user settings are re-fetched from the API.
 import { memo, useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, type ComponentType } from 'react';
-import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs } from './store/sessions';
+import { SessionRecord, RawSessionRecord, normalizeBreakFields, recordedBreakMs, toDateStr } from './store/sessions';
 import { isFocusStreak, streakFromEndReply, streakParams, type FocusStreak } from './utils/streak';
 import { loadCachedStreak, saveCachedStreak, clearCachedStreak } from './utils/streakCache';
 import { earnedFromEndReply, mergeEarned, milestonesParam, type EarnedMilestone } from './utils/milestones';
@@ -17,6 +17,7 @@ import { useFonts } from 'expo-font';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hLight, hMedium, hSelection } from './utils/haptics';
 import { useClockSetting } from './utils/clockSetting';
+import { useAppearance } from './utils/appearanceSetting';
 import SignUpScreen from './screens/SignUpScreen';
 import LoginScreen from './screens/LoginScreen';
 import VerifyEmailScreen from './screens/VerifyEmailScreen';
@@ -65,7 +66,13 @@ import {
 } from 'anchor-screen-time';
 import { mountedEntries, swipeGoesBack, type Entry, type View as StackView } from './utils/navStack';
 import { nextOnboardingStep } from './utils/onboarding';
-import { isOpenSessionUrl } from './utils/deepLink';
+import { anchorLink, asAnchorLink, type AnchorLink } from './utils/deepLink';
+import { useWidgets } from './utils/useWidgets';
+import { AHEAD_DAYS, nextBlock } from './utils/widgetData';
+import { blockSessionParams } from './utils/planBlock';
+import { addDays } from './utils/dates';
+import { getCalendar, peekCalendar } from './api/planner';
+import { onWidgetLink, takeWidgetLink } from 'anchor-widgets';
 import { readAttempts } from './utils/shieldAttempts';
 import { recallParam } from './utils/recall';
 import { breakRanges, strikeAppsParam, temptationsParam, type AppCount } from './utils/temptations';
@@ -239,6 +246,7 @@ export default function App() {
 function Root() {
   const c = useUI();
   useClockSetting();
+  const appearanceRead = useAppearance() !== null;   // nothing is drawn before it, so the colours don't flash
   const insets = useSafeAreaInsets();
   const [fontsLoaded, fontError] = useFonts({
     'Rubik-Light':   require('./assets/fonts/Rubik-Light.ttf'),
@@ -253,6 +261,8 @@ function Root() {
   const [user,       setUser]       = useState<UserProfile>(DEFAULT_USER);
   const [userTags,   setUserTags]   = useState<UserTag[]>([]);
   const [streak,     setStreak]     = useState<FocusStreak | null>(null);
+  const [streakDay,  setStreakDay]  = useState<string | null>(null);   // the day the server sent it; null = the one kept on the device
+  const [listReady,  setListReady]  = useState(false);                 // the sessions have been loaded from the server
   const [token,      setTokenState] = useState<string | null>(null);
   const [hydrated,   setHydrated]   = useState(false);
 
@@ -268,9 +278,14 @@ function Root() {
   const paramsRef      = useRef<NavParams>({});
   const currentRef     = useRef<ScreenName>(current);
 
+  // A tap on a widget or the Start button that came before the saved sign-in
+  // was loaded (see openLink).
+  const waitingLink = useRef<AnchorLink | null>(null);
+  const openLinkRef = useRef<(link: AnchorLink) => void>(link => { waitingLink.current = link; });
+
   // ── Opening scene ──
-  // Plays over everything on a cold start. Not when a notification tap or the
-  // open-session link started the app.
+  // Plays over everything on a cold start. Not when a notification tap, a
+  // widget or the open-session link started the app.
   const [scene, setScene] = useState<'wait' | 'play' | 'done'>('wait');
   const sceneOpacity = useRef(new Animated.Value(1)).current;
   const sceneEnding  = useRef(false);
@@ -278,7 +293,9 @@ function Root() {
     Linking.getInitialURL().catch(() => null).then(url => {
       let tapped = false;
       try { tapped = !!Notifications.getLastNotificationResponse(); } catch { /* not available */ }
-      setScene(tapped || sceneEnding.current || isOpenSessionUrl(url) ? 'done' : 'play');
+      const link = anchorLink(url) ?? asAnchorLink(takeWidgetLink());
+      if (link) openLinkRef.current(link);
+      setScene(tapped || sceneEnding.current || link ? 'done' : 'play');
     });
   }, []);
   const finishScene = useCallback(() => {
@@ -647,6 +664,8 @@ function Root() {
     setUser(DEFAULT_USER);
     setUserTags([]);
     setStreak(null);
+    setStreakDay(null);
+    setListReady(false);
     clearCachedStreak();
     paramsRef.current = {};
     tabsRef.current   = {};   // nothing of this account stays mounted
@@ -709,6 +728,7 @@ function Root() {
   // The last one it sent is kept on the device and shown while offline.
   const applyStreak = useCallback((s: FocusStreak) => {
     setStreak(s);
+    setStreakDay(toDateStr(new Date()));
     saveCachedStreak(s);
   }, []);
 
@@ -739,24 +759,72 @@ function Root() {
       .catch(() => {});   // not sent: the note shows again next time, which is fine
   }, [token, applyStreak]);
 
-  // Taps on the Live Activity (Lock Screen, Dynamic Island, Apple Watch) open
-  // anchor://session. Any app or web page can open that URL too, so it carries
-  // no data and only ever brings the running session to the front: it never
-  // starts, ends or changes one, and does nothing when no session is live.
-  // Cold launches are left alone: reconcileOrphans already resumes the live
-  // session, and navigating before it would start a frozen one.
+  // Taps on the Live Activity (Lock Screen, Dynamic Island, Apple Watch), the
+  // widgets and the Start button. Any app or web page can open these links too,
+  // so they carry no data and only ever bring a screen to the front: none of
+  // them starts, ends or changes anything.
+  // A running session comes first: Start brings it back instead of a new one.
+  // Cold launches: reconcileOrphans resumes the live session by itself, and
+  // navigating to it before that would start a frozen one, so `session` does
+  // nothing while none is live.
+  const openLink = useCallback((link: AnchorLink) => {
+    finishScene();
+    const from = currentRef.current;
+    if (!token || AUTH.includes(from)) return;
+    if (link === 'session' || (liveSessionRef.current && (link === 'start' || link === 'next'))) {
+      if (liveSessionRef.current && from !== 'ActiveSession') navigate('ActiveSession');
+      return;
+    }
+    const settingUp = from === 'CreateSession' || from === 'NFCScan';
+    switch (link) {
+      case 'start':     if (!settingUp) navigate('CreateSession'); break;
+      case 'home':      if (from !== 'Dashboard') reset('Dashboard'); break;
+      case 'calendar':  if (from !== 'History')   reset('History');   break;
+      case 'plan':      if (from !== 'Planner')   navigate('Planner');   break;
+      case 'assistant': if (from !== 'Assistant') navigate('Assistant'); break;
+      case 'next': {
+        // The link says only "next": which block that is, the app works out itself.
+        const today = toDateStr(new Date());
+        const ahead = addDays(today, AHEAD_DAYS);
+        const open  = (feed: Awaited<ReturnType<typeof getCalendar>> | undefined) => {
+          if (liveSessionRef.current || AUTH.includes(currentRef.current)) return;
+          const block = feed && nextBlock(feed.blocks, new Date());
+          navigate('CreateSession', block ? blockSessionParams(block) : undefined);
+        };
+        const seen = peekCalendar(today, ahead, token);
+        if (seen) open(seen);
+        else getCalendar(today, ahead, token).then(open, () => open(undefined));
+      }
+    }
+  }, [token, navigate, reset, finishScene]);
+
+  // Until the saved sign-in is loaded, a tap waits; then it opens, or is
+  // dropped when nobody is signed in.
   useEffect(() => {
-    const sub = Linking.addEventListener('url', ({ url }) => {
-      if (!isOpenSessionUrl(url) || !liveSessionRef.current) return;
-      if (currentRef.current !== 'ActiveSession') navigate('ActiveSession');
-    });
-    return () => sub.remove();
-  }, [navigate]);
+    if (!hydrated) return;
+    openLinkRef.current = openLink;
+    const waiting = waitingLink.current;
+    waitingLink.current = null;
+    if (waiting) openLink(waiting);
+  }, [hydrated, openLink]);
+
+  useEffect(() => {
+    const open = (link: AnchorLink | null) => { if (link) openLinkRef.current(link); };
+    const url    = Linking.addEventListener('url', e => open(anchorLink(e.url)));
+    // The Start button (Lock Screen, Control Center) can't open a link: it
+    // leaves a word for the app. Usually the event comes; the check when the
+    // app comes to the front is for when it was sent too early to be heard.
+    const button = onWidgetLink(() => open(asAnchorLink(takeWidgetLink())));
+    const front  = AppState.addEventListener('change', st => { if (st === 'active') open(asAnchorLink(takeWidgetLink())); });
+    return () => { url.remove(); button.remove(); front.remove(); };
+  }, []);
+
+  useWidgets({ token, signedOut: hydrated && !token, ready: listReady, sessions, user, streak, streakDay, screen: current });
 
   const refreshSessions = useCallback(() => {
     if (!token) return;
     apiFetch<RawSessionRecord[]>('/sessions', token)
-      .then(list => setSessions(list.map(normalizeBreakFields)))
+      .then(list => { setSessions(list.map(normalizeBreakFields)); setListReady(true); })
       .catch((e: any) => { if (e?.status === 401) signOut(); });
     refreshStreak();
   }, [token, signOut, refreshStreak]);
@@ -1035,10 +1103,12 @@ function Root() {
     // Send any session end kept while offline first, so the list is current.
     const reconciled = flushPendingEnds(token).catch(() => [])
       .then(() => apiFetch<RawSessionRecord[]>('/sessions', token))
-      .then(raw => {
+      .then(async raw => {
         const list = raw.map(normalizeBreakFields);
         setSessions(list);
-        return reconcileOrphans(list);
+        const shown = await reconcileOrphans(list);
+        setListReady(true);
+        return shown;
       })
       .catch((e: any): 'signedOut' | null => {
         if (e?.status === 401) { signOut(); return 'signedOut'; }
@@ -1153,9 +1223,9 @@ function Root() {
   // If the fonts fail to load, the app goes on with the system font.
   const fontsReady = fontsLoaded || !!fontError;
   // With the scene, its first layout takes the launch screen away (below).
-  const plain = hydrated && fontsReady && scene === 'done';
+  const plain = hydrated && fontsReady && appearanceRead && scene === 'done';
   useEffect(() => { if (plain) SplashScreen.hideAsync().catch(() => {}); }, [plain]);
-  if (!fontsReady || scene === 'wait') return null;
+  if (!fontsReady || !appearanceRead || scene === 'wait') return null;
 
   const barOn = !!TAB_OF[current];
 

@@ -12,13 +12,15 @@ import {
   SettingsSection, SettingsRow, SwitchRow, ChipRow, SheetSubtitle, SheetFieldLabel,
 } from '../components/SettingsList';
 import {
-  Button, Card, Field, GUTTER, Lantern, Segmented, SmallButton, Spinner, SubHeader, TAB_BAR_SPACE, Txt, useUI,
+  Button, Card, Field, GUTTER, Lantern, Section, Segmented, SmallButton, Spinner, SubHeader, TAB_BAR_SPACE, Txt, useUI,
 } from '../ui';
 import { DAILY_GOAL_OPTIONS, WEEKLY_GOAL_OPTIONS } from '../store/user';
 import { isPadDevice, useResponsive } from '../utils/responsive';
 import { clearTemptations } from '../utils/temptationStore';
 import { apiFetch } from '../api/client';
 import { updateAndSync } from '../utils/userSettings';
+import { APPEARANCES } from '../utils/appearance';
+import { setAppearance, useAppearance } from '../utils/appearanceSetting';
 import {
   isCalendarSupported, isCalendarSyncEnabled, setCalendarSyncEnabled, requestCalendarPermission,
   detectGoogleCalendars, isGoogleIncluded, setGoogleIncluded, findSessionCopies, deleteSessionCopies,
@@ -50,6 +52,7 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
     ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
     : null;
   const [sheet, setSheet] = useState<Sheet>(null);
+  const appearance = useAppearance() ?? 'auto';
 
   // Account deletion modal: the button stays disabled until "DELETE" is typed.
   const [deleteModal, setDeleteModal] = useState(false);
@@ -245,6 +248,11 @@ export default function SettingsScreen({ nav }: { nav: NavProps }) {
           <SettingsSection label="Study">
             <SettingsRow label="My memory" onPress={() => nav.navigate('Memory')} />
           </SettingsSection>
+
+          {/* Appearance: day or night colours, kept on this phone */}
+          <Section title="Appearance" foot="Auto follows your phone's light or dark setting.">
+            <Segmented items={APPEARANCES} value={appearance} onChange={v => { hSelection(); setAppearance(v); }} />
+          </Section>
 
           {/* 3. Calendars */}
           {isCalendarSupported() && (

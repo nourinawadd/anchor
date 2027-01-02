@@ -151,6 +151,7 @@ type Message = {
 | Create | `POST /study/courses/:studyCourseId/study-sets` `{ kind: 'quiz' \| 'flashcards', topic?, count? (3–15, default 5) }` → 201 `{ set, usedWeakTopic }` |
 | Open | `GET /study/study-sets/:id` (quiz answers hidden) |
 | Submit a quiz | `POST /study/study-sets/:id/attempts` `{ answers: [0-3 per question] }` |
+| Save a flashcard score | `POST /study/study-sets/:id/attempts` `{ marks: ['right' \| 'wrong' \| 'skipped' per card] }` → 201 `{ correct, total }` |
 | Delete | `DELETE /study/study-sets/:id` |
 
 - **Create** takes 5–20 s. Show "Making your quiz from your notes…".
@@ -171,6 +172,10 @@ type Message = {
   - `review.queued > 0` → *"3 missed questions added to your review"*. They go into the spaced-repetition queue at `/api/review`.
   - `memoryUpdated` → a small note, e.g. *"Noted: you find 'joins' hard"*.
 - **Flashcards:** `cards: [{ front, back, page, fileName }]` → a flip card, front then back.
+  - After the flip the student taps "I was right" or "I was wrong". **Skip** moves on and counts as missed.
+  - The score is out of the whole set. It sets `attempts` and `bestScore`, as for a quiz.
+  - Students mark themselves, so a flashcard score never changes My memory or the review queue.
+  - **Practice missed** repeats the wrong and skipped cards in the app only. It isn't sent to the server.
 
 ---
 

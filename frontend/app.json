@@ -30,7 +30,7 @@
           "UIInterfaceOrientationLandscapeRight"
         ]
       },
-      "buildNumber": "62",
+      "buildNumber": "64",
       "usesAppleSignIn": true,
       "entitlements": {
         "com.apple.developer.family-controls": true,
@@ -117,7 +117,12 @@
               "appExtensions": [
                 {
                   "bundleIdentifier": "dev.gradproject.anchor.widget",
-                  "targetName": "AnchorWidget"
+                  "targetName": "AnchorWidget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.dev.gradproject.anchor"
+                    ]
+                  }
                 },
                 {
                   "bundleIdentifier": "dev.gradproject.anchor.shieldconfig",

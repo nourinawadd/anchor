@@ -2,6 +2,7 @@
 // No SDK — one endpoint, plain fetch. Without BREVO_API_KEY (local dev, tests)
 // sends are skipped and logged so auth flows still work end-to-end.
 import logger from './logger.js';
+import { verificationEmailHtml, passwordResetEmailHtml, contactAckEmailHtml } from './emailTemplates.js';
 
 const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 
@@ -28,13 +29,7 @@ export async function sendVerificationEmail(to, code) {
         sender:  sender(),
         to:      [{ email: to }],
         subject: `${code} is your Anchor verification code`,
-        htmlContent: `
-          <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:420px;margin:0 auto;padding:24px">
-            <h2 style="color:#111;margin-bottom:4px">Verify your email</h2>
-            <p style="color:#555;font-size:14px">Enter this code in the Anchor app to activate your account:</p>
-            <p style="font-size:34px;font-weight:700;letter-spacing:8px;color:#111;text-align:center;margin:24px 0">${code}</p>
-            <p style="color:#999;font-size:12px">The code expires in 10 minutes. If you didn't create an Anchor account, ignore this email.</p>
-          </div>`,
+        htmlContent: verificationEmailHtml(code),
       }),
     });
     if (!res.ok) {
@@ -67,13 +62,7 @@ export async function sendPasswordResetEmail(to, code) {
         sender:  sender(),
         to:      [{ email: to }],
         subject: `${code} is your Anchor password reset code`,
-        htmlContent: `
-          <div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:420px;margin:0 auto;padding:24px">
-            <h2 style="color:#111;margin-bottom:4px">Reset your password</h2>
-            <p style="color:#555;font-size:14px">Enter this code in the Anchor app to set a new password:</p>
-            <p style="font-size:34px;font-weight:700;letter-spacing:8px;color:#111;text-align:center;margin:24px 0">${code}</p>
-            <p style="color:#999;font-size:12px">The code expires in 10 minutes. If you didn't request a password reset, ignore this email — your password won't change.</p>
-          </div>`,
+        htmlContent: passwordResetEmailHtml(code),
       }),
     });
     if (!res.ok) {
@@ -150,28 +139,7 @@ export async function sendContactAckEmail(to, name) {
         to:      [{ email: to }],
         replyTo: { email: CONTACT_TO, name: 'Anchor' },
         subject: 'Thanks for reaching out to Anchor',
-        htmlContent: `
-          <div style="background:#f2f5f7;padding:32px 16px;font-family:-apple-system,'Segoe UI',Arial,sans-serif;">
-            <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #d4e0e8;border-radius:16px;overflow:hidden;">
-              <div style="background:#313852;padding:24px 32px;text-align:center;">
-                <span style="color:#fff;font-size:22px;font-weight:700;letter-spacing:.5px;">Anchor</span>
-              </div>
-              <div style="padding:32px 32px 8px;">
-                <h1 style="margin:0 0 12px;font-size:22px;color:#0f1e27;">Thanks for getting in touch.</h1>
-                <p style="margin:0 0 16px;font-size:15px;line-height:1.7;color:#4a5e6a;">${greeting}</p>
-                <p style="margin:0 0 16px;font-size:15px;line-height:1.7;color:#4a5e6a;">We have your message and someone on the team will get back to you soon. If you need to add anything, just reply to this email and it reaches us directly.</p>
-                <p style="margin:0 0 16px;font-size:15px;line-height:1.7;color:#4a5e6a;">While you wait, Anchor is on the App Store if you would like to try it:</p>
-                <div style="text-align:center;margin:24px 0;">
-                  <a href="${APP_STORE_URL}" style="display:inline-block;background:#313852;color:#fff;text-decoration:none;font-size:15px;font-weight:600;padding:13px 26px;border-radius:99px;">Download on the App Store</a>
-                </div>
-                <p style="margin:0 0 2px;font-size:15px;color:#4a5e6a;">Talk soon,</p>
-                <p style="margin:0 0 22px;font-size:15px;color:#0f1e27;font-weight:600;">The Anchor team</p>
-              </div>
-              <div style="border-top:1px solid #d4e0e8;padding:16px 32px;background:#f8fafb;">
-                <p style="margin:0;font-size:12px;line-height:1.6;color:#7a909c;">You're getting this because you contacted us through the Anchor site. Questions? <a href="mailto:${CONTACT_TO}" style="color:#4a8fa8;">${CONTACT_TO}</a></p>
-              </div>
-            </div>
-          </div>`,
+        htmlContent: contactAckEmailHtml({ greeting, appStoreUrl: APP_STORE_URL, contactTo: CONTACT_TO }),
       }),
     });
     if (!res.ok) {
